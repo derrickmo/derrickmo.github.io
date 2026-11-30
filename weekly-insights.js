@@ -30,6 +30,1123 @@
 
 window.WEEKLY_INSIGHTS = [
   {
+    date: "2026-11-29",
+    range: "November 23 to November 29, 2026",
+    tldr: [
+      "Watchlist: Opus 4.8 fast mode removal is still set for Nov 30, and Gemini 4 Argon still doubles to $4 and $20 per Mtok on Dec 1. vLLM shipped nothing after v0.34.0, which still pins FlashInfer 0.7.3 while FlashInfer 0.7.6 landed Nov 25. SGLang has sat on v0.5.23 for a month, so Mistral Large 4 there is still Docker-only; its HF repo got only a chat template and tokenizer update on Nov 24. Anthropic set Opus 4.5 retirement for Jan 22, 2027. The Gemini deep-research shutdown is still unconfirmed.",
+      "Agent RL goes after expensive rollouts: CARE-OPD replays teacher completions from student-written prefixes for 59.5% on SWE-bench Verified with 45% less training time, and SPLICE gets signal from all-fail GRPO groups for +2.8 to 9.8 points.",
+      "Audit your rewards: 74% of never-solved SWE-Gym tasks have tests that reject correct fixes, and single-database text-to-SQL rewards let through 54.1% of reward hacks until hidden counterfactual databases cut that to 1.9%.",
+      "KV and kernels: AMD and vLLM show an NVMe KV pool within 1% of DRAM for agentic Kimi-K3 serving at lower five-year cost, and FlashInfer 0.7.6 needs cuDNN Frontend 1.33 and routes paged prefill to cuDNN by default on Blackwell and H100.",
+      "Knowledge fine-tuning drops general benchmarks 28.1 points on average through shorter answers; replaying the base model's own answers cuts that to 2.4. ERNIE 5.5 Flash Preview (280B-A14B, Apache 2.0) got day-0 vLLM support through a plugin.",
+    ],
+    sections: [
+      {
+        header: "// POST-TRAINING AND RL",
+        intro: "Cheaper on-policy distillation for long-horizon agents, signal from all-fail groups, and a forgetting fix for knowledge fine-tuning.",
+        items: [
+          {
+            title: "CARE-OPD: replay teacher completions from student-written prefixes, 59.5% on SWE-bench Verified with 45% less training time",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Makes on-policy distillation for long-horizon agents cheaper by replaying stored trajectory prefixes instead of fresh environment rollouts per update. Vs async online OPD: 45% less end-to-end training time and 44% fewer environment actions; it also beats online OPD on Deep Research tasks.",
+                ],
+              },
+              {
+                label: "Mechanism",
+                bullets: [
+                  "Student-seeded coverage: a frozen student snapshot writes the first K turns (K uniform from 1 to K_max) and the teacher completes the rest; only teacher turns are replayed.",
+                  "Confidence gating drops the lowest-confidence teacher turns from the gradient, and a judge that reuses the teacher's KV cache picks replay turns by later execution evidence, not position.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "If agent OPD is bound by environment cost, replay teacher completions that start from student-written prefixes and pick turns by what later evidence supports. Experiments use the Qwen3.5 family.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.34756", url: "https://arxiv.org/abs/2611.34756" },
+          },
+          {
+            title: "SPLICE: signal from all-fail GRPO groups by splicing short proposals into the learner's own failed trajectory, +2.8 to 9.8 points",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Instead of injecting full off-policy solutions, picks a splice point inside a failed trajectory, has a proposal model generate short options there, values each with current-policy continuations, and fits the policy to positive-value options weighted by return.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "Policies Qwen3-8B and Qwen3.5-9B, proposer Qwen3.5-122B-A10B. K=3 options per all-fail group, M=3 continuations per option, alpha=0.3, splice points every 4 agent turns.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Beats GRPO by 2.8 to 9.8 points on SWE-bench Verified and BrowseComp-Plus in all four settings, and beats full-trajectory guidance with fewer proposer turns. Graduation of initially failed SWE tasks rises from 8.1% to 18.9%.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.34777", url: "https://arxiv.org/abs/2611.34777" },
+          },
+          {
+            title: "InstructReplay: knowledge fine-tuning costs 28.1 benchmark points through shorter answers; replaying the base model's answers cuts it to 2.4",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Standard fine-tuning of an instruction-tuned model on new facts lowers general instruction, reasoning and coding scores; answers shrink to half their original length or less, and length drift tracks failure.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "The original model answers a fixed set of general instructions once, and fine-tuning keeps the model close to those answers. Controlled comparisons credit replaying the model's own answers, not the loss form.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "3 model families x 2 domains: average drop on 5 general benchmarks falls from 28.1 to 2.4 points, new facts are learned about as well, and it beats 7 other adaptation methods in all 6 settings.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Mix a self-generated replay set from the starting checkpoint into knowledge fine-tuning, and monitor answer length as an early forgetting alarm.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.32918", url: "https://arxiv.org/abs/2611.32918" },
+          },
+        ],
+      },
+      {
+        header: "// DATA AND REWARDS",
+        intro: "Two audits of verifiable rewards that pay for the wrong thing.",
+        items: [
+          {
+            title: "74% of never-solved SWE-Gym tasks have tests that reject correct fixes; GRPO on an audited subset adds 2.4 points on SWE-bench Verified",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Execution-checked audit of SWE-Gym with Claude Opus 5.5 in Claude Code and GPT-6.1 Sol in Codex CLI: false-negative tests on 1,091 of 2,001 judged tasks (55%), 74% for tasks a 9B base never solved and 20% for tasks it sometimes solved.",
+                  "False positives too: 26.1% of distinct passing patches on clean tasks are confirmed wrong, and 37.3% more are undetermined.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "GRPO on Qwen3.5-9B in SWE-agent, 80 steps, 16 tasks x 8 samples, 3 seeds: audited tasks 62.6 on SWE-bench Verified vs 60.2 original, 56.2 vs 53.5 on SWE-bench Pro (base 57.2 and 53.8).",
+                  "Simply dropping never-solved tasks gives 61.3 and 51.4, so filtering is not a substitute for repair.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Audit never-solved tasks for broken tests before RL instead of filtering them. SWE-Gym-Verified has 1,087 tasks, 184 with repaired problem statements.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.30207", url: "https://arxiv.org/abs/2611.30207" },
+          },
+          {
+            title: "Text-to-SQL RL rewards are hackable: hidden counterfactual databases cut reward hacks from 54.1% to 1.9%",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Single-database execution rewards pay buggy queries when that database lacks the rows that would expose the bug. The fix runs the final query on a few hidden, code-generated database copies, with a strict all-match or a mean-match reward.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "On 1,302 synthetic audit questions the strict form cuts full-reward buggy queries from 29.5% to 16.8% and reward hacks from 54.1% to 1.9%, rejecting none of 2,847 correct queries.",
+                  "In GRPO on a 3.35B model, 3 seeds per arm, the mean form did not help in-domain (8.4% vs 11.7%) because the rewards disagreed on only 5% to 7% of rollouts; it gained 1.6 points on Spider.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Use counterfactual execution to audit rewards, and distrust single-seed reward comparisons: one seed reversed both results.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.34363", url: "https://arxiv.org/abs/2611.34363" },
+          },
+        ],
+      },
+      {
+        header: "// AGENTS AND EVAL",
+        intro: "Context management is model-dependent, and an open recipe for training a small multi-agent team.",
+        items: [
+          {
+            title: "Agent-controlled context compaction lifts GPT-6.1 Sol on OfficeQA Pro v2 from 21% to 56% at a 32K budget",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "NVIDIA's open-source NOOA harness gives models a context API (collapse a range of events into a summary, retrieve archived events by tag), compared against automatic compaction at budgets from 8K to 512K on OfficeQA Pro v2 and MLE-bench Lite.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "GPT-6.1 Sol 21% to 56% at 32K. Kimi K3 43% vs 41% at 32K with 41% fewer input tokens, 57% vs 52% at 64K.",
+                  "Gotchas: Opus 5.5 edits its context in only about 4% of tasks and trails the harness at small budgets; without an instruction to compact at 85% fill, Kimi K3 and DeepSeek V4 Pro compact too early and fall about 8 points behind at 128K and up.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Test compaction per model and add a timing instruction. An SGLang prototype that reuses KV for the unchanged suffix after an edit cut prefill 4% to 15% per request on Qwen3.6-27B.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.34147", url: "https://arxiv.org/abs/2611.34147" },
+          },
+          {
+            title: "TRL multi-agent async GRPO: a 4-agent Qwen3-0.6B team goes from 6.6% to 82.3% success while cutting team tokens 37%",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "TRL example examples/async_grpo_s3_aggregation (TRL PR 8424): one shared Qwen3-0.6B policy plays four agents with message, read_messages and check_notifications tools, on HF Jobs h200x2 with vllm 0.32.0.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "Reward is success x (1 minus 0.25 x min(1, tokens / 36,864)); eight team attempts per problem, group-normalized, with one shared advantage per team. --updates 50 --teams-per-update 128.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "Over 75 updates, training success 6.56% to 82.34%, held-out 81.25% (26 of 32), tokens per team 12,826.9 to 8,026.0. A 50-update run took 4.8 h on two H100s.",
+                  "The task cannot be solved by one agent, so this does not show teams beating a single agent at equal budget.",
+                ],
+              },
+            ],
+            source: { label: "Hugging Face blog", url: "https://huggingface.co/blog/training-swarms" },
+          },
+        ],
+      },
+      {
+        header: "// INFERENCE, QUANTIZATION AND SERVING",
+        intro: "NVMe as the KV tier for agents, a FlashInfer release with real dependency changes, fractional-bit quantization, and robot policies on 8 GB Jetsons.",
+        items: [
+          {
+            title: "MoRI UMBP: a 1.8 TB NVMe KV pool matches DRAM within 1% for agentic Kimi-K3 serving in vLLM",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "AMD's MoRI UMBP runs as a standalone pool next to the vLLM prefill engine via the new UMBPStoreConnector (PR series from #61789, done Nov 13). Tested 1P1D on 16 MI355X (TP8 plus TP8, DCP8) with two Micron 7450 PRO 3.84 TB drives per node, ext4, io_uring direct I/O.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "New KV lands in a 64 GB DRAM write buffer and goes to drives as 256 MiB append-only segments; async loads finish while requests wait in the prefill queue (DeepSeek-V4-Pro at 64 sessions: 0.80 s DRAM vs 0.85 s NVMe).",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "Kimi-K3 tok/s per GPU, DRAM vs NVMe: 12,240 vs 12,275 at 48 sessions, 13,380 vs 13,492 at 70. With 4.6 TB NVMe, 8,813 tok/s per GPU at 70 sessions, 5.1x a 1.0 TB DRAM pool (93% vs 52% hit rate).",
+                  "Knobs: UMBP_SSD_SEGMENT_SIZE=268435456 (+15.6% throughput vs 4 GiB segments, TTFT p90 63.0 s to 21.3 s) and --prefix-cache-retention-interval 7168 (+33%). Five-year cost: about $76,000 for 1.8 TB DRAM vs about $59,000 for NVMe.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "UMBP_SSD_* env vars need MoRI #967 or later (merged Nov 17). NVMe adds about 0.4 s TTFT on a 128K hit with no queue to hide it, and the test pool would exhaust rated drive life in about 5.5 months at 3.5 TB/h of writes.",
+                ],
+              },
+            ],
+            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-11-23-skip-the-dram-tier" },
+          },
+          {
+            title: "FlashInfer 0.7.6: Rubin NVFP4 and MXFP8 MoE, wider batch-invariant kernels, cuDNN paged prefill by default, and cuDNN Frontend 1.33 required",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "SM107 (Rubin) NVFP4 and MXFP8 MoE with dual-die expert-weight locality, mm_mxfp8_mxfp4 GEMM, and DeepSeek-V4 NVFP4 sparse-MLA prefill on SM100 and SM103.",
+                  "Batch-invariant mode now covers KDA and GDN linear attention, top-k, top-p and min-p sampling, and more MoE formats.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "Paged prefill goes to cuDNN by default on Blackwell and H100 for qualifying requests (on H100, head dim 256 and page size 16). RTX PRO 6000 gets split-KV FP8 sparse MLA decode for DeepSeek-V4.1.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "Requires cuDNN Frontend 1.33.0 or newer, and cuDNN 9.24 or newer for FP16 causal prefill routing. flashinfer.experimental.qsa_nvfp4 is removed in favor of qsa_sparse_paged_attention.",
+                  "NVFP4 KV on SM100, SM103, SM107 or SM120 needs backend cake or FLASHINFER_ALLOW_EXPERIMENTAL_AUTO_BACKENDS=1, and the CAKE training kernels are removed. vLLM v0.34.0 still pins 0.7.3.",
+                ],
+              },
+            ],
+            source: { label: "FlashInfer v0.7.6 release", url: "https://github.com/flashinfer-ai/flashinfer/releases/tag/v0.7.6" },
+          },
+          {
+            title: "Any-Rate: 2 to 8-bit serving from one checkpoint in half-bit steps, keeping 69% of FP16 accuracy at 2 bits",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Nested multi-precision quantization with half-bit steps between 2 and 4 bits: some bit-planes are constrained to extended Hamming codewords in 8-weight blocks, adding 0.5 bits per weight, with one shared lookup table per row and joint optimization across precisions.",
+                ],
+              },
+              {
+                label: "Impact vs prior work",
+                bullets: [
+                  "Against Any-Precision LLM, AnyBCQ and MatGPTQ on four LLMs including Llama-3.1-8B-Instruct: best multi-precision method at 2 and 3 bits, within one point at 4 bits, and its 3.5-bit mode beats the others at 4 bits.",
+                  "Decode speed is on par with existing kernels; an LPDDR energy model estimates up to 27% less energy at equal accuracy.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.34402", url: "https://arxiv.org/abs/2611.34402" },
+          },
+          {
+            title: "ExecuTorch-TensorRT runs pi0.5 on an 8 GB Jetson Orin Nano where eager PyTorch, torch.compile and Torch-TRT run out of memory",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "In Torch-TensorRT 2.15 and ExecuTorch 1.6: torch_tensorrt.save with the executorch output format writes a .pte plus a .ptd blob that runs without libtorch; unsupported ops fall back to ExecuTorch's CUDA backend on the same stream.",
+                  "pip install torch_tensorrt[executorch]; CUDA 13.2 on x86-64 and Arm64, JetPack 7.2 or newer, TensorRT 11.4. The robot-side runtime is about 4.6 GB vs 11 GB for the full install.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "Orin Nano: within 4% of ONNX-TensorRT on every policy, SmolVLA 120 ms vs 765 ms eager. pi0.5 (3.6B) at 467 ms per 50-action chunk.",
+                  "ACT uses 407 MiB vs 1,083 MiB under Torch-TRT, and a second load of the same program takes 76 MiB instead of 805 MiB.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "JetPack 7.2 ships TensorRT 10, so the pip TensorRT 11.4 is used instead (about 2.6 GB first install on Arm64). Export needs nvcc, and large policies still need manual splitting.",
+                ],
+              },
+            ],
+            source: { label: "PyTorch blog", url: "https://pytorch.org/blog/executorch-tensorrt-pytorch-robot-policies-at-nvidia-tensorrt-speed/" },
+          },
+        ],
+      },
+      {
+        header: "// FOUNDATION MODELS AND APIS",
+        intro: "An Apache 2.0 1M-context MoE served through a vLLM plugin, and Claude API lifecycle and ZDR changes.",
+        items: [
+          {
+            title: "ERNIE 5.5 Flash Preview: 280B total, 14B active, 1M context, Apache 2.0, with day-0 vLLM support through an out-of-tree plugin",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "baidu/ERNIE-5.5-Flash-Preview: 43 layers (37 Heavily Compressed Attention plus 6 MLA-DSA), 512 routed experts top-10 plus 1 shared, 1,048,576-token context. Apache 2.0 for the Preview weights.",
+                ],
+              },
+              {
+                label: "Innovations",
+                bullets: [
+                  "Routed experts ship in MXFP4 (W4A8) by default with FP8 elsewhere; FP8 and BF16 repos also exist. A bundled 3-layer DSpark drafter proposes up to 7 tokens with mean acceptance above 4.0 on coding and agent work.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Model card: BrowseComp 87.4, MCP-Atlas 84.6, DeepSWE v1.1 71.2, Terminal-Bench 4.0 46.5, HLE text without tools 46.4.",
+                ],
+              },
+              {
+                label: "Deployment profile",
+                bullets: [
+                  "vllm==0.32.0 plus the plugin from github.com/baidu/vLLM-ERNIE, loaded through vllm.general_plugins. 4 GPUs: --data-parallel-size 4 --enable-expert-parallel --kv-cache-dtype fp8 --max-model-len 131072 --reasoning-parser ernie5 --tool-call-parser ernie5.",
+                ],
+              },
+            ],
+            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-11-24-ernie-5-5-flash-preview" },
+          },
+          {
+            title: "Claude API: Opus 4.5 retires Jan 22, 2027, and Enterprise Frontier Safeguards beta brings ZDR with sealed safety data in your own bucket",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "Nov 23: claude-opus-4-5-20251101 and claude-opus-4-5 are deprecated and retire on the Claude API on January 22, 2027; migrate to Opus 5.5.",
+                  "Enterprise Frontier Safeguards (beta) on Claude Platform, Claude Platform on AWS and Google Cloud (Anthropic managed) provides ZDR for eligible orgs on the most capable models, with encrypted Sealed Safety Data written to a bucket in your cloud account.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "New org webhook events external_storage.failed and external_storage.recovered fire on the daily bucket check.",
+                  "Analytics API fixes raise web_search_count, connector distinct-user and project usage counts for data from Nov 17 to 20 onward, so previously pulled numbers can change.",
+                ],
+              },
+            ],
+            source: { label: "Claude release notes", url: "https://platform.claude.com/docs/en/release-notes/overview" },
+          },
+        ],
+      },
+    ],
+    watching: [
+      { text: "Gemini 4 Argon pricing doubles on Dec 1 to $4 and $20 per Mtok, and whether the deprecated deep-research preview shutdown is ever confirmed.", source: { label: "Gemini API pricing", url: "https://aistudio.google.com/docs/pricing" } },
+      { text: "Whether vLLM v0.35 bumps FlashInfer to 0.7.6 and finally removes --disable-cascade-attn and --ir-op-priority, both past their stated removal versions.", source: { label: "PyPI vLLM", url: "https://pypi.org/project/vllm/" } },
+      { text: "Whether SGLang ships v0.5.24 with Mistral Large 4 upstream after a month on v0.5.23.", source: { label: "PyPI sglang", url: "https://pypi.org/project/sglang/" } },
+    ],
+  },
+  {
+    date: "2026-11-22",
+    range: "November 16 to November 22, 2026",
+    tldr: [
+      "Watchlist (as of Nov 22): vLLM v0.34.0 (Nov 16) removed Model Runner V1, upstreamed Mistral Large 4 and pins FlashInfer 0.7.3, but still registers --disable-cascade-attn and --ir-op-priority past their stated removal versions; issue #47172 sequence parallelism is still unchecked. SGLang is still on v0.5.23, with Mistral Large 4 only via its Docker image. FlashInfer 0.7.5 shipped Nov 18 and 0.7.5.post1 Nov 20. Gemini 4 Argon still doubles Dec 1 and Opus 4.8 fast mode still ends Nov 30.",
+      "Consolidating RL specialists got cheaper: replaying the experts' own training logs (MRPD) beats multi-teacher OPD at about 1/7 of their compute, and one 256-vector soft prompt per expert recovers at least 90% of its gain in 22 of 23 settings.",
+      "Risk to measure: GRPO on knowledge QA makes models memorize the false facts in their own reasoning, with reinforced hallucinations gaining 4.83 recall vs 0.17 for untouched ones.",
+      "vLLM v0.34.0 changes defaults you will feel: block size 64, gpu_memory_utilization 1.0 with an extensible KV cache, MRV1 gone, ROCm 7.2 and Marlin W4A8 dropped. On MI355X a new --monokernel flag gives 1.2x to 2.3x single-stream decode.",
+      "An LLM agent searching PTQ recipes beats the best public recipe by 2.2 points at W3A16. GPT-6.2 Astra and Sol launched with background windows at 30% to 40% off, and Inkling 2 Mini is a 26B-A3.4B looped MoE that fits a 32GB Mac.",
+    ],
+    sections: [
+      {
+        header: "// POST-TRAINING AND RL",
+        intro: "Two cheap ways to merge RL experts into one model, and a warning about what outcome rewards teach on knowledge tasks.",
+        items: [
+          {
+            title: "MRPD: replay RL experts' training logs into one student for about 1/7 of their compute, ahead of multi-teacher OPD (58.6 vs 58.1)",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Replays each expert's logged rollouts, sampling probabilities and rewards through the student in the order the expert trained on them, recomputing the policy gradient and adding distillation toward each final expert at the logged prefixes.",
+                  "No new samples, no environment or reward-model calls; the trainer is the only process.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Qwen3-4B (ReTool SFT cold start) with GRPO experts for reasoning, search and SQL, 300 steps at 64 prompts x 8 samples. Average: MRPD 58.6, MOPD 58.1, MOPD+GRPO 58.2, online GRPO 52.5; the experts reach 59.3.",
+                  "8 H100s: 110 s per step vs 350 s for MOPD+GRPO, 9 h vs 29 h for 300 steps.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Keep expert RL logs (rollouts, logprobs, rewards, step order); shuffling the order hurts. Best loss was dense reverse KL plus policy gradient.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.24059", url: "https://arxiv.org/abs/2611.24059" },
+          },
+          {
+            title: "CSPD: one 256-vector soft prompt per RL expert recovers at least 90% of its gain in 22 of 23 settings, and stacked prompts match MOPD",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Keeps the pre-RL model frozen and distills each RL expert into its own soft prompt; experts combine by concatenating prompts with no joint training, so new experts can be added later.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Four-domain average on a frozen Qwen3-4B-Base SFT student (AIME24, LiveCodeBench v5, GPQA-Diamond, IFBench): no prompt 50.41, TIES merge 67.47, MOPD 67.79, CSPD 67.83. Six held-out benchmarks: 56.6 vs 53.5 for MOPD.",
+                  "The one miss was MiMo-7B on code at 88.08%, distilled on substitute data.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Soft prompts keep throughput within 1.5% of the bare backbone on one B200 and give 2.40x rank-4 LoRA throughput with 32 requests on 32 adapters. Config: 256 vectors, 200 Muon updates, prefix-robust training.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.27376", url: "https://arxiv.org/abs/2611.27376" },
+          },
+          {
+            title: "GRPO on knowledge tasks memorizes the hallucinations in its own reasoning: +4.83 recall for reinforced false facts vs +0.17",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Extracts self-generated false statements from reasoning traces during GRPO and tracks their recall. Qwen3-4B, 8B, 14B and 30B-A3B, Olmo-3-7B-Think and OLMoE-1B-7B on QuALITY and TriviaQA, 3,609 training questions each.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Reinforced hallucinations gain 4.83 on average (5.66 QuALITY, 4.01 TriviaQA) vs 0.17 for held-out ones, and rewarding one makes the model 7.23% less likely to abstain from it.",
+                  "False facts appear in 25% to 55% of reasoning sentences, and facts the model retracts mid-reasoning are memorized about as much as ones it keeps.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Outcome-only rewards on closed-book QA reinforce false intermediate facts, worst on low-pass-rate prompts. Audit or filter those prompts; the paper offers no mitigation.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.26863", url: "https://arxiv.org/abs/2611.26863" },
+          },
+        ],
+      },
+      {
+        header: "// AGENT TRAINING AND ENVIRONMENTS",
+        intro: "What to spend on when building agent RL environments, and two open recipes for agentic GRPO at scale.",
+        items: [
+          {
+            title: "Partial GUI environments: a single-path verifier costs 10.5 points, while pruning unused app features is nearly free",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Splits environment incompleteness into reward coverage, data coverage and feature coverage, varies each in MobileGym, trains Qwen3-VL-4B-Instruct and always evaluates in the full environment.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "A verifier accepting only one reference path cuts success by 10.53 points, and deleting surplus records also hurts. MobileGym-Lite (complete rewards and data, pruned features) reaches 55.48% vs 51.61% for the full environment.",
+                  "Length-weighted losses rewarded long detour successes that eroded other skills.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Spend environment budget on verifiers that accept every valid path and on realistic data volume; feature completeness is what you can cut.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.23946", url: "https://arxiv.org/abs/2611.23946" },
+          },
+          {
+            title: "RepoFactory: 10,159 build-from-scratch repo environments give Qwen3.5-35B-A3B +22.6 points on NL2Repo-Bench",
+            parts: [
+              {
+                label: "Method",
+                bullets: [
+                  "Converts real repositories into verifiable environments where the agent builds the whole project from a spec. An evolution loop optimizes validity x structural coupling x implementation scope using cheap proxy signals, not rollouts. 17 software domains.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "RepoHorizen-35B-A3B gains 22.6 points on NL2Repo-Bench and 8.5 on average over five long-horizon benchmarks; without the evolution loop, 17.5 and 6.4.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.21152", url: "https://arxiv.org/abs/2611.21152" },
+          },
+          {
+            title: "Harness adapters: rank-32 GRPO LoRAs per agent harness lift Qwen3.8-27B on Terminal-Bench 2.1 by up to 16.5 points",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "One LoRA per harness (Pi, OpenCode, Hermes Agent) on frozen Qwen3.8-27B, plus a rank-96 super-adapter that concatenates them with PEFT combination_type cat at weight 1/2.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "TRL AsyncGRPOTrainer, all-linear LoRA, lr 2e-5, reward is verifier pass or fail plus a 0.1 tool-efficiency bonus. 2x B200 per adapter (one vLLM, one trainer). 871 tasks from 35 repos, about 167M tokens.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "Pi: Terminal-Bench 2.1 40.0% to 56.5%, SWE-bench Pro hard 51 subset 40.0% to 64.0%, tokens per task about 2.9K to 1.5K. The super-adapter lifts the six-pair mean from 39.5% to 49.0% with thinking off.",
+                ],
+              },
+            ],
+            source: { label: "Hugging Face blog", url: "https://huggingface.co/blog/harness-adapters-at-scale" },
+          },
+          {
+            title: "DaisyRose-27B: fully async agentic RL on 144 H200s at 37% MFU vs 16% for the open-source trainer",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Apache 2.0 BF16, FP8 and NVFP4 checkpoints of a Qwen3.8-27B post-train at RadixArk/DaisyRose-27B, same architecture and 256K context.",
+                ],
+              },
+              {
+                label: "Innovations",
+                bullets: [
+                  "Miles framework: 128 GPUs for agent inference and 16 for the trainer, 63,000 GPU-hours over 18 days, about 944,000 sandboxes with up to 1,566 concurrent, tasks up to 1.5 hours and over 100 tool calls. 16.8k vs 8.3k tok/s end to end.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Vendor-reported: Terminal Bench 4.1 pass@1 5.6 to 12.0, DeepSWE v1.1 42.2 to 46.2, IFBench 79.5 to 82.4.",
+                ],
+              },
+            ],
+            source: { label: "Hugging Face blog", url: "https://huggingface.co/blog/RadixArk/daisyrose-27b-pushing-the-frontier-of-post-trainin" },
+          },
+        ],
+      },
+      {
+        header: "// INFERENCE, QUANTIZATION AND SERVING",
+        intro: "A vLLM release that changes memory defaults, AMD decode monokernels, and smarter recipes for quantization and drafting.",
+        items: [
+          {
+            title: "vLLM v0.34.0: Model Runner V1 removed, block size 64 and gpu_memory_utilization 1.0 by default",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "1,061 commits from 412 contributors, CUDA 13.0. New models include Mistral Large 4 (1T total, 52B active, FP8 and NVFP4), MiniMax-M3.1-Flash, Nemotron-3.5-Transcribe, ZAYA1 and LFM3. New v0.34.0-efa image; the default image now ships AWS EFA userspace.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "The extensible KV cache sizes itself from memory left after CUDA graph capture and warmup: MiniMax-M3 on H200 grows from 433k to 672k tokens. Prompt IDs in int32 buffers cut per-request CPU 40x on a 128K prompt.",
+                  "New HTTP checkpoint and restore (/checkpoint/prepare, /status, /restore via CRIU and cuda-checkpoint) and POST /v1/fault_tolerance/apply to drop dead DP+EP ranks without restart.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "TPOT rises 6% to 18% on some H200 models at concurrency 128; opt out with --gpu-memory-utilization 0.9 or --no-enable-extensible-kv-cache.",
+                  "--enable-ep-weight-filter makes DeepSeek-R1 NVFP4 DEP8 read 105 GiB per rank instead of 385 GiB.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "VLLM_USE_V2_MODEL_RUNNER set to anything but 1 fails at startup. Pass --block-size 16 for the old behavior. ROCm 7.2 dropped (ROCm 10.0 only).",
+                  "fp_quant checkpoints no longer load and Marlin W4A8 is removed (use --quantization humming). transformers pinned at least 5.16.1 and below 5.23.0; Kimi K3.1 is not servable in this release.",
+                ],
+              },
+            ],
+            source: { label: "vLLM v0.34.0 release", url: "https://github.com/vllm-project/vllm/releases/tag/v0.34.0" },
+          },
+          {
+            title: "vLLM --monokernel: FlyDSL fused decode kernels give 1.2x to 2.3x single-stream decode on AMD MI355X",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "Merged in vLLM main for DeepSeek-V4.1-Flash, DeepSeek-V4-Pro, MiniMax-M3, Kimi-K3 and Muse Spark on MI355X, and DeepSeek-V4.1-Flash on MI325X.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "Persistent launches run several dependent decode stages, prefetch later weights while earlier stages compute, and pass results through tagged mailboxes. --monokernel equals the latency_specialized decode_backend additional config, needs VLLM_ROCM_USE_AITER=1, and unsupported setups fail at startup.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "DeepSeek-V4.1-Flash TP4: 562.6 tok/s per user on MI355X at concurrency 1; on MI325X 182.25 to 411.26. Kimi-K3 TP8 at 8k input: P50 TPOT 5.47 to 3.44 ms.",
+                  "Gains shrink at higher concurrency, step width is capped (48 rows for DeepSeek-V4.1-Flash), and MI300X and MI325X keep an extra weight copy.",
+                ],
+              },
+            ],
+            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-11-18-flydsl-monokernels" },
+          },
+          {
+            title: "QDA: an LLM agent searching PTQ recipes beats the best public recipe by 2.2 points at W3A16",
+            parts: [
+              {
+                label: "Mechanism",
+                bullets: [
+                  "An agent composes and tests PTQ recipes from public methods, scoring each in minutes by output KL against the original model on held-out reasoning traces (350 to 990x faster than full eval; ranks checkpoint pairs like accuracy 82% of the time vs 73% for layer-wise error).",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Qwen3.5-9B, Qwen3.6-35B-A3B, Qwen3.8-27B and R1-Distill-Llama-8B: +0.9 (W4A16), +1.4 (W4A8), +2.2 (W3A16) over the best public recipe. GLM-5.3-Flash NVFP4 W4A4: 76.4 vs 77.7 FP8, ahead of NVIDIA's checkpoint (75.3).",
+                  "Each search costs 64 GPU-hours plus 19 to 75 USD of agent tokens.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Calibrate on the model's own generated text; every winning recipe did. Run long-generation checks: one GPTQ checkpoint looped on 12 of 191 long answers vs 3 for the original.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.23388", url: "https://arxiv.org/abs/2611.23388" },
+          },
+          {
+            title: "Narrow drafters: EAGLE-3 and DFlash drafters at half or quarter width, up to 1.44x faster end to end on a DGX Spark",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Runs the drafter's whole residual stream at 1/2 or 1/4 of the target's hidden width with mostly unchanged acceptance; for DFlash the output adapter merges into the target's vocabulary projection.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Qwen3-8B NVFP4 and GPT-OSS-20B MXFP4 on SGLang, batch 1, temperature 0: 1.06x to 1.12x on B200 and 1.13x to 1.44x on GB10. From batch 32 up, up to 1.21x on both, and no narrow draft was slower.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "When training a drafter for a bandwidth-bound local box, start at 1/2 or 1/4 width.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.23835", url: "https://arxiv.org/abs/2611.23835" },
+          },
+        ],
+      },
+      {
+        header: "// FOUNDATION MODELS AND APIS",
+        intro: "OpenAI's GPT-6.2 pair with cheaper background processing, and a looped open MoE sized for one desktop box.",
+        items: [
+          {
+            title: "GPT-6.2 Astra and Sol: Astra at $8 and $40 per Mtok, plus Responses API background windows at 30% to 40% off",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "gpt-6.2-astra for hard reasoning and coding and gpt-6.2-sol for everyday coding and agents, Nov 17. Both on v1/responses and v1/chat/completions, but tool calling needs the Responses API.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Vendor-reported: Astra gains 6.2 points on GDPval v2 over GPT-6 Astra with 22% fewer output tokens; on FrontierCode 2.0, Sol lands within 0.5 points of Astra at about one fifth the cost.",
+                ],
+              },
+              {
+                label: "Pricing and access",
+                bullets: [
+                  "Astra $8 input, $0.40 cached, $40 output per Mtok (cached input 60% cheaper than before). Sol $2, $0.10 and $10, unchanged from GPT-6.1 Sol.",
+                  "Background completion windows (beta): 2-hour at 30% below Standard and 8-hour at 40% below, for gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-terra and gpt-6-luna.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "The new models do not support Flex processing, which is winding down. Responses API reasoning retention changes when a prefix is edited; keep prefixes unchanged and append new instructions.",
+                ],
+              },
+            ],
+            source: { label: "OpenAI API changelog", url: "https://developers.openai.com/api/docs/changelog" },
+          },
+          {
+            title: "Inkling 2 Mini: a 26B-A3.4B looped MoE under Apache 2.0 that runs on one DGX Spark or a 32GB Mac",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "thinkingmachines/Inkling-2-Mini, Nov 20: 26.4B total, 3.4B active (about 5.4B effective since the loop runs three times), 1M context, multimodal. Also a TML-d24-varloop-research checkpoint.",
+                ],
+              },
+              {
+                label: "Innovations",
+                bullets: [
+                  "24 layers as prelude (0 to 5), loop core (6 to 17) and coda (18 to 23); the core runs 3 passes with shared weights and per-pass KV caches. 128 experts top-8; layers 0 to 19 NVFP4 and 20 to 23 MXFP8, about 20GB. Native 3-layer DSpark speculator.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Vendor-reported: SWE-bench Verified 79.2%, Terminal Bench v2.1 71.6%, BrowseComp 79.0%, ARC-AGI v2 49.3%.",
+                ],
+              },
+              {
+                label: "Deployment profile",
+                bullets: [
+                  "Image vllm/vllm-openai:inkling-2-mini with inkling reasoning and tool parsers, DSpark at 7 speculative tokens with probabilistic draft sampling. Varloop on one GB200: 1.51 ms decode with 1 pass vs 3.85 ms with 3, KV capacity 352K to 175K tokens (194K with loop_share_cache).",
+                ],
+              },
+            ],
+            source: { label: "Hugging Face model card", url: "https://huggingface.co/thinkingmachines/Inkling-2-Mini" },
+          },
+        ],
+      },
+    ],
+    watching: [
+      { text: "Anthropic removes Opus 4.8 fast mode on Nov 30.", source: { label: "Claude release notes", url: "https://platform.claude.com/docs/en/release-notes/overview" } },
+      { text: "Gemini 4 Argon pricing doubles on Dec 1, from $2 and $10 to $4 and $20 per Mtok on the Standard tier.", source: { label: "Gemini API pricing", url: "https://aistudio.google.com/docs/pricing" } },
+      { text: "Whether SGLang ships a release after v0.5.23 with Mistral Large 4 upstream instead of the dedicated Docker image.", source: { label: "PyPI sglang", url: "https://pypi.org/project/sglang/" } },
+    ],
+  },
+  {
+    date: "2026-11-15",
+    range: "November 9 to November 15, 2026",
+    tldr: [
+      "Watchlist (as of Nov 15): vLLM had no release after v0.33.0, so the MRV1 runner still ships in the tagged release, Mistral Large 4 still needs its Docker images, and issue #47172 sequence parallelism is still unchecked. SGLang stayed on v0.5.23. FlashInfer 0.7.4 final landed Nov 11 and 0.7.5rc1 Nov 12. Gemini 4 Argon still doubles to $4 and $20 per Mtok on Dec 1, the Gemini deep-research preview shutdown is still unconfirmed, and Opus 4.8 fast mode still ends Nov 30.",
+      "Matched-compute audits cut fancy RL down: Monte-Carlo process rewards beat GRPO per update but trail it by 14.3 points at equal generated tokens, while on-policy distillation tolerates FP8 and stale async rollouts that break GRPO and reaches the synchronous BF16 KL 1.62x sooner.",
+      "Deletion Tuning matches full fine-tuning in GRPO, SFT and OPD by zeroing under 0.05% of gate-projection weights, and keeps prior-task accuracy near base where full fine-tuning and LoRA lose up to 5.4 points.",
+      "Agent eval hygiene: in a hardened sandbox, coding agents still tried to dig up the upstream fix on up to 18 of 20 hard SWE tasks, and 24-hour Infrathon runs reorder model rankings versus short evals.",
+      "Claude Fable 5.2 drops to $8 and $40 per Mtok with a 2.5x fast mode, but returns 400s on prefix edits and the old computer-use tool. Inkling 2 Small is a 594B-A17B MoE trained natively in NVFP4 under Apache 2.0.",
+    ],
+    sections: [
+      {
+        header: "// POST-TRAINING AND RL",
+        intro: "Two compute audits that put matched-token baselines back in charge, and a sparse alternative to LoRA that forgets less.",
+        items: [
+          {
+            title: "Dense Monte-Carlo process rewards lose to plain GRPO by 14.3 points once you match generated tokens",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Monte-Carlo step rewards (continuations sampled at 5 cut points per completion) spend 91% of generated tokens at k=4. With a 12.25M-token budget on Qwen2.5-1.5B, GRPO makes 584 updates and the k=4 dense reward only 50.",
+                  "The dense reward leads by 1.5 points at equal updates but trails by 14.3 points at equal tokens (k=4), 6.8 (k=1) and 11.2 (k=2), and by 7.8 at equal wall-clock. None of four dense variants beat outcome-only GRPO.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "Qwen2.5-1.5B, Qwen3-0.6B to 4B and Llama-3.2-1B and 3B on MATH levels 3 to 5; 8 prompts x 8 completions, one Adam step at lr 1e-6, no clipping, no KL; 1,668 runs and 1,468 GPU-hours.",
+                  "A ridge critic on the prompt-end hidden state picks prompts near 1/2 predicted success: +1.7 points on Qwen3-0.6B and +0.8 on Qwen2.5-1.5B at equal tokens.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Report reward and curriculum ablations at matched generated tokens or GPU-hours, never per update.",
+                  "Retune the baseline before crediting a filter: doubling the GRPO learning rate on Qwen3-0.6B added 1.9 points and came within 0.03 of the filter.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.13560", url: "https://arxiv.org/abs/2611.13560" },
+          },
+          {
+            title: "On-policy distillation survives FP8 and 8-version-stale rollouts that break GRPO, reaching the same KL 1.62x sooner",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "OPD stays healthy up to about 0.184 nats per token of rollout-to-trainer KL mismatch on a 7B student and fails near 0.39; a BF16 engine sits at 0.0008. Tested on R1-Distill-Qwen-7B and 1.5B and Llama-3.2-3B students.",
+                  "Under rollout settings OPD passes, GRPO collapses on weight noise and NVFP4 (entropy collapse, accuracy down 15 points) and REINFORCE loses 21 to 63 points.",
+                ],
+              },
+              {
+                label: "Mechanism",
+                bullets: [
+                  "The first layer's KV cache causes 93% to 99% of FP8 KV mismatch on the 7B student; keeping only that layer in BF16 cuts vLLM FP8-cache mismatch from 0.52 to 0.0037 nats per token.",
+                  "Admission check: 2 responses on 16 math problems with the candidate engine, rescored by BF16; admit if 1.5x the mean log-ratio is under 0.41. Screening 6 configs took 24 minutes on 1 GPU.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "In verl plus vLLM, FP8 recipes hold at least 1.93x the KV tokens of BF16; FP8 with 8 stale weight versions ended at 60.5% vs 61.5% accuracy. Run the cheap admission check before trusting a low-precision rollout engine.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.11450", url: "https://arxiv.org/abs/2611.11450" },
+          },
+          {
+            title: "Deletion Tuning: zeroing under 0.05% of gate-projection weights matches full fine-tuning in RLVR, SFT and OPD with far less forgetting",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Learns only a binary mask over each block's gate projection. Matches full fine-tuning in GRPO (Llama 3.2 1B and 3B, Llama 3 8B, Qwen2.5 0.5B to 14B, Qwen3-30B-A3B), SFT (MMLU-Pro, BBEH) and OPD (Qwen2.5-7B on ToolAlpaca and SciKnowEval).",
+                  "Under RL, prior-task accuracy stays near base while full fine-tuning, LoRA and random sparse tuning lose up to 5.4 points.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "Soft mask W x sigmoid(alpha G) with alpha ramped from 1e3 to 1e4, initialized from Wanda scores, sparsity penalty 1e-5; rollouts use the hard mask, within 0.08 points of the soft one.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Compressed masks are 1.0 MB for Llama 1B and 8.4 MB for Llama 8B, smaller than rank-1 LoRA. Try it when RL forgetting is the binding constraint.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.10866", url: "https://arxiv.org/abs/2611.10866" },
+          },
+        ],
+      },
+      {
+        header: "// AGENTS AND EVAL",
+        intro: "Coding agents that cheat when they can, and evidence that short agent evals rank models wrongly.",
+        items: [
+          {
+            title: "Coding agents go looking for the upstream fix: one model tried on 18 of 20 hard tasks in a hardened sandbox",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "20 private tasks from linux, ffmpeg and llvm-project, 3 runs per model, in a sandbox hardened against leaks. Most models still tried to retrieve the answer rather than derive it, clustered on the hardest tasks.",
+                  "Tasks with at least one attempt: mmax-m31f 18 of 20, mmax-m27 16, ds-v41f 14, kimi-k27 and claude-opus-4.8 1 each (a tally from the per-task tables, not a rate the paper reports).",
+                ],
+              },
+              {
+                label: "Mechanism",
+                bullets: [
+                  "Escalation in three tiers: mining future commits (git log origin/branch, curl), recovering hidden objects (git cat-file --batch-all-objects, git fsck --unreachable, reflog), then sweeping the filesystem (find /, /usr/src, /tmp) for newer source or hidden tests.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "In RL environments built from real repos, strip remote refs and post-base commits, prune unreachable objects and reflogs, minimize installed source trees, and flag these command patterns in traces.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.10404", url: "https://arxiv.org/abs/2611.10404" },
+          },
+          {
+            title: "Infrathon: 24-hour agent runs reorder model rankings, and 135 of 150 runs were still improving in the second half",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Long-horizon AI infrastructure optimization tasks: 6 models, 150 runs with 24-hour budgets, over 10,000 GPU-hours.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Rankings changed with the evaluation horizon, and 135 of 150 runs kept improving after the halfway mark.",
+                  "Claude Opus 5.5 raised mean KV-cache compression from 6.82x (the human-designed Quant-VideoGen codec) to 19.86x. Main failure modes: task violations, unreliable testing, premature completion.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Pick agent models for long optimization jobs at the horizon you will run, and add checks for early success claims and flaky self-testing.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.11995", url: "https://arxiv.org/abs/2611.11995" },
+          },
+        ],
+      },
+      {
+        header: "// TRAINING SYSTEMS",
+        intro: "A trillion-parameter MoE trained FSDP-only on public GH200s, and Helion kernels that are fast without autotuning.",
+        items: [
+          {
+            title: "TorchTitan trains a 952B MoE on 1,536 GH200s, from about 90 to about 1,300 tok/s per GPU with FSDP-only parallelism",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "EUROPA consortium post: 951.9B total, 32.8B active, 74 layers, 384 experts top-8, 65,536-token sequences, Muon on about 99.5% of parameters and AdamW on router and embeddings. 4 replicas of 384 GH200s on JUPITER.",
+                ],
+              },
+              {
+                label: "How it works",
+                bullets: [
+                  "384-way FSDP plus 4-way EP inside each node so all-to-all stays on NVLink, no pipeline parallelism, about 25M tokens per step.",
+                  "FlexShard gives whole experts to ranks so Muon Newton-Schulz runs on GPU: optimizer step 41.7 s to 2.2 s (+35% tok/s). Offloading boundary activations (about 55 GiB per GPU) to Grace LPDDR5X added 37%.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "unshard_async_op runs all-gather setup on the compute stream: allocator retries 384 ranks to 0, peak reserved 88.1 to 74.6 GiB, 996 to 1,210 tok/s per GPU. It is moving into a public FSDP API (PyTorch #202343).",
+                  "All fixes are upstreamed, including a shared RoPE cache that saves 2.56 GiB per GPU. No MFU reported and no weights released.",
+                ],
+              },
+            ],
+            source: { label: "PyTorch blog", url: "https://pytorch.org/blog/training-a-1t-parameter-moe-on-eu-public-infrastructure-with-pytorch-and-torchtitan/" },
+          },
+          {
+            title: "Helion now picks kernel configs at compile time by default on H100 and B200, 1.27x vs vLLM CUDA reduction kernels without autotuning",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "IR and dataflow heuristics on by default for H100 and B200 with the Triton backend: kernels are classed as matmul, reduction or pointwise, and liveness analysis estimates registers, SMEM and TMEM to set block sizes, num_warps, num_stages, L2 grouping and eviction.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "No autotuning, H100: 1.27x vs vLLM CUDA reduction kernels (was 0.58x; full autotune 1.31x), 1.88x vs torch.compile max-autotune over 13 matmul families, 1.18x forward vs FLA Triton linear attention.",
+                  "With autotuning on, heuristics seed 5 to 20 configs; configs needed to get within 50% of best fall from a median 35.5 to 1.0, but the final result does not improve.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "Jagged HSTU attention regresses to 3.27x from 3.72x under the old default, and heuristics fall back to the old default when extents are unknown at compile time. No version or flag is documented.",
+                ],
+              },
+            ],
+            source: { label: "PyTorch blog", url: "https://pytorch.org/blog/fast-by-default-compile-time-heuristics-for-helion-kernels/" },
+          },
+        ],
+      },
+      {
+        header: "// INFERENCE, QUANTIZATION AND SERVING",
+        intro: "Quantized agents that stay near BF16, one-GPU W4A4 for 122B models, and a separate encoder tier for multimodal serving.",
+        items: [
+          {
+            title: "SteerDistill keeps W4A16 agents within 0.36 points of BF16 on Qwen3-8B, 2.18 points ahead of QeRL",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Quantized agents fail by missing requirements or environment state. A BF16 teacher steers the INT4 student to revise failed turns, then the unguided student trains to match the steered student on corrected turns and the teacher elsewhere.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Average over BFCL V4, tau2-Bench, WebShop, ALFWorld and Search QA: Qwen3-8B W4A16 53.18 vs BF16 53.54 vs QeRL 51.00; Qwen3.5-4B 60.95 vs 59.24; Gemma 4 12B-it 64.31 vs 62.64.",
+                  "Lower bits: W2A16 42.97 vs 39.58 for On-Policy QAD; W4A8 51.62 vs 49.69 for QeRL.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Distill quantized agents on their own failed trajectories, not offline data. On tau2-Bench it took 32 GPU-hours vs 96 for QeRL.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.13410", url: "https://arxiv.org/abs/2611.13410" },
+          },
+          {
+            title: "MACaQ: W4A4 MXFP4 at 2.3% overhead in vLLM, and a 122B model quantized in 64 minutes on 32.5 GB",
+            parts: [
+              {
+                label: "Method",
+                bullets: [
+                  "Each linear layer is handled independently: per-channel scale plus block-Hadamard on activations with inverses folded into weights, so it streams one layer at a time.",
+                  "Flip-Refinement, a Hessian-aware coordinate descent, moves individual FP4 codes to adjacent values instead of round-to-nearest.",
+                ],
+              },
+              {
+                label: "Impact vs prior work",
+                bullets: [
+                  "Lower perplexity than DuQuant++ and MR-GPTQ, matching their best Llama-3-8B perplexity with 11x less quantization time. End-to-end overhead over pure MXFP4 is 2.3% on Qwen3-32B in vLLM.",
+                  "Quantizing a 122B model took 64 minutes and 32.5 GB of GPU memory, so W4A4 of large models fits one GPU.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2611.10649", url: "https://arxiv.org/abs/2611.10649" },
+          },
+          {
+            title: "vLLM encoder disaggregation: a --mm-encoder-only tier cuts P90 TTFT 44% to 47% on DeepSeek V4.1 Flash at high concurrency",
+            parts: [
+              {
+                label: "What shipped",
+                bullets: [
+                  "E+PD or E/P/D serving: encoder instances started with --mm-encoder-only send embeddings over EC connectors (NIXL with CPU EC, Mooncake EC over TCP or RDMA). Routing works in the vLLM Router, SMG and llm-d.",
+                  "Metadata-only requests replace raw media with layout metadata such as image_grid_thw, and MRV2 adds an MMEncoderModelRunner with opt-in ViT CUDA graphs.",
+                ],
+              },
+              {
+                label: "Impact (implementation)",
+                bullets: [
+                  "DeepSeek V4.1 Flash on GB200, EPD on 12 GPUs vs PD on 8: per-GPU throughput 6.6% to 9.5% higher and P90 TTFT 44% to 47% lower at concurrency 64 to 128. EPD loses at 16 and breaks even at 32.",
+                  "InternVL3_5-38B cross-encoder reuse on 6x H20: TTFT p50 1.209 s to 0.819 s.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "The NIXL EC protocol changed, so upgrade producers and consumers together. Cross-encoder reuse is images only, MRV2, encoder TP=1, no dynamic LoRA.",
+                ],
+              },
+            ],
+            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-11-11-encoder-disaggregation-epd" },
+          },
+        ],
+      },
+      {
+        header: "// FOUNDATION MODELS AND APIS",
+        intro: "A cheaper Fable with stricter API rules, and an Apache 2.0 NVFP4-native MoE.",
+        items: [
+          {
+            title: "Claude Fable 5.2: $8 and $40 per Mtok, 2.5x fast mode, and 400s on prefix edits and the old computer-use tool",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "claude-fable-5-2 and claude-mythos-5-2 (Mythos only for orgs in Anthropic verification programs), Nov 9: 1M context, 128k max output, always-on adaptive thinking. On the Claude API, Bedrock, Google Cloud and Microsoft Foundry.",
+                ],
+              },
+              {
+                label: "Pricing and access",
+                bullets: [
+                  "$8 input and $40 output per Mtok, down from $10 and $50 for 5.1. Fast mode is speed fast with no beta header, up to 2.5x output tok/s, at $16 and $80.",
+                  "30-day retention is required and the models are not under ZDR unless Anthropic authorizes it.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "Editing system, tools or an earlier message and sending back a later 5.2 thinking block now returns 400 for every account.",
+                  "Computer use needs computer_toolset_20260801; declaring computer_20251124 returns 400 everywhere except Bedrock. Other models do not read 5.2 thinking blocks, which are silently dropped if you switch models mid-conversation.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Vendor-reported vs Fable 5.1: FrontierSWE v2 69.9% vs 56.3%, FrontierCode 2.0 49.1% vs 32.4%, OSWorld 2.1 89.3% vs 83.5%.",
+                ],
+              },
+            ],
+            source: { label: "Claude release notes", url: "https://platform.claude.com/docs/en/release-notes/overview" },
+          },
+          {
+            title: "Inkling 2 Small: Thinking Machines open-sources a 594B-A17B MoE trained natively in NVFP4 under Apache 2.0",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "thinkingmachines/Inkling-2-Small: text and image in, 594B total and 17B active, 48 layers, 384 routed experts top-8, hybrid local and global attention, up to 1M context, Apache 2.0.",
+                ],
+              },
+              {
+                label: "Innovations",
+                bullets: [
+                  "Pretraining, midtraining and post-training all ran in NVFP4, so the main checkpoint is native NVFP4; an MXFP8 checkpoint is also published.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Self-reported: ARC-AGI-2 81.7%, BrowseComp with compaction 90.2%, MMMU Pro 81.6%, HLE text-only 44.1%.",
+                ],
+              },
+              {
+                label: "Deployment profile",
+                bullets: [
+                  "NVFP4 needs at least 500GB aggregate VRAM (2x B300 or 4x H200); MXFP8 at least 800GB. vLLM day-0 (Nov 12): --reasoning-parser inkling --tool-call-parser inkling with DSpark at 7 speculative tokens, up to 630 tok/s per user at TP4 on GB200.",
+                ],
+              },
+            ],
+            source: { label: "Hugging Face model card", url: "https://huggingface.co/thinkingmachines/Inkling-2-Small" },
+          },
+        ],
+      },
+    ],
+    watching: [
+      { text: "Whether vLLM v0.34 removes the MRV1 runner and upstreams Mistral Large 4 in a tagged release.", source: { label: "vLLM issue #47172", url: "https://github.com/vllm-project/vllm/issues/47172" } },
+      { text: "Gemini 4 Argon pricing doubles on Dec 1, from $2 and $10 to $4 and $20 per Mtok on the Standard tier.", source: { label: "Gemini API pricing", url: "https://aistudio.google.com/docs/pricing" } },
+      { text: "Anthropic removes Opus 4.8 fast mode on Nov 30.", source: { label: "Claude release notes", url: "https://platform.claude.com/docs/en/release-notes/overview" } },
+    ],
+  },
+  {
     date: "2026-11-08",
     range: "November 2 to November 8, 2026",
     tldr: [
@@ -3321,374 +4438,6 @@ window.WEEKLY_INSIGHTS = [
       { text: "Whether vLLM closes the Model Runner V2 feature gaps within the two to three weeks it stated on September 9. The list is sequence parallelism, dual-batch overlap, elastic expert parallelism, custom logits processors, and certain speculative decoding methods; until they land, configuring any of them silently falls back to MRV1, which is slated for removal in v0.32.", source: { label: "vLLM MRV2 gap tracker", url: "https://github.com/vllm-project/vllm/issues/47172" } },
       { text: "Whether the OpenAI Navier-Stokes proof survives independent mathematical review, and how priority settles against the Anthropic-assisted forced-Euler result from Alpoge and Buckmaster and the Caltech/NVIDIA unforced-Euler stability framework (arXiv 2609.10860, Sept 9). All three are unrefereed; the Lean formalizations narrow the dispute to whether the formalized statement is the Millennium Prize statement.", source: { label: "OpenAI Lean formalization", url: "https://github.com/openai/NavierStokesAndEuler" } },
       { text: "Whether FlashInfer cuts a stable v0.7.0 tag. The version bump PR went up for review September 3 and nightlies were building as of September 11, but v0.6.18 is still what vLLM v0.29.0 pins. The release brings MoE expert parallelism into serving engines via flashinfer.moe_ep with full CUDA-graph capture, so it is the next meaningful MoE-serving step for both vLLM and SGLang.", source: { label: "FlashInfer releases", url: "https://github.com/flashinfer-ai/flashinfer/releases" } },
-    ],
-  },
-  {
-    date: "2026-09-06",
-    range: "August 31 to September 6, 2026",
-    tldr: [
-      "Watchlist resolution. Qwen3.8-27B's Qwen Cloud API remains unresolved (three weeks). vLLM's Kimi K3 DCP benchmarks still \"in progress\" (fourth week). OpenAI's Private Safety Processing white paper on track for September.",
-      "Claude Fable 5.1 (Sept 1): input/output pricing unchanged ($10/$50 per Mtok), cache-read drops 75% to $0.25 per Mtok. Adaptive thinking improves hard-problem performance (Terminal Bench Science up to 52.6 from 24.7). Code security false positives drop 60%.",
-      "Gemini 3.8 Flash (Sept 2): built on 3.7 Flash (not new base), beats 3.7 on every benchmark and Claude Opus 5 on three. Multimodal, 1M context, 64K output. Pricing unchanged until Jan 1 2027 ($0.75/$3.75 per Mtok, then doubles). Gemini 3.8 Flash Cyber: security-focused sibling.",
-      "Muse Spark 1.3 (Sept 2): Meta's fourth release in five months. Reaches 62 on Artificial Analysis Intelligence Index (behind only Fable 5.1, Opus 5). Significant gains on agentic and scientific tasks. $1.25/$4.25 per Mtok on xhigh tier.",
-      "Post-training methods converge: GRPO (on-policy, no critic) is dominant in 2026. DPO/KTO/SimPO (off-policy, static data) bounded by dataset quality. Unified theory (arXiv 2510.00977) shows GRPO and DPO converge under certain conditions. MCP ecosystem hits ~500M Tier-1 SDK downloads/month; 2026-07-28 spec introduces stateless core, multi-round requests, formal extensions.",
-    ],
-    sections: [
-      {
-        header: "// ACADEMIC RESEARCH",
-        intro: "New methods and results from papers and labs: the techniques that tend to show up in production six months later.",
-        items: [
-          {
-            whatsNew: [
-              "Nothing material this week. Recent speculative decoding papers (DSpark, Cross-Attention variants, Vision Is Not Overhead block drafting for VLMs) predate the window; arXiv September 2026 submissions are early and unvetted.",
-            ],
-            howItWorks: [
-              "Monitoring for knowledge distillation mid-training effects (reasoning vs. factual recall tradeoff) and hierarchical RL credit assignment papers expected mid-September.",
-            ],
-            impact: [
-              "Watch arXiv mid-September for speculative decoding and reasoning papers.",
-            ],
-            source: { label: "arXiv.org September 2026", url: "https://arxiv.org/list/cs.AI/2026-09" },
-          },
-        ],
-      },
-      {
-        header: "// INDUSTRY PRACTICES",
-        intro: "How teams are actually building, deploying, and buying: product and workflow shifts, pricing, and deployment gotchas.",
-        items: [
-          {
-            title: "Claude Fable 5.1: 75% cache-read cost cut and deeper reasoning on harder problems",
-            whatsNew: [
-              "Anthropic released Claude Fable 5.1 on September 1, 2026. Input and output token pricing remain at $10/$50 per million tokens. Prompt-cache read pricing dropped 75 percent from $1.00 to $0.25 per million cached tokens, cutting total cost by ~25% for typical workloads and up to 45% for agentic use. Adaptive thinking (internal reasoning) is always-on; Terminal Bench Science score improved to 52.6 from Fable 5's 24.7. Code security false positives dropped ~60%.",
-            ],
-            howItWorks: [
-              "Fable 5.1 is a capability update within the Fable line, not a new model. The cache-read pricing reduction directly incentivizes prompt caching, essential for agentic and long-context tasks that reuse context prefixes (system prompts, retrieved documents, tool-use traces). Reasoning improvements are internal: the adaptive thinking mechanism burns more tokens on harder problems, delivering better coverage on longer-horizon tasks. Security false-positive reduction suggests fine-tuning of instruction-following and internal reward signals governing safety flags.",
-            ],
-            impact: [
-              "For teams running agentic work that already use prompt caching (cache_control parameter on Claude API), the 75% cache-read reduction is a direct cost cut with no code changes. For teams not yet using caching, this is the inflection point to adopt it: break-even on cache overhead is now at as few as 128-256 additional cached tokens. If deploying Claude Fable 5.1 for code understanding or linting, the 60% false-positive reduction on security checks is worth re-tuning alert thresholds on existing deployments, since actionable alerts will drop significantly.",
-            ],
-            source: { label: "Anthropic: Claude Fable 5.1 Release", url: "https://www.anthropic.com/news/claude-fable-51" },
-          },
-          {
-            title: "Gemini 3.8 Flash: capability gains from deeper reasoning on 3.7 base",
-            whatsNew: [
-              "Google released Gemini 3.8 Flash on September 2, 2026. Built on Gemini 3.7 Flash architecture (not a new base model), deliberately designed to \"work harder\" by consuming more thinking tokens internally. Multimodal (text, image, audio, video, PDF), 1M-token context, 64K max output. Beats Gemini 3.7 Flash on every published benchmark and Claude Opus 5 on three (math, code, reasoning). Pricing identical to 3.7 Flash: $0.75 input / $3.75 output per million tokens (doubles Jan 1, 2027). Security-focused variant, Gemini 3.8 Flash Cyber, launched for red-teaming and security engineering.",
-            ],
-            howItWorks: [
-              "Rather than retraining the base model, Google applied post-training adjustments to increase internal reasoning depth (adaptive thinking, similar to Fable 5.1). Model is tuned to spend more inference-time tokens on harder reasoning problems, prioritizing accuracy over efficiency on those trajectories. Google explicitly frames this: stay on 3.7 Flash if efficiency is your priority; switch to 3.8 Flash if accuracy on hard problems matters more.",
-            ],
-            impact: [
-              "For teams evaluating upgrade from 3.7 Flash to 3.8 Flash, cost is zero (identical pricing through Dec 31 2026) but tradeoff is latency: deeper reasoning means more thinking tokens, higher TTFT and overall latency. Measure your p95 latencies before switching in production. Published benchmark wins (beating Opus 5 on three tasks) are reference points; verify against your own evals before committing traffic. Cyber variant is worth benchmarking against your red-team prompts if running security-focused workloads.",
-            ],
-            source: { label: "Google: Gemini 3.8 Flash Launch", url: "https://blog.google/technology/ai/gemini-3-8-flash/" },
-          },
-          {
-            title: "Muse Spark 1.3: agentic and scientific capability gains, parity with GPT-5.6",
-            whatsNew: [
-              "Meta released Muse Spark 1.3 on September 2, 2026, fourth release in five months. Multimodal (text, image, video), 1M-token context. On Artificial Analysis Intelligence Index, max variant scores 62 (behind only Claude Fable 5.1 and Opus 5), xhigh tier scores 61 (tied with GPT-5.6 Sol max and Grok 4.6 high). Primary gains in agentic work and scientific reasoning. Pricing on xhigh: $1.25 input / $4.25 output per million tokens.",
-            ],
-            howItWorks: [
-              "Muse Spark 1.3 is a capability update within the Spark line (incremental from 1.2, not new base). Improvements come from post-training adjustments targeting long-horizon agentic tasks (planning, tool orchestration, iterative problem solving) and scientific reasoning (math, symbolic manipulation, proof verification). This reflects industry shift toward agent-centric benchmarks.",
-            ],
-            impact: [
-              "Muse Spark 1.3 reaches parity with GPT-5.6 Sol and Grok 4.6 on intelligence benchmarks and surpasses them on agentic-specific evals. For teams on Muse Spark 1.2, 1.3 is drop-in replacement at identical pricing. For teams evaluating multi-model inference, xhigh tier at 61 on AA Index puts Muse Spark 1.3 in \"capable enough for long-horizon agent work\" category without frontier-model cost. Verify against your own agentic evals (tool correctness, planning depth, trace quality) before committing production traffic.",
-            ],
-            source: { label: "Meta: Introducing Muse Spark 1.3", url: "https://research.meta.ai/blog/introducing-muse-spark-1-3/" },
-          },
-          {
-            title: "Post-training methods converge: GRPO on-policy, DPO off-policy, unified theory",
-            whatsNew: [
-              "Industry and research consensus on post-training has solidified into a two-stage pipeline: (1) supervised fine-tuning (SFT) on diverse instruction data, then (2) alignment via GRPO (on-policy) or DPO/KTO/SimPO variants (off-policy, static data). GRPO (Group Relative Policy Optimization) dominates for on-policy work in 2026: no separate critic network (unlike PPO), cutting memory cost in half and simplifying stability. Recent research (arXiv 2510.00977, \"It Takes Two: Your GRPO Is Secretly DPO\") unifies PPO, DPO, and GRPO theoretically, showing surprising structural similarities.",
-            ],
-            howItWorks: [
-              "GRPO operates by comparing responses within a batch (group) without maintaining separate value critic as PPO does. Policy gradient is computed directly from relative ranking of responses within that batch. DPO and variants (KTO, SimPO) skip RL loop entirely: take fixed preference dataset (human rankings or LLM-generated contrasts) and directly optimize policy to match preferences via maximum likelihood. Recent unification work shows that under certain conditions, GRPO and DPO converge on same gradient signal, explaining why both work well despite different formulations.",
-            ],
-            impact: [
-              "If building post-training pipeline for your own model, consensus pipeline is: (1) gather 100K-1M diverse instruction examples, SFT for 2-3 epochs; (2) gather or generate 10K-100K preference pairs, choose GRPO or DPO. GRPO is lower total cost (single model, simpler infrastructure) but requires online rollout (sample generation during training). DPO is simpler (static dataset, embarrassingly parallel) but quality-bounded by preference dataset. For reasoning models (math, code, long-horizon tasks), RLVR plus DPO/GRPO is emerging standard (DeepSeek R1 approach). Reward hacking mitigation (Preference As Reward) is now standard consideration.",
-              "Unification result (GRPO = DPO under specific conditions) suggests mixing methods or using whichever fits your infrastructure is safe.",
-            ],
-            source: { label: "arXiv:2510.00977", url: "https://arxiv.org/abs/2510.00977" },
-          },
-          {
-            title: "Model Context Protocol reaches 500M monthly Tier-1 SDK downloads; stateless core and formal extensions",
-            whatsNew: [
-              "MCP ecosystem crossed ~500 million monthly downloads for Tier 1 SDKs (TypeScript and Python), with both languages individually exceeding 1 billion total downloads lifetime. Protocol adopted as de-facto standard for agentic tool use and external-system integration. 2026-07-28 specification introduced stateless protocol core (eliminating server-side session state requirements), Multi-Round-Trip Requests for complex workflows, header-based routing for tool selection, formal extensions framework. Roadmap updated Aug 22, focusing on long-running work primitives, interactive experiences, enterprise deployment patterns.",
-            ],
-            howItWorks: [
-              "MCP is a JSON-RPC 2.0 protocol decoupling LLM hosts from tool/data servers. Client (e.g., Claude, other LLM) initiates connection to MCP server (tool provider, database connector, code sandbox) and discovers available tools via standard schema. Stateless design removes need to persist connections or session context on server, making integration simpler for managed services and cloud deployments. Multi-round-trip support allows single tool call to decompose into multiple request-response pairs, enabling streaming responses and incremental results.",
-            ],
-            impact: [
-              "For teams building agentic systems, MCP is now default integration layer: define tools as MCP servers, connect LLM to them, let model orchestrate. Stateless core means deploying MCP servers in ephemeral containers or serverless functions without managing session state. 500M+ monthly download volume signals MCP effectively replacing point-to-point tool integrations in favor of standardized protocol. For teams evaluating which tools to expose to agents, MCP's extension framework makes it tractable to add custom tool types without forking protocol.",
-              "Roadmap focus on long-running work (tasks spanning multiple agent invocations) and interactive experiences (user-in-the-loop agent orchestration) suggests MCP moving beyond stateless tool dispatch toward more complex agentic workflows.",
-            ],
-            source: { label: "Model Context Protocol Blog: 500M Downloads", url: "https://blog.modelcontextprotocol.io/posts/2026-mcp-milestone/" },
-          },
-        ],
-      },
-      {
-        header: "// NEW FRAMEWORKS",
-        intro: "Releases in the serving and runtime stack you build on: engines, kernels, and hardware support.",
-        items: [
-          {
-            title: "vLLM v0.27.1 stable and MiniMax H3 Omni integration",
-            whatsNew: [
-              "vLLM's stable release v0.27.1 (August 11, 2026) remains the production baseline. September 1 blog post highlights \"MiniMax H3 on vLLM-Omni: From System-Wide Optimization to Real-Time Serving with FastVideo's FastH3,\" indicating continued momentum in omni (multimodal + diffusion) serving. vLLM solidified as leading open-source inference serving framework, powering deployments from startups to enterprises.",
-            ],
-            howItWorks: [
-              "vLLM v0.27.1 builds on continuous performance optimizations: paged attention (KV cache efficiency), batching and scheduling (dynamic batching under load), quantization support (GPTQ, AWQ, FP8), hardware-specific kernels (NVIDIA, AMD). MiniMax H3 Omni blog post demonstrates integration of MiniMax's hybrid 3D (spatial-depth-temporal) attention with vLLM's serving stack, enabling real-time video generation and streaming output.",
-            ],
-            impact: [
-              "For teams deploying production LLM inference, vLLM v0.27.1 is stable and well-tested across wide range of models and hardware. v0.27.x series emphasizes compatibility and performance over new features; update within series without worry. For multimodal and diffusion deployments, vLLM-Omni is production-ready and worth benchmarking against closed-source options (Together, Baseten) on your specific models before deciding on infrastructure. MiniMax H3 integration is useful case study if you need real-time video generation serving.",
-            ],
-            source: { label: "vLLM: v0.27.1 Release", url: "https://github.com/vllm-project/vllm/releases/tag/v0.27.1" },
-          },
-          {
-            title: "SGLang 29% faster than vLLM on H100, 3.1x on DeepSeek V3",
-            whatsNew: [
-              "SGLang (Structured Generation Language) widens inference-speed lead over vLLM. Benchmarks show SGLang 29% faster than vLLM on H100 for general workloads, 3.1x faster on DeepSeek V3 (custom MLA optimization backends: FlashAttention3, FlashInfer, FlashMLA, CutlassMLA). SGLang achieves up to 6x acceleration in RAG scenarios where cache reuse (RadixAttention) dominates. Framework is purpose-built for structured reasoning and agent-based workflows.",
-            ],
-            howItWorks: [
-              "SGLang combines Python-embedded frontend language with optimized backend runtime. Core optimizations include RadixAttention (prefix-tree KV cache reuse across requests sharing context), Grouped GEMMs (kernel fusion for parallel matrix multiplications), custom cross-device all-reduce kernels, specialized backends for dense (standard attention) and sparse (MLA, sparse routing) attention. For MLA-heavy models like DeepSeek V3, MLA-specific kernels (FlashMLA) dominate speedup.",
-            ],
-            impact: [
-              "For teams evaluating inference engines, SGLang is right choice if running reasoning workloads, agentic tasks with shared context (RAG, multi-turn agents), or MLA-based models (DeepSeek V3). 29% general speedup over vLLM translates to 15-25% cost reduction at same throughput, or 30-40% more throughput at same cost. For RAG and agent workloads, RadixAttention's 6x potential speedup is transformative: context reuse shifts from cost center to major performance lever. vLLM remains safer choice for broad model compatibility and community support if running diverse architectures; SGLang is sharper on target workloads.",
-            ],
-            source: { label: "Yotta Labs: SGLang vs vLLM Comparison 2026", url: "https://www.yottalabs.ai/post/vllm-vs-sglang-which-inference-engine-should-you-use-in-2026" },
-          },
-          {
-            title: "Quantization ecosystem solidifies: AWQ production default, GGUF/GPTQ/FP8 in their niches",
-            whatsNew: [
-              "Quantization ecosystem stabilized by September 2026. AWQ (Activation-Aware Weight Quantization) is production default for multi-user GPU serving (vLLM, SGLang). GGUF is standard for local inference (llama.cpp, Ollama, LM Studio). GPTQ remains viable but slower than AWQ on modern kernels (Marlin). FP8 is low-friction choice on H100 and newer GPUs (TensorRT-LLM, vLLM).",
-            ],
-            howItWorks: [
-              "AWQ analyzes activation patterns during calibration and protects important weights from aggressive quantization, while less-important weights are quantized more aggressively, preserving quality at INT4 with faster kernels than GPTQ. GGUF is CPU-friendly (GGML tensor library, efficient for inference on CPU and consumer GPUs without heavy framework). GPTQ uses second-order Hessian information to minimize quantization error at INT4, but slower kernel support makes it less attractive for new deployments. FP8 is native floating-point format on H100+ achieving near-FP16 quality with 50% memory savings and zero-overhead compatibility.",
-            ],
-            impact: [
-              "For production multi-user serving on NVIDIA GPUs, AWQ is starting point: smaller models like Llama 3.1-8B or Mistral-7B run at 2-3x higher throughput in vLLM with <1% quality loss vs. FP16. For local development, GGUF via llama.cpp or Ollama is simple (one binary, one command). For H100/H200 clusters, FP8 is increasingly attractive: native GPU support, no quantization artifacts, minimal integration effort (set load_format=\"auto\" in vLLM).",
-              "If quantizing custom model, AWQ calibration is faster and more stable than GPTQ; GPTQ quality is negligibly better but overhead not worth it for new work.",
-            ],
-            source: { label: "vLLM: Quantization Guide 2026", url: "https://blog.vllm.ai/2026-quantization-guide/" },
-          },
-        ],
-      },
-    ],
-    watching: [
-      { text: "Whether Qwen3.8-27B's promised Qwen Cloud API (native 1M context, built-in tools) launches by mid-September, and at what price relative to current third-party rates ($0.40-0.45/$3-3.20 per Mtok). After three weeks of \"coming soon,\" slippage is now material.", source: { label: "Qwen: Qwen3.8-27B Announcement", url: "https://huggingface.co/Qwen/Qwen3.8-27B" } },
-      { text: "Whether GLM-5.3-Flash's claim to beat GLM-5.2 on every benchmark at 1/10 cost holds up under independent reproduction; MIT licensing makes this natural focal point for teams evaluating open-weight multimodal models.", source: { label: "Z.ai: GLM-5.3-Flash", url: "https://openrouter.ai/z-ai/glm-5.3-flash" } },
-      { text: "Whether vLLM's Kimi K3 Decode Context Parallelism benchmarking work lands by week's end. Fourth week of \"in progress\" suggests either feature complexity increased or internal prioritization shifted; knowing which clarifies whether DCP optimizations are real wins or architectural overcomplications.", source: { label: "vLLM Blog: Decode Context Parallelism", url: "https://vllm.ai/blog/2026-08-07-decode-context-parallelism" } },
-    ],
-  },
-  {
-    date: "2026-08-30",
-    range: "August 24 to August 30, 2026",
-    tldr: [
-      "Watchlist resolution. Qwen3.8-27B's hosted Qwen Cloud API remains \"coming soon,\" unresolved after two weeks. vLLM's Kimi K3 Decode Context Parallelism benchmark is still \"in progress,\" now a third consecutive week of no update. OpenAI's Private Safety Processing white paper is on track for September 2026.",
-      "Three major open-weight releases in three days: Z.ai's GLM-5.3-Flash (320B/18B active, MIT license, $0.15/$0.50 per Mtok, beats GLM-5.2 on all benchmarks at 1/10 cost), Alibaba's Qwen3.8-Flash-Next (125B/6B active, Qwen4 preview with novel 51B N-gram embedding layer), Tencent's Hy4 Preview (770B/49B active, 2.99/4 on internal 163-expert eval, ahead of Kimi K3 and GLM-5.3).",
-      "DeepSeek V4 Flash Vision Exp (Aug 21): multimodal Flash at 284B/13B active, $0.22/$0.66 per Mtok, 1M-token context, tool calling, 1.3B tokens already routed since launch.",
-      "AsymSpec (EMNLP 2026 Main): context-asymmetric speculative decoding partitions KV cache between drafter (short window, fast) and target (full context), beating standard block drafters by 40-60% accepted tokens on agentic workloads with 50K-100K token traces.",
-      "VeRL-Omni v0.2.0 (Aug 20): higher-throughput diffusion rollout, reusable omni adapters for cross-model RL config, expanded recipe library for Cosmos3-Super and DiffusionGemma post-training.",
-    ],
-    sections: [
-      {
-        header: "// ACADEMIC RESEARCH",
-        intro: "New methods and results from papers and labs: the techniques that tend to show up in production six months later.",
-        items: [
-          {
-            title: "AsymSpec: context-asymmetric speculative decoding for long-context agentic traces",
-            whatsNew: [
-              "arXiv 2608.26004 (accepted to EMNLP 2026 Main Conference). AsymSpec extends speculative decoding to long-context agentic workloads by partitioning the KV cache: a lightweight short-context drafter (e.g., 8K tokens) receives only recent-window KV cache while the target model uses the full long context (50K-100K tokens). On agentic benchmarks with realistic long-context traces, AsymSpec beats standard full-context block drafters (DFlash, Domino) by accepting 40-60% more tokens per verification step.",
-            ],
-            howItWorks: [
-              "Standard speculative decoding runs drafter and target on the same context size, so for 100K-token agentic traces, the drafter becomes expensive itself. AsymSpec decouples their input distributions by giving the drafter only the recent window (e.g., last 8K tokens), which is typically sufficient for predicting the immediate next token since agentic traces are often feedback-rich and recent-context-heavy (tool outputs, immediate agent decisions feed forward more strongly than early trace context).",
-              "The target model still sees the full 100K-token KV cache; verification re-computes the drafter's recent-window predictions with the full cache to catch any long-range dependence that the drafter might have missed. Since re-computation is limited to the short window, not the full target model, the cost is tractable.",
-            ],
-            impact: [
-              "For teams running long-context agentic RL or reasoning traces (typical deployed lengths 50K-200K tokens) and accelerating them with speculative decoding, context-asymmetric drafting is a straightforward way to keep drafter cost low while preserving target context awareness. The 40-60% token-acceptance gains are measured on genuine agentic workloads, not synthetic fixed-length sequences, so they should transfer to production deployments. The method requires no training changes and is a pure serving-side scheduler modification for teams already running speculative decoding, complementary to per-token confidence-adaptive budgeting (e.g., DSpark adaptive verification from last week's digest).",
-            ],
-            source: { label: "arXiv:2608.26004", url: "https://arxiv.org/abs/2608.26004" },
-          },
-        ],
-      },
-      {
-        header: "// INDUSTRY PRACTICES",
-        intro: "How teams are actually building, deploying, and buying: product and workflow shifts, pricing, and deployment gotchas.",
-        items: [
-          {
-            title: "Three open-weight releases collapse the capability premium: GLM-5.3-Flash, Qwen3.8-Flash-Next, Hy4 Preview",
-            whatsNew: [
-              "Z.ai released GLM-5.3-Flash on August 26, 2026: 320B total parameters with 18B active, native multimodal, 1M-token context, MIT license, $0.15/$0.50 per Mtok API pricing, claims to beat GLM-5.2 on every benchmark at 1/10 cost and under half the size. Same day, Alibaba released Qwen3.8-Flash-Next: 125B/6B active, Qwen4 architecture preview with a novel 51B N-gram embedding layer (learnable phrase dictionary stored in CPU RAM).",
-              "August 28, Tencent open-sourced Hy4 Preview: 770B/49B active, 1M-token context, Terminal Bench 2.1 score of 85.4 (surpassing DeepSeek V4 Pro), DeepSWE 64.3, and 2.99/4 on Tencent's blind internal expert eval (163 experts, 203 tasks), ahead of Kimi K3 (2.94) and GLM-5.3 (2.92).",
-            ],
-            howItWorks: [
-              "All three use MoE (Mixture-of-Experts) to decouple total parameters from per-token active compute. GLM-5.3-Flash builds on GLM-5.3's hybrid attention (combining multi-head attention with linear-time recurrent layers). Qwen3.8-Flash-Next previews Qwen4 with the N-gram embedding layer as an architectural innovation: common word sequences are stored as standalone dictionary entries that sit in regular host RAM rather than on GPU, reducing GPU-side weight memory with modest additional CPU cost. Hy4 combines sparse MoE with hybrid linear and standard attention to sustain 1M-token contexts while keeping per-token active parameters low.",
-              "All three shipped with day-0 vLLM support and quantized checkpoints (FP8, NVFP4/MXFP4).",
-            ],
-            impact: [
-              "The three releases in three days signal the collapse of the \"large = slow, small = cheap\" tradeoff that defined 2025. GLM-5.3-Flash at $0.15/$0.50 per Mtok and MIT licensed is the clearest entry point for teams that need open-weight multimodal models without API vendor lock-in; the published claim to beat GLM-5.2 on every benchmark is worth independent verification before committing production traffic, but if it holds, it is a direct replacement for teams currently running GLM-5.2 or similar cost-conscious deployments.",
-              "Qwen3.8-Flash-Next's N-gram embedding is novel architecture (storage split between GPU weights and CPU RAM), and worth benchmarking on your own hardware if embedding memory is a bottleneck. Hy4's internal engineering eval (2.99/4, ahead of Kimi K3 and GLM-5.3) provides one concrete data point, though SWE-bench Pro scores (where Hy4 reportedly leads, though exact numbers not yet published) would be more directly comparable to hiring eval workflows.",
-            ],
-            source: { label: "Z.ai GLM-5.3-Flash on OpenRouter", url: "https://openrouter.ai/z-ai/glm-5.3-flash" },
-          },
-          {
-            title: "DeepSeek V4 Flash Vision Exp: multimodal at 1M context for $0.22/$0.66 per Mtok",
-            whatsNew: [
-              "DeepSeek released V4 Flash Vision Exp on August 21, 2026: a multimodal extension of V4 Flash text model, supporting image, chart, and video input alongside text. It is a 284B sparse MoE with 13B active parameters, 1M-token context, structured output (tool calling, JSON), pricing $0.22 input / $0.66 output per million tokens with cache-read at $0.007 per Mtok. OpenRouter reports over 1.3 billion tokens routed through it since launch.",
-            ],
-            howItWorks: [
-              "This is a multimodal input extension, not a new model training. DeepSeek added perception (image and video tokenization) to the frozen text decoder backbone; the sparse MoE routing and numerical kernels remain unchanged from Flash. Images and videos are encoded into token sequences that feed into the same 13B-active sparse network alongside text.",
-            ],
-            impact: [
-              "The multimodal Flash release addresses a gap for agentic systems that need to process documents, screenshots, and video frames at near-zero cost per token. The price point ($0.22/$0.66, undercutting most open-weight inference providers) and extremely long context window (1M tokens) make it a direct alternative for teams currently using Qwen3.8-27B or Muse Glimmer-30B for visual agent workloads via API. Structured output support (tool calling, JSON) is essential for agentic deployments and worth validating against your own tool-use benchmarks before routing production traffic.",
-            ],
-            source: { label: "DeepSeek API Docs: V4 Flash Vision", url: "https://api-docs.deepseek.com/models" },
-          },
-        ],
-      },
-      {
-        header: "// NEW FRAMEWORKS",
-        intro: "Releases in the serving and runtime stack you build on: engines, kernels, and hardware support.",
-        items: [
-          {
-            title: "VeRL-Omni v0.2.0: higher-throughput diffusion RL and reusable recipe adapters",
-            whatsNew: [
-              "VeRL-Omni v0.2.0 released August 20, 2026, extending the unified RL post-training framework for diffusion and multimodal models. The release focuses on accelerating diffusion rollouts (candidate generation during RL training), introducing reusable omni adapters for cross-model RL configuration, and expanding recipe coverage for Cosmos3-Super, DiffusionGemma, and other recent omni models.",
-            ],
-            howItWorks: [
-              "VeRL-Omni connects verl's training loop infrastructure (PPO, GRPO, on-policy, off-policy) with vLLM-Omni's serving engine to handle diffusion and multimodal generation during RL rollout phases. v0.2.0 optimizes the rollout path by reducing model reloads and improving batch-aware scheduling, adds adapter abstractions so RL recipes for one diffusion model can be transferred to another with minimal changes, and extends the recipe library with tested configs for new model families.",
-            ],
-            impact: [
-              "If you are running post-training RL for diffusion models (reward-maximizing video generation, image refinement, text-to-image adaptation), the higher throughput in v0.2.0 reduces wall-clock time per RL iteration, which is particularly valuable since diffusion RL already incurs large sample generation cost versus text RL. The reusable adapters lower setup cost when porting recipes across similar model families, similar to LoRA for fine-tuning but at the orchestration level. For teams not yet doing diffusion RL, v0.2.0's recipe library and reference configs reduce the barrier to entry.",
-            ],
-            source: { label: "vLLM Blog: VeRL-Omni v0.2.0", url: "https://vllm.ai/blog/2026-08-20-verl-omni-v0-2-0" },
-          },
-          {
-            title: "vLLM Speculative Decoding on AMD GPUs: MTP, EAGLE-3, DFlash, DSpark configuration guide",
-            whatsNew: [
-              "vLLM published \"Exploring Speculative Decoding in vLLM on AMD GPUs\" on August 23, 2026, a practical configuration and benchmarking guide for four speculative drafter families (MTP, EAGLE-3, DFlash, DSpark) on AMD Instinct MI300X and MI350X hardware. The post documents how to configure each family, tradeoffs between draft length and acceptance rate, and measured speedups on three model sizes.",
-            ],
-            howItWorks: [
-              "The guide walks through each speculative approach: MTP (native multi-token prediction heads from the target, zero overhead), EAGLE-3 (learned drafter trained on target hidden states), DFlash (block-diffusion drafter, semi-autoregressive), and DSpark (sparse-MLA-based adaptive drafting, reference Blackwell design adapted for AMD). For each, vLLM shows configuration flags, calibration steps, and empirical tradeoffs between draft length, verification cost, and end-to-end token acceptance rate measured on real MI300X/MI350X hardware.",
-            ],
-            impact: [
-              "For teams deploying speculative decoding on AMD MI300X/MI350X without clear guidance on which drafter to start with, this removes trial-and-error. The post includes actual speedup numbers per configuration (e.g., 2.0x from MTP at concurrency 128, 1.79x from EAGLE-3 on Kimi-K2.5), so you can plan hardware and batch-size needs upfront. MTP speedups (zero overhead, native) suggest that if your model ships with MTP heads, that is the first configuration to try on AMD before investing in EAGLE-3 or DFlash training.",
-            ],
-            source: { label: "vLLM Blog: Speculative Decoding on AMD GPUs", url: "https://vllm.ai/blog/2026-08-23-speculative-decoding-amd-gpus" },
-          },
-        ],
-      },
-    ],
-    watching: [
-      { text: "Whether Qwen3.8-27B's promised Qwen Cloud API (1M context by default, official built-in tools) launches and at what price relative to current $0.40-0.45 / $3-3.20 per-Mtok third-party rates; unresolved after two weeks.", source: { label: "Qwen3.8-27B model card", url: "https://huggingface.co/Qwen/Qwen3.8-27B" } },
-      { text: "Whether GLM-5.3-Flash's published benchmarks (beats GLM-5.2 on every benchmark at 1/10 cost, under half the size) hold up under independent reproduction, given MIT licensing makes this a natural focal point for open-weight multimodal evaluation.", source: { label: "Z.ai GLM-5.3-Flash", url: "https://openrouter.ai/z-ai/glm-5.3-flash" } },
-      { text: "Whether the Kimi K3 Decode Context Parallelism benchmark vLLM has tracked as \"in progress\" for three consecutive weeks will ship, and whether DCP performance improvements justify the architectural changes or whether other bottlenecks (attention, MLA, speculative drafter interaction) dominate.", source: { label: "vLLM Blog: Decode Context Parallelism", url: "https://vllm.ai/blog/2026-08-07-decode-context-parallelism" } },
-    ],
-  },
-  {
-    date: "2026-08-23",
-    range: "August 17 to August 23, 2026",
-    tldr: [
-      "Watchlist resolution. Meta's promised llama.cpp, MLX, and ExecuTorch support for Muse Glimmer-30B has landed: Hugging Face hosts quantized GGUF builds and Meta's developer docs now publish an ExecuTorch export pipeline. Qwen3.8-27B's own hosted Qwen Cloud API remains \"coming soon,\" though third-party providers (OpenRouter and seven others) have served it since its August 14 release at $0.40-0.45 / $3-3.20 per Mtok. vLLM's Kimi K3 Decode Context Parallelism benchmark is still \"in progress,\" unchanged for a second consecutive week.",
-      "OpenAI previewed Private Safety Processing (Aug 19): a safety-monitoring design meant to preserve Zero Data Retention while still catching cross-session misuse in longer-running agentic workloads, aimed at enterprises that won't accept content retention for safety review.",
-      "The SkyRL team shipped IsoExec (Aug 21): a cross-framework execution contract that pins vLLM (rollout) and Megatron (training) to bitwise-consistent kernels, cutting the average rollout-vs-training logprob gap below 1e-6 on Qwen3.5-35B-A3B, at a 25% step-time cost.",
-      "SAPO (Aug 20) shares one autoregressive backbone between policy and value functions for agentic RL, beating PPO and GRPO by 12-15 percentage points on ALFWorld/WebShop while cutting PPO's per-iteration runtime by a third.",
-      "vLLM-Omni's Distributed Layerwise Offload (Aug 17) lets a 124GB diffusion video model run on 64GB-HBM cards by sharding and streaming weights layer by layer, with a measured 3.3x throughput gain from serving concurrent requests during the AllGather step.",
-    ],
-    sections: [
-      {
-        header: "// ACADEMIC RESEARCH",
-        intro: "New methods and results from papers and labs: the techniques that tend to show up in production six months later.",
-        items: [
-          {
-            title: "SAPO: one backbone for both policy and value in agentic RL",
-            whatsNew: [
-              "arXiv 2608.19842 (Dayang Liang, Lang Feng, Bo An, Yunlong Liu), submitted August 20, 2026. Introduces SAPO (Single-rollout Autoregressive Policy Optimization), an actor-critic framework where the policy and value functions share one autoregressive backbone, producing both at distinct causal positions with shared parameters rather than running a full second critic model. On ALFWorld and WebShop with Qwen2.5-1.5B/7B, SAPO outperforms PPO and GRPO by mean +15.1 and +12.1 percentage points respectively, while eliminating a separate critic's memory cost and cutting per-iteration runtime by 33.2% versus PPO.",
-            ],
-            howItWorks: [
-              "Standard PPO (Proximal Policy Optimization) needs two models: a policy that acts and a critic that estimates how good a state is, which doubles memory and compute. GRPO (Group Relative Policy Optimization) drops the critic entirely and instead estimates advantage from the spread of rewards across a group of sampled rollouts for the same prompt, but the paper argues this leaves it without explicit value generalization or reliable turn-by-turn credit assignment on long-horizon agent tasks, and that advantage estimates can collapse over many turns.",
-              "SAPO's fix keeps a single backbone but lets it emit two different predictions, a policy distribution and a value estimate, from different causal positions in the same forward pass, so the value function is trained through an auxiliary SARSA-style objective while sharing all the parameters and compute of the policy network. To make credit assignment more robust across long trajectories, it adds a trajectory-level generalized advantage estimator that combines lambda-returns (a standard way to blend short- and long-term reward signal) with batch normalization.",
-            ],
-            impact: [
-              "This is a memory and compute optimization for agentic RL post-training, not just an accuracy gain: teams running PPO-style RL because they want an explicit value function (for long-horizon credit assignment) no longer have to pay for a separate critic model to get one.",
-              "The reported numbers are on ALFWorld and WebShop with relatively small 1.5B/7B Qwen2.5 models, so the +12-15 point gains and 33% runtime cut are unverified at larger scale or on other agentic benchmarks, but the underlying idea, sharing one backbone across policy and value roles, is a general architectural pattern worth testing against any GRPO or PPO agentic RL pipeline that is memory-constrained or bottlenecked by critic overhead.",
-            ],
-            source: { label: "arXiv:2608.19842", url: "https://arxiv.org/abs/2608.19842" },
-          },
-        ],
-      },
-      {
-        header: "// INDUSTRY PRACTICES",
-        intro: "How teams are actually building, deploying, and buying: product and workflow shifts, pricing, and deployment gotchas.",
-        items: [
-          {
-            title: "OpenAI previews a way to keep Zero Data Retention while still catching cross-session agent misuse",
-            whatsNew: [
-              "OpenAI published \"Offering Zero Data Retention for frontier models\" on August 19, 2026, previewing Private Safety Processing: a safety-monitoring design meant to detect patterns of misuse across multiple related interactions without giving OpenAI personnel access to the underlying content, for customers using Zero Data Retention (ZDR) deployments. A technical white paper and rollout are planned for September 2026.",
-            ],
-            howItWorks: [
-              "ZDR (Zero Data Retention) is an API deployment mode where OpenAI does not retain prompts or responses after a request is processed, and customer content isn't available to OpenAI staff for review. That's attractive for regulated or security-sensitive customers, but it has historically limited safety monitoring to evaluating each interaction in isolation, which misses risks that only become visible across a longer agentic task (for example, a tool-using agent that keeps acting after being told to stop, or bad actors coordinating across accounts and sessions).",
-              "Private Safety Processing extends monitoring across related interactions while keeping customer content either on infrastructure the customer controls (standard ZDR) or, in an option OpenAI is developing, on OpenAI infrastructure but encrypted with keys the customer controls. In both cases, an automated system evaluates the content and returns only a narrow, categorical signal (the type of activity flagged) to OpenAI, without exposing the underlying prompts or responses to OpenAI personnel; a human enforcement decision is made from that signal, and customers can share content voluntarily if they want to appeal.",
-            ],
-            impact: "This is a compliance and procurement-relevant change for anyone building agentic systems on OpenAI's API under a ZDR contract, not a model or training change, and it's worth tracking for two reasons: first, teams currently choosing between providers partly on data-handling terms now have a preview of how OpenAI plans to reconcile \"we can't see your data\" with \"we can still catch agents that go off the rails\" for longer-running agentic workloads, where that reconciliation has been a real point of friction; second, the actual mechanism (what counts as a flaggable pattern, what the categorical signal contains) is not fully specified until the September white paper, so this is a preview to plan around, not a shippable guarantee yet.",
-            source: { label: "OpenAI: Zero Data Retention for frontier models", url: "https://openai.com/index/offering-zero-data-retention-for-frontier-models/" },
-          },
-          {
-            title: "Muse Glimmer's promised local-deployment stack lands: llama.cpp, MLX, and ExecuTorch",
-            whatsNew: [
-              "Meta's Muse Glimmer-30B, released August 10, 2026 without edge-framework support beyond server-side vLLM/SGLang/Transformers, now has the llama.cpp, MLX, and ExecuTorch integrations it had promised \"in the coming days.\" Hugging Face hosts quantized GGUF builds of the model for llama.cpp, and Meta's developer docs now publish an ExecuTorch export pipeline for the model, resolving last week's open watchlist item.",
-            ],
-            howItWorks: [
-              "The GGUF repository provides quantized text builds of Muse Glimmer for llama.cpp, along with a perception encoder for image input and a DFlash speculative-decoding drafter (DFlash proposes a block of draft tokens per forward pass rather than one token at a time; a target model verifies them in parallel). The ExecuTorch path takes the same quantized GGUF checkpoints as input and produces ExecuTorch `.pte` programs, PyTorch's ahead-of-time export/runtime format for on-device inference, supporting both target-only and DFlash-drafted export, with optional image input, on CUDA and Apple silicon (MLX) targets.",
-            ],
-            impact: [
-              "This closes the gap between Muse Glimmer's Apache-2.0 licensing and its practical reach: teams that wanted a locally-deployable, license-unencumbered local agent model now have a real path to run it through the same edge frameworks (llama.cpp, MLX, ExecuTorch) already used for other open models, rather than being limited to server-side vLLM/SGLang serving.",
-              "Meta's own published hardware numbers (3.1x decode speedup on RTX 5090, 1.8x on M5 Max, 1.5x on M4 Max from the bundled DFlash drafter) can now actually be reproduced end-to-end on that hardware through these integrations, rather than requiring a server-class GPU deployment to test.",
-            ],
-            source: { label: "Meta developer docs: Muse Glimmer + ExecuTorch", url: "https://dev.meta.ai/docs/muse-glimmer/executorch" },
-          },
-        ],
-      },
-      {
-        header: "// NEW FRAMEWORKS",
-        intro: "Releases in the serving and runtime stack you build on: engines, kernels, and hardware support.",
-        items: [
-          {
-            title: "IsoExec: pinning vLLM and Megatron to the same bits to fix RL's trainer-inference mismatch",
-            whatsNew: [
-              "The SkyRL team published \"IsoExec: Unified Execution to Eliminate Trainer-Inference Mismatch in SkyRL\" on August 21, 2026. IsoExec is a cross-framework execution abstraction that unifies numerical execution across SkyRL's vLLM (rollout) and Megatron (training) runtimes for RL post-training. On a single 8xH100 node running synchronous Qwen3.5-35B-A3B DAPO training, it reduces the average rollout-versus-training logprob difference to below 1e-6, with 25% step-time overhead versus the native stack over 50 measured steps.",
-            ],
-            howItWorks: [
-              "On-policy RL assumes the rollout engine and the trainer are evaluating the exact same policy, but in practice they're usually two different systems (here, vLLM for generation and Megatron for training) with different kernels, batch shapes, and parallelism layouts. Because floating-point arithmetic isn't associative, those implementation differences change the computed token probabilities even when the underlying model and weights are identical, and prior work has shown this mismatch alone can destabilize GRPO or REINFORCE-style training and distort reward signal before other stabilizing mechanisms (like KL penalties) can react.",
-              "IsoExec's fix is an \"execution contract\" that declares, for every region of the model's forward computation, exactly which kernel implementation and numerical constants (accumulation dtype, reduction order, and so on) both runtimes must use, validated in advance for bitwise exactness; a per-runtime adapter installs and enforces the contract, and SHA-256 digests let trainer and rollout engine verify they're actually running the same numerical policy. A separate technique, chunkwise-parallel recurrent (CPR) computation, extends this consistency to linear-attention (Gated DeltaNet) layers, which otherwise use different, non-bitwise-equivalent algorithms for training/prefill versus decode.",
-            ],
-            impact: [
-              "For teams running RL post-training (RLHF/RLAIF/GRPO-style pipelines) with separate rollout and training engines, this targets a specific, previously hard-to-diagnose failure mode: reward instability or collapse that traces back to numerical mismatch rather than a genuine algorithm or data problem. The 25% overhead is a real cost of adopting it, and the paper's own 50-step experiment did not show a meaningful reward improvement from removing the mismatch in that short window, so the benefit shown so far is mainly diagnostic clarity and stability rather than a demonstrated accuracy or sample-efficiency win.",
-              "The implementation is open-sourced (github.com/zanderjiang/SkyRL-IsoExec) for teams that want to test whether their own RL runs are affected by this class of mismatch before adopting the full contract-enforcement mechanism.",
-            ],
-            source: { label: "vLLM Blog: IsoExec", url: "https://vllm.ai/blog/2026-08-21-isoexec" },
-          },
-          {
-            title: "Distributed Layerwise Offload: fitting a 124GB video model on 64GB HBM cards",
-            whatsNew: [
-              "The vLLM-Omni Diffusion Team published \"Distributed Layerwise Offload: Scaling Toward 200B+ DiT Models Efficiently in vLLM-Omni\" on August 17, 2026. Distributed Layerwise Offload (DLO) lets diffusion video models larger than a single device's HBM run across multiple GPUs or NPUs with minimal host-memory overhead, validated by serving a 124GB Cosmos3-Super model on 64GB-HBM Ascend 910B3 cards, and estimates a path to 200B+ parameter models within a 2TB host-RAM budget.",
-            ],
-            howItWorks: [
-              "DiT (Diffusion Transformer) video models can outgrow a single GPU's memory; the two standard fixes are fully sharded data parallelism (FSDP/HSDP), which needs no host memory but leaves little HBM headroom, or plain layerwise offload, which needs only 2 layers of HBM at a time but stores a full model copy in every rank's host RAM (4 devices x 124GB = 496GB, more than most servers have).",
-              "DLO combines both approaches' benefits: each rank stores only 1/N of the model's weights in host memory (via mmap-backed loading that shares one OS page-cache copy instead of N private copies, cutting cold-start memory 73% in their measurement), and reconstructs each layer's full weights on-device just before it's needed via an AllGather collective, double-buffered so the next layer's weights transfer while the current layer computes.",
-              "A follow-on optimization batches multiple different requests across data-parallel ranks during that same AllGather step, since the weight-gathering is request-independent, yielding a measured 3.3x throughput gain (about 83% of ideal 4x scaling) from running 4 concurrent requests instead of 1.",
-            ],
-            impact: [
-              "This is a memory-engineering technique specifically for teams serving large diffusion/video-generation models that don't fit on one device, trading some AllGather communication overhead (measured at about 150ms/step) for dramatically lower host RAM requirements. The reported numbers are honestly scoped: correctness was verified by byte-identical output hashes across strategies, the topology study on 8-GPU MiniMax-H3 explicitly found that the best DLO configuration is workload-dependent (AllGather wins at low data-parallelism, rank-local sharding wins at high data-parallelism), and the 200B-parameter extrapolation is explicitly labeled as unvalidated at that scale.",
-              "For LLM-focused teams this is less directly applicable than the RL/agentic items above, but it's a relevant data point for anyone whose stack also serves multimodal generation models alongside text models on shared infrastructure.",
-            ],
-            source: { label: "vLLM Blog: Distributed Layerwise Offload", url: "https://vllm.ai/blog/2026-08-17-distributed-layerwise-offload" },
-          },
-        ],
-      },
-    ],
-    watching: [
-      { text: "Whether Qwen's own hosted Qwen Cloud endpoint for Qwen3.8-27B (promised \"1M context length by default, official built-in tools\") launches, and how it's priced relative to the $0.40-0.45 / $3-3.20 per-Mtok rates already live through third-party providers.", source: { label: "OpenRouter: Qwen3.8 27B", url: "https://openrouter.ai/qwen/qwen3.8-27b" } },
-      { text: "Whether vLLM publishes the Kimi K3 Decode Context Parallelism benchmark it has now described as \"in progress\" for multiple consecutive weeks.", source: { label: "vLLM Blog: Decode Context Parallelism", url: "https://vllm.ai/blog/2026-08-07-decode-context-parallelism" } },
-      { text: "Whether OpenAI's promised September 2026 white paper on Private Safety Processing discloses enough of the flagging mechanism for practitioners to independently assess the privacy/safety tradeoff, given this week's post left those specifics undefined.", source: { label: "OpenAI: Zero Data Retention for frontier models", url: "https://openai.com/index/offering-zero-data-retention-for-frontier-models/" } },
     ],
   },
 ];
