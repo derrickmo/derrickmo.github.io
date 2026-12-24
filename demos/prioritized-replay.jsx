@@ -138,7 +138,8 @@ function PrioritizedReplayDemo() {
     raf = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(raf); };
     /* eslint-disable-next-line */
-  }, [running]);
+  // Every state value the loop reads is listed, so a slider moved mid-run takes effect.
+  }, [running, N]);
 
   const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
 

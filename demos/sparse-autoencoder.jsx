@@ -160,7 +160,7 @@ function SparseAutoencoderDemo() {
         help="Penalty on how many dictionary features fire per input. Higher = sparser codes, which pushes each atom toward a single monosemantic feature; too high and reconstruction suffers (atoms collapse)." />
       <Slider label="// LEARNING RATE" min={0.01} max={0.15} step={0.01} value={lr} onChange={setLr}
         help="SGD step size for the autoencoder's weights." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
         <DemoButton onClick={() => { for (let i = 0; i < 10; i++) trainStep(); setTick(v => v + 1); draw(); }} disabled={running}>+10 STEPS</DemoButton>
         <DemoButton onClick={init}>RESET</DemoButton>
@@ -228,7 +228,7 @@ function SparseAutoencoderDemo() {
         The same tension you tune here is the open research problem at scale: the L1 sparsity that
         buys monosemanticity also distorts reconstruction (driving newer variants such as gated, TopK, and JumpReLU
         SAEs), and "feature recovery" is only measurable here because we planted the ground truth. In a real model there is none, so evaluating an SAE is itself hard. It sits alongside
-        the other <a href={`${window.__DM_BASE || "../../"}visualize/saliency/`}>explainability</a>
+        the other <a href={`${window.__DM_BASE || "../../"}visualize/saliency/`}>explainability</a>{" "}
         tools as the one that targets <i>features</i> rather than inputs or outputs.
       </DemoP>
     </>

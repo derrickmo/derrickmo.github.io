@@ -157,7 +157,8 @@ function DistributionalRLDemo() {
     raf = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(raf); };
     /* eslint-disable-next-line */
-  }, [running]);
+  // Every state value the loop reads is listed, so a slider moved mid-run takes effect.
+  }, [running, K, sel, trueZ]);
 
   // redraw when overlay/selection changes while paused
   _useEffect(() => { if (!running) draw(); /* eslint-disable-next-line */ }, [sel, trueZ, running]);

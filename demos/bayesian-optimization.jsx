@@ -217,7 +217,7 @@ function BayesianOptimizationDemo() {
         help="How much the acquisition favors uncertain regions. For UCB this is kappa (the sigma weight); for EI/PI it's the xi margin. Higher = explore the unknown more before exploiting the best-known peak." />
       <Slider label="// GP LENGTHSCALE" min={0.03} max={0.4} step={0.01} value={ell} onChange={setEll}
         help="Smoothness assumed by the surrogate. Short = wiggly, trusts data only nearby (wide uncertainty between points); long = smooth, generalizes far but can miss sharp peaks." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { stepOnce(); }} disabled={running}>EVALUATE NEXT</DemoButton>
         <DemoButton onClick={() => resetRun(seed)}>RESET</DemoButton>
@@ -279,7 +279,7 @@ function BayesianOptimizationDemo() {
         This is how modern AutoML and hyperparameter tuners work under the hood: Optuna, Ax/BoTorch, Vizier and SigOpt all run Bayesian optimization to choose learning rates, architectures, and
         regularization with a tiny budget of expensive training runs. The same loop drives experiment
         design in drug discovery, materials science, and A/B-test allocation. It is the continuous-space
-        sibling of the <a href={`${window.__DM_BASE || "../../"}visualize/thompson-vs-ucb/`}>bandit</a>
+        sibling of the <a href={`${window.__DM_BASE || "../../"}visualize/thompson-vs-ucb/`}>bandit</a>{" "}
         explore/exploit problem, with a GP standing in for the per-arm posteriors.
       </DemoP>
       <DemoP>

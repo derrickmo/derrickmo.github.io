@@ -152,7 +152,7 @@ function CrossEntropyDemo() {
       <SegmentedControl label="// TRUE LABEL y" value={String(y)} onChange={v => setY(Number(v))}
         options={[{ value: "0", label: "0" }, { value: "1", label: "1" }]}
         help="The correct answer. With y=1, a negative logit is the confidently-wrong region - the shaded band where the two losses disagree most about how hard to learn." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { setZ(-8); setY(1); }} primary>CONFIDENTLY WRONG</DemoButton>
         <DemoButton onClick={() => { setZ(0); setY(1); }}>UNSURE</DemoButton>
         <DemoButton onClick={() => { setZ(-4); setY(1); }}>RESET</DemoButton>

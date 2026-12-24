@@ -113,7 +113,8 @@ function SuccessorRepresentationDemo() {
     raf = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(raf); };
     /* eslint-disable-next-line */
-  }, [running]);
+  // Every state value the loop reads is listed, so a slider moved mid-run takes effect.
+  }, [running, sel]);
 
   _useEffect(() => { if (!running) draw(); /* eslint-disable-next-line */ }, [sel, running]);
 

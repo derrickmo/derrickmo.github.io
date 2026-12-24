@@ -187,7 +187,7 @@ function HuffmanCodingDemo() {
       <DemoP>
         The link to learning is direct: minimizing cross-entropy = finding the code (model) that compresses
         the data best, and the <a href={`${window.__DM_BASE || "../../"}visualize/mutual-information/`}>mutual
-        information</a> and <a href={`${window.__DM_BASE || "../../"}visualize/channel-capacity/`}>channel-capacity</a>
+        information</a> and <a href={`${window.__DM_BASE || "../../"}visualize/channel-capacity/`}>channel-capacity</a>{" "}
         results pin down how much of that information can survive noise or a bottleneck. Source coding
         (compression) and channel coding (reliable transmission) are the two halves of information theory, and both are quietly running whenever a model is trained or deployed.
       </DemoP>

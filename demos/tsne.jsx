@@ -118,7 +118,7 @@ function TSNEDemo() {
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
     /* eslint-disable-next-line */
-  }, [running, lr]);
+  }, [running, lr, K]);
 
   function draw() {
     const cv = canvasRef.current; if (!cv) return;

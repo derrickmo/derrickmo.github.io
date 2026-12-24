@@ -59,7 +59,7 @@ function MoEDemo() {
     rafRef.current = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafRef.current);
     // eslint-disable-next-line
-  }, [running, speed, topk, balance]);
+  }, [running, speed, topk, balance, N]);
 
   const s = st.current;
   const maxLoad = s ? Math.max(...s.load, 1) : 1;

@@ -26,8 +26,6 @@ const getC = () => {
 };
 const { useState: _useState, useEffect: _useEffect } = React;
 
-// "Part of these learning paths" — lazy-load paths.js, then list paths that
-// include this concept as a step.
 // ─── Section heading ──────────────────────────────────────────
 // These labels are the only name each section has — there is no display title
 // under them — so they have to be the headings or the page is an <h1> followed by
@@ -42,22 +40,33 @@ function SectionHeading({ children, color }) {
   );
 }
 
+// Loads paths.js on demand, then lists the learning paths that teach this concept.
 function PathsForConcept() {
   const [, setTick] = _useState(0);
   _useEffect(() => {
     if (window.LEARNING_PATHS) return;
-    if (document.querySelector("script[data-dm-paths]")) return;
-    const s = document.createElement("script");
-    s.type = "module"; s.src = BASE + "paths.js"; s.setAttribute("data-dm-paths", "1");
-    s.onload = () => setTick(t => t + 1);
-    document.body.appendChild(s);
+    // import(), not a <script src="paths.js">: the build ships this file under a hashed
+    // name in /assets/, so the literal URL worked in dev and was a 404 in production.
+    let live = true;
+    import("./paths.js").then(() => live && setTick(t => t + 1)).catch(() => {});
+    return () => { live = false; };
   }, []);
-  const list = (window.DM_PATHS_FOR && getC()) ? window.DM_PATHS_FOR("concept", getC().id) : [];
+  // Paths are built from demos: one step in 124 is a concept page. Matching on "concept" alone
+  // left this block empty on 187 of 188 pages, so match through the concept's demos and games.
+  const list = [];
+  if (window.DM_PATHS_FOR && getC()) {
+    const id = getC().id;
+    const steps = [{ kind: "concept", slug: id }, ...((window.CONCEPT_REVERSE || {})[id] || [])];
+    for (const s of steps) {
+      if (s.kind !== "concept" && s.kind !== "demo" && s.kind !== "game") continue;
+      for (const p of window.DM_PATHS_FOR(s.kind, s.slug)) if (!list.some(x => x.id === p.id)) list.push(p);
+    }
+  }
   if (!list.length) return null;
   return (
     <Section style={{ paddingTop: 8, paddingBottom: 40 }}>
       <Container style={{ maxWidth: 860 }}>
-        <SectionHeading>Part of these learning paths</SectionHeading>
+        <SectionHeading>Learning paths that cover this</SectionHeading>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 12 }}>
           {list.map(p => {
             const a = p.accent === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";

@@ -185,7 +185,7 @@ function OpticalFlowDemo() {
         interpolation (the "smooth slow-mo" on your phone), action recognition,
         visual odometry and SLAM, and driver-assistance all estimate per-pixel or
         per-feature motion. Classic pipelines track
-        <a href={`${window.__DM_BASE || "../../"}visualize/harris-corners/`}> Harris corners</a>
+        <a href={`${window.__DM_BASE || "../../"}visualize/harris-corners/`}> Harris corners</a>{" "}
         across frames precisely because corners dodge the aperture problem. They pin down both motion components. The gradients here are the same Sobel-style
         derivatives from <a href={`${window.__DM_BASE || "../../"}visualize/edge-detection/`}>edge detection</a>.
       </DemoP>

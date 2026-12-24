@@ -109,7 +109,7 @@ def tanh(self):
       <LessonSection n="4" title="Train a Tiny Net" tag="// IT ACTUALLY LEARNS">
         <P>
           That is a complete autograd engine. Build a neuron as a sum of <code>weight * input</code> values
-          through a tanh, define a squared-error loss as more <code>Value</code> operations, call
+          through a tanh, define a squared-error loss as more <code>Value</code> operations, call{" "}
           <code>backward()</code>, and step the parameters down their gradients. The same loop you use in
           PyTorch, running on code you wrote.
         </P>

@@ -26,16 +26,15 @@ const _BASE = window.__DM_BASE || "../../";
 const { useState: _useState, useEffect: _useEffect } = React;
 
 // "Part of these learning paths" callout. paths.js isn't loaded on demo pages by
-// default, so lazy-inject it once, then render the paths that include this item.
+// default, so load it on demand, then render the paths that include this item.
 function PathsCallout({ kind, refId, accent }) {
   const [, setTick] = _useState(0);
   _useEffect(() => {
     if (window.LEARNING_PATHS || !refId) return;
-    if (document.querySelector("script[data-dm-paths]")) return;
-    const s = document.createElement("script");
-    s.type = "module"; s.src = (window.__DM_BASE || "../../") + "paths.js"; s.setAttribute("data-dm-paths", "1");
-    s.onload = () => setTick(t => t + 1);
-    document.body.appendChild(s);
+    // import(), not a <script src="paths.js">: see the same note in concept-app.jsx.
+    let live = true;
+    import("./paths.js").then(() => live && setTick(t => t + 1)).catch(() => {});
+    return () => { live = false; };
   }, [refId]);
   const list = (window.DM_PATHS_FOR && refId) ? window.DM_PATHS_FOR(kind, refId) : [];
   if (!list.length) return null;

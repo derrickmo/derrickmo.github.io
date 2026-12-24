@@ -127,9 +127,11 @@ function ConjugateUpdatingDemo() {
     ctx.fillStyle = "#34d399"; ctx.textAlign = "center"; ctx.fillText("true", mapX(tv), topY - 10); ctx.textAlign = "left";
     // recent observations stream
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillText("recent observations", x0, botY + 34);
-    const rec = recentRef.current;
+    // "-0.6" is wider than a coin dot: give numbers room and show fewer of them.
+    const gap = famRef.current === "normal" ? 30 : 16;
+    const rec = recentRef.current.slice(-Math.floor((x1 - x0) / gap));
     rec.forEach((x, i) => {
-      const px = x0 + i * 16, py = botY + 50;
+      const px = x0 + i * gap, py = botY + 50;
       if (famRef.current === "beta") { ctx.fillStyle = x ? "#60a5fa" : "#475569"; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#0a0e1a"; ctx.font = "8px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(x ? "H" : "T", px, py + 3); ctx.textAlign = "left"; }
       else { ctx.fillStyle = "rgba(96,165,250,0.85)"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(F.obsLabel(x), px + 4, py + 3); ctx.textAlign = "left"; }
     });
@@ -155,7 +157,10 @@ function ConjugateUpdatingDemo() {
     return () => { alive = false; cancelAnimationFrame(rafRef.current); };
   }, [running]);
 
-  const F = FAMILIES[fam], post = postRef.current;
+  // On the render right after a family switch, postRef still holds the OLD family's parameters
+  // (the effect that resets it has not run yet), so F.mean(post) was undefined and .toFixed
+  // blanked the page. famRef moves together with postRef, so it says which family post is.
+  const F = FAMILIES[fam], post = famRef.current === fam ? postRef.current : F.prior(strength);
   const pmean = post ? F.mean(post) : 0, pstd = post ? F.std(post) : 0;
   const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
 
@@ -170,7 +175,7 @@ function ConjugateUpdatingDemo() {
         help="The hidden value that generates the observations (green line). The posterior should concentrate around it as data accumulates." />
       <Slider label="// SPEED" min={1} max={20} value={speed} onChange={setSpeed} suffix=" obs/frame"
         help="Observations drawn per animation frame. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "STREAM"}</DemoButton>
         <DemoButton onClick={() => { observe(1); draw(); }} disabled={running}>OBSERVE 1</DemoButton>
         <DemoButton onClick={() => { observe(10); draw(); }} disabled={running}>+10</DemoButton>

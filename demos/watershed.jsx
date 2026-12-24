@@ -140,7 +140,7 @@ function watershed(mask, blurPasses) {
   }
   // distinct hue per basin (background stays neutral)
   const hues = []; for (let i = 0; i <= basins; i++) hues.push((i * 67) % 360);
-  return { D, Ds, labels, order, basins, hues };
+  return { mask, D, Ds, isSeed, labels, order, basins, hues };
 }
 
 function hsl(h, s, l) { return `hsl(${h},${s}%,${l}%)`; }
@@ -165,7 +165,7 @@ function WatershedDemo() {
   _useEffect(() => {
     const ctx = cvRef.current.getContext("2d");
     let raf;
-    const { mask, D, Ds, labels, order, hues } = ws;
+    const { mask, D, Ds, isSeed, labels, order, hues } = ws;
     let dmax = 1e-6; for (let i = 0; i < W * H; i++) if (D[i] > dmax) dmax = D[i];
 
     function paint() {
@@ -190,8 +190,9 @@ function WatershedDemo() {
         // seeds first (so basins are visible before flooding fills)
         for (let p = 0; p < W * H; p++) {
           const lab = labels[p];
-          if (lab >= 1) paintLab(d, p, hues[lab], 55);
-          else if (lab === 0 && !mask[p]) { /* background stays dark */ }
+          // only the seeds: `labels` holds the FINAL flood, so painting every label here
+          // showed the finished answer on frame one and left nothing to animate
+          if (isSeed[p] && lab >= 1) paintLab(d, p, hues[lab], 65);
         }
         const lim = Math.min(prog, order.length);
         for (let k = 0; k < lim; k++) {

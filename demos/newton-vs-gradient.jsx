@@ -307,7 +307,8 @@ function NewtonVsGradientDemo() {
     };
     rafRef.current = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(rafRef.current); };
-  }, [running]);
+  // Every state value the loop reads is listed, so a slider moved mid-run takes effect.
+  }, [running, showModel]);
 
   const stage = (
     <canvas ref={canvasRef} onPointerDown={onDown}

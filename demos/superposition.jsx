@@ -207,7 +207,7 @@ function SuperpositionDemo() {
         model off its neurons one at a time. Anthropic's toy model (reproduced here) showed the effect is real and predictable, driven by sparsity and importance, and it is why the field
         pivoted to
         <a href={`${window.__DM_BASE || "../../"}visualize/sparse-autoencoder/`}> dictionary learning</a> to
-        recover the underlying features, and why <a href={`${window.__DM_BASE || "../../"}visualize/probing-classifier/`}>probes</a>
+        recover the underlying features, and why <a href={`${window.__DM_BASE || "../../"}visualize/probing-classifier/`}>probes</a>{" "}
         and <a href={`${window.__DM_BASE || "../../"}visualize/activation-patching/`}>patching</a> have to reckon
         with distributed representations.
       </DemoP>

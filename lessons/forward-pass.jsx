@@ -152,7 +152,7 @@ def cross_entropy(p, y):
     db1 = dz1.sum(0)
     return [dW1, db1, dW2, db2]`}</CodeBlock>
         <Aside title="Why the shapes line up">
-          Notice each gradient has the same shape as the thing it differentiates:
+          Notice each gradient has the same shape as the thing it differentiates:{" "}
           <code>dW2</code> matches <code>W2</code>, <code>dh</code> matches <code>h</code>.
           That is not a coincidence - a gradient lives in the same space as its variable.
           It is also the cheapest sanity check you have when debugging backprop: print the
@@ -165,7 +165,7 @@ def cross_entropy(p, y):
         <P>
           Let us wrap the forward and backward passes into one object with initialized
           parameters. He initialization keeps the activation scale sensible through the
-          ReLU. This little class is, in miniature, exactly what an
+          ReLU. This little class is, in miniature, exactly what an{" "}
           <code>nn.Module</code> is: parameters plus a forward, with the backward handled
           for you (here, by us).
         </P>
@@ -182,8 +182,8 @@ def cross_entropy(p, y):
         grads = backward(cache, y, self.params)
         return loss, grads`}</CodeBlock>
         <P>
-          The PyTorch version of this whole class is four lines - two
-          <code>nn.Linear</code> layers and an <code>F.relu</code> - and you never write
+          The PyTorch version of this whole class is four lines - two{" "}
+          <code>nn.Linear</code> layers and an <code>F.relu</code> - and you never write{" "}
           <code>backward</code> at all. But you now know precisely what those four lines
           hide.
         </P>

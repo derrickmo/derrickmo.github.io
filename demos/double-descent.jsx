@@ -231,7 +231,7 @@ function DoubleDescentDemo() {
         bias-variance with the fact that giant over-parameterized networks generalize
         well. The same shape appears in model size, training time ("epoch-wise"), and
         data size. It's why the modern recipe, make the model big and then regularize, works, and it reframes the{" "}
-        <a href={`${window.__DM_BASE || "../../"}visualize/overfitting/`} style={{ color: "#a855f7" }}>overfitting</a>
+        <a href={`${window.__DM_BASE || "../../"}visualize/overfitting/`} style={{ color: "#a855f7" }}>overfitting</a>{" "}
         story: the danger zone is the interpolation threshold, not sheer size. The
         implicit bias toward minimum-norm solutions (what gradient descent finds) is
         what makes the over-parameterized regime safe.

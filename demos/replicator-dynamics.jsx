@@ -196,12 +196,12 @@ function ReplicatorDynamicsDemo() {
         Replicator dynamics is the foundation of <b>evolutionary game theory</b>: modeling animal behavior, the spread of conventions and languages, and the rise and fall of strategies in
         markets and ecosystems. The fixed points are exactly the Nash equilibria, but it adds the
         crucial idea of an <b>evolutionarily stable strategy</b> (one that resists invasion), and it's
-        the continuous-time cousin of the discrete <a href={`${window.__DM_BASE || "../../"}visualize/regret-matching/`}>regret-matching</a>
+        the continuous-time cousin of the discrete <a href={`${window.__DM_BASE || "../../"}visualize/regret-matching/`}>regret-matching</a>{" "}
         learning on the same games.
       </DemoP>
       <DemoP>
         The cycling you see is not a bug. It is the central cautionary tale of <b>multi-agent
-        learning</b>. Gradient-style dynamics on games (including <a href={`${window.__DM_BASE || "../../"}visualize/gan/`}>GAN</a>
+        learning</b>. Gradient-style dynamics on games (including <a href={`${window.__DM_BASE || "../../"}visualize/gan/`}>GAN</a>{" "}
         training and competitive multi-agent RL) can orbit an equilibrium forever instead of converging,
         which is why people use time-averaging, optimism, or regularization to damp the rotation. The
         same simplex picture explains why "the agents keep changing strategies" can be perfectly healthy:

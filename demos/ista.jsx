@@ -118,7 +118,6 @@ function IstaDemo() {
     }
     const o = objective(pr.A, pr.b, xRef.current, lam);
     histRef.current.push(o);
-    const it = iter + histRef.current.length; // not used directly
     setIter(v => v + 1);
     setObj(+o.toFixed(3));
     const k = xRef.current.filter(v => Math.abs(v) > 1e-4).length;
@@ -238,7 +237,7 @@ function IstaDemo() {
         help="Standard deviation of the noise added to the measurements b. More noise makes the true support harder to recover and usually calls for a larger lambda." />
       <Slider label="// SPEED" min={1} max={20} value={speed} onChange={setSpeed} suffix=" /frame"
         help="Proximal steps per animation frame. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
         <DemoButton onClick={resetRun}>RESET</DemoButton>
