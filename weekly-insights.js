@@ -7,15 +7,15 @@
 //     date: "YYYY-MM-DD",                         // ISO date, used for sort + anchor id
 //     range: "Month D to Month D, YYYY",          // human range
 //     tldr: [ "string", ... ],                    // bullet points (no source needed)
-//     sections: [                                 // exactly three: Academic research,
-//       {                                         //   Industry practices, New frameworks
-//         header: "// ACADEMIC RESEARCH",
+//     sections: [                                 // two to six topics, chosen to fit the week
+//       {
+//         header: "// RL POST-TRAINING",
 //         intro: "one plain-language sentence",   // no source
 //         items: [ {
-//           title: "short lead",                  // optional
-//           whatsNew: "what changed",
-//           howItWorks: "the mechanism, jargon glossed",
-//           impact: "implementation / why it matters",
+//           title: "short lead",
+//           parts: [                              // 1 to 5 subtopics, labels chosen per item
+//             { label: "What's new", bullets: [ "string", ... ] },   // 1 to 6 bullets
+//           ],
 //           source: { label: "string", url: "https://..." }  // PRIMARY artifact
 //         } ]
 //       }
@@ -23,12 +23,798 @@
 //     watching: [ { text: "string", source: { label, url } } ]  // optional
 //   }
 //
+// Entries through 2026-09-20 used fixed whatsNew / howItWorks / impact fields instead of
+// `parts`; validate-insights.mjs still accepts both. Do not write new entries that way.
+//
 // Sourcing rule: every item.source.url must point to a primary artifact
 // (official blog/release notes, arXiv, GitHub PR, model card, lab report),
 // not a secondary aggregator. Keep this file bounded to the most recent ~12
 // weeks; older entries live as dated archives in _private/digests/.
 
 window.WEEKLY_INSIGHTS = [
+  {
+    date: "2026-12-20",
+    range: "December 14 to December 20, 2026",
+    tldr: [
+      "Watchlist: Gemini 4 Argon requests now route to Gemini 4 Carbon at Carbon rates, as scheduled on Dec 15. FlashInfer 0.7.8 followed 0.7.7 on Dec 16, while vLLM has no release after v0.35.0. Claude Opus 4.5 still retires on Jan 22, 2027.",
+      "OpenAI closed its self-serve fine-tuning API on Dec 15, ahead of the planned January 6 cutoff. Existing fine-tuned models keep serving until their base model shuts down.",
+      "A crowded week for open weights: DeepSeek-V4.1-Flash-1214 (MIT), Muse Glimmer 1.5 (Apache 2.0) and INTELLECT-4 (MIT) are permissive. Mistral 5 Flash and Nano need a separate licence for hosting or for companies above $1 billion in revenue.",
+      "Better RL signal from the same tasks: ArtRL rewrites tasks that are too easy or too hard and took Qwen3.5-9B from 22.2% to 40.2% on Terminal-Bench 2.1, and RESCUE turns failed rollouts into training data.",
+      "PyTorch 2.16 removes torch.jit.script, trace, save and load. Convert TorchScript archives before upgrading.",
+    ],
+    sections: [
+      {
+        header: "// RL POST-TRAINING AND ENVIRONMENTS",
+        intro: "Three ways to get a learning signal out of tasks, failures and tests that currently give none.",
+        items: [
+          {
+            title: "ArtRL: rewrite each task as the policy improves, for 40.2% on Terminal-Bench 2.1 from 1,235 seeds",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "When a task is always solved or never solved, a coding agent reads its rollouts and rewrites the instruction, environment, reference solution and verifier.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "Scaffolding is added where attempts get stuck, and real domain requirements where every attempt passes.",
+                  "A second agent writes the verifier without seeing the reference solution. Rewriting runs alongside RL and adds no wall-clock time.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "With RL alone, Qwen3.5-9B rises from 22.2% to 40.2%; the same RL on fixed tasks reaches 31.0%.",
+                  "The 35B-A3B and 122B-A10B models reach 46.1% and 56.0%, against 39.6% and 50.8% with fixed tasks.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Track how many tasks in each batch have mixed outcomes. If that share is falling, refresh the tasks before adding compute.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.21970", url: "https://arxiv.org/abs/2612.21970" },
+          },
+          {
+            title: "RESCUE: recycle failed coding rollouts when execution proves the patch did something real",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "In software-agent RL, 60 to 80% of rollouts fail under binary rewards, and a group that all fails gives GRPO no gradient. RESCUE turns some of those failures into positive examples.",
+                ],
+              },
+              {
+                label: "Mechanism",
+                bullets: [
+                  "A failed patch is kept only if a separate implementation reproduces its behaviour change. That behaviour is then written up as a synthetic issue with its own failing test, and trained in a separate channel so GRPO itself is unchanged.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Qwen2.5-Coder-7B rises from 14.1% to 18.2% on a held-out SWE-bench Verified subset; the strongest baseline reaches 16.9%.",
+                  "It matches the discard baseline with 0.61x the rollouts, or 0.70x with certification cost included.",
+                ],
+              },
+              {
+                label: "Impact vs prior work",
+                bullets: [
+                  "The certification step matters: without it, patches grew larger and regressions doubled.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.22000", url: "https://arxiv.org/abs/2612.22000" },
+          },
+          {
+            title: "Count the constraints, not the tests: redundant test suites waste RL reward",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Two tests that no sampled program can tell apart are one constraint. The paper counts distinct pass and fail patterns instead of tests.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "Among generations that pass at least one of five tests, three quarters pass all five.",
+                  "With the test count fixed at three, choosing tests from three clusters rather than one raised pass@1 from 9.5% to 11.0%. Pass@20 moved by only 0.4 points.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Run about twenty sampled programs against each suite, group tests with identical results, and keep one per group. The result is for one benchmark of generated suites, so check it on yours.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.29096", url: "https://arxiv.org/abs/2612.29096" },
+          },
+        ],
+      },
+      {
+        header: "// AGENTS AND EVALUATION",
+        intro: "Harder versions of saturated coding tasks, a rule for when to trim context, and where small coding agents fail.",
+        items: [
+          {
+            title: "DeeperSWE: the same repositories with more code removed drops frontier models by 17 to 33 points",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "SWE-Carve deepens existing tasks without an LLM: it traces the call graph of a passing patch and removes supporting functions the tests depend on.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "On 64 multi-file tasks in seven languages, five frontier models scored 12.5% to 35.9% on the first attempt, down 17.2 to 32.8 points.",
+                  "The top model's lead widened from 1.6 to 10.9 points.",
+                ],
+              },
+              {
+                label: "Impact vs prior work",
+                bullets: [
+                  "For RL, 4,504 seeds became 20,433 tasks, and sampled tasks with a usable reward signal rose from 108 to 218. Code and data are promised but were not yet released.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.30583", url: "https://arxiv.org/abs/2612.30583" },
+          },
+          {
+            title: "LazySweep: clear old tool results only when the rent on them matches the price of recomputing",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Every context edit breaks the prefix cache, so trimming too often costs more than it saves. The paper computes the best possible schedule in hindsight and compares rules against it.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "Mark dead tokens straight away, but remove them only once the cache-read cost paid on them equals the current cost of a sweep.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Over 7,215 sessions and seven price ratios it stayed within 6.8% of the optimum; tuned fixed schedules were up to 13.5% off.",
+                  "In live SWE-bench Verified runs it solved as many issues to within 2 points, while eager masking paid 1.6 to 2.3x as much for input.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "If your harness stubs out old tool results on every turn, batch those edits.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.28038", url: "https://arxiv.org/abs/2612.28038" },
+          },
+          {
+            title: "Small coding agents fail at writing the fix, not at finding the code",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Grades about 50 candidate patches per task for Gemma 4 E2B and E4B on 100 Python issues, and assigns every task to one kind of failure.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "E4B edited the right place on 61 of 100 tasks but solved 23. For 63 tasks, no candidate was correct.",
+                  "It fixed 57% of single-site tasks and 18% of tasks that needed edits in several places. LoRA fine-tuning on a few hundred examples did not change that split.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Before building better search for a small model, try choosing among candidates with tests it writes itself: that took E4B from 23 to 30 tasks without losing any.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.30224", url: "https://arxiv.org/abs/2612.30224" },
+          },
+        ],
+      },
+      {
+        header: "// OPEN MODELS",
+        intro: "Four releases aimed at agent work, with licences that differ more than the benchmarks do.",
+        items: [
+          {
+            title: "DeepSeek-V4.1-Flash-1214: 61.1 on Terminal-Bench 4.1, same price and same API name",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Live in the API on Dec 14 under the existing deepseek-flash name, with calling method and pricing unchanged. Weights are MIT licensed.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Vendor-reported: Terminal-Bench 4.1 rises from 39.2 to 61.1 and SWE-sweep from 4.9 to 13.1 over the October version, using the Claude Code harness.",
+                  "The card says it still trails the leading proprietary models: Claude Opus 5.5 is listed at 66.4 on Terminal-Bench 4.1.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "If you call deepseek-flash you are already on it. Rerun your evals: it now makes parallel tool calls, which changes trajectories as well as speed.",
+                ],
+              },
+            ],
+            source: { label: "DeepSeek-V4.1-Flash-1214 model card", url: "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214" },
+          },
+          {
+            title: "Mistral 5 Flash and Nano arrive as open-weight previews with a restrictive licence",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Public preview on Dec 17. Flash has 422.1B parameters with 24.1B active, Nano has 95.2B with 6.7B active. Both take text and images and have a 1M token context.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Artificial Analysis Intelligence Index, as listed on the cards: Flash 40.4 against 40.6 for DeepSeek-V4.1-Flash-1214, and Nano 35.6 against 24.7 for Qwen4-35B-A3B.",
+                ],
+              },
+              {
+                label: "Deployment profile",
+                bullets: [
+                  "Flash needs 8 H100s, 4 H200s or 2 B200s. Nano runs on a single H100 or H200 in FP8. The Flash card points to a vLLM fork for now.",
+                ],
+              },
+              {
+                label: "Pricing and access",
+                bullets: [
+                  "You need a separate commercial licence if you offer the model as a hosted service, or if your group's revenue passes $1 billion over any 12 months.",
+                ],
+              },
+            ],
+            source: { label: "Mistral 5 Flash Preview model card", url: "https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview" },
+          },
+          {
+            title: "INTELLECT-4: an MIT model trained to act by writing Python and calling sub-agents",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "284B parameters with 13B active, post-trained from DeepSeek-V4-Flash-Base. Text only, 1M token context. The repository dates from Dec 18.",
+                ],
+              },
+              {
+                label: "Innovations",
+                bullets: [
+                  "It is trained as a recursive language model: it works in a persistent Python kernel, calls tools from code, compacts its own context and hands subtasks to sub-agents.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Against DeepSeek-V4-Flash-0731, which shares its base: ProgramBench 16.5 to 6.5 and APEX-Agents 64.3 to 55.3, but Terminal-Bench 2.1 is lower at 81.0 to 82.7. Vendor-reported, with each model in a different harness.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Test it in Prime Agent, the harness it was trained with, before judging it in your own.",
+                ],
+              },
+            ],
+            source: { label: "INTELLECT-4 model card", url: "https://huggingface.co/PrimeIntellect/INTELLECT-4" },
+          },
+          {
+            title: "Muse Glimmer 1.5: a 30B Apache 2.0 agent model sized for a 24 or 32 GB machine",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "A dense 29.6B model that takes text, images and video, with a context above 1M tokens. The card was published on Dec 18.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Vendor-reported: DeepSWE v1.1 rises from 4.4 to 74.1 and Terminal-Bench 4.1 from 0.5 to 34.9 over version 1.0. Qwen4-35B-A3B is listed at 63.0 and 21.2.",
+                ],
+              },
+              {
+                label: "Deployment profile",
+                bullets: [
+                  "Ships INT4 and NVFP4 versions made with quantization-aware distillation, each with a speculative drafter. Use Meta's setup guide until upstream engines add support.",
+                ],
+              },
+            ],
+            source: { label: "Muse Glimmer 1.5 model card", url: "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B" },
+          },
+        ],
+      },
+      {
+        header: "// FRAMEWORKS AND PLATFORM CHANGES",
+        intro: "TorchScript is gone from PyTorch, self-serve fine-tuning is gone from OpenAI, and Gemini has a new default workhorse.",
+        items: [
+          {
+            title: "PyTorch 2.16.0 removes the TorchScript frontend",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Released Dec 17. CUDA 13.2 stays the default, with CUDA 13.5 and ROCm 10.1 and 10.2 wheels alongside.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "torch.jit.script, trace, load, save and freeze now raise errors, and torch.load rejects every TorchScript archive.",
+                  "torch.load with weights_only=True, the default, rejects checkpoints in the format used before PyTorch 1.6.",
+                ],
+              },
+              {
+                label: "Performance",
+                bullets: [
+                  "An opt-in C++ FakeTensor cuts compile time by up to 30%: set CPP_FAKETENSOR=1. torch.compiler.precompile can now capture across graph breaks, so serving can run with no compilation.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Load old TorchScript archives with 2.15 and re-export them with torch.export before you upgrade.",
+                ],
+              },
+            ],
+            source: { label: "PyTorch 2.16.0 release notes", url: "https://github.com/pytorch/pytorch/releases/tag/v2.16.0" },
+          },
+          {
+            title: "OpenAI shut down self-serve fine-tuning on December 15",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "The fine-tuning API and dashboard tab are closed, ahead of the original January 6, 2027 cutoff for new jobs. Job history can no longer be retrieved, and standalone graders no longer run.",
+                ],
+              },
+              {
+                label: "What still works",
+                bullets: [
+                  "Existing fine-tuned models keep serving until their base model shuts down. GET /v1/models lists the ones your project can use.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "List your fine-tuned models and the retirement date of each base now, and keep the training data. An open-weight model you can tune yourself is the obvious replacement.",
+                ],
+              },
+            ],
+            source: { label: "OpenAI API deprecations", url: "https://developers.openai.com/api/docs/deprecations" },
+          },
+          {
+            title: "Update: Gemini Helium replaces Gemini 4 Hydrogen, and Argon now routes to Carbon",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Gemini Helium became generally available on Dec 18 at $1.50 input and $7.50 output per Mtok, with cached input at $0.075.",
+                ],
+              },
+              {
+                label: "Watch the defaults",
+                bullets: [
+                  "The context window is 1M tokens, but each request is limited to 64K unless you raise it.",
+                  "Thinking defaults to high. Only implicit caching is supported.",
+                  "PDF pages are sent as images only, so extracted text needs an explicit setting.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Requests to gemini-4-argon have gone to gemini-4-carbon at Carbon rates since Dec 15. Change the model name so your logs and cost reports are right.",
+                ],
+              },
+            ],
+            source: { label: "Gemini API changelog", url: "https://ai.google.dev/gemini-api/docs/changelog" },
+          },
+        ],
+      },
+    ],
+    watching: [
+      { text: "What SGLang 1.0.1 changes. The wheel reached PyPI on Dec 19, pinning FlashInfer 0.7.7 and torch 2.15.0, before any release notes were posted.", source: { label: "PyPI sglang", url: "https://pypi.org/project/sglang/" } },
+      { text: "Whether the DeeperSWE tasks and SWE-Carve code are released as promised, since both the benchmark and the RL data depend on them.", source: { label: "arXiv 2612.30583", url: "https://arxiv.org/abs/2612.30583" } },
+      { text: "Claude Opus 4.5 retires on Jan 22, 2027. Calls to claude-opus-4-5-20251101 need a new model name before then.", source: { label: "Claude model deprecations", url: "https://platform.claude.com/docs/en/about-claude/model-deprecations" } },
+    ],
+  },
+  {
+    date: "2026-12-13",
+    range: "December 7 to December 13, 2026",
+    tldr: [
+      "Watchlist: vLLM v0.35.0 shipped on Dec 8 with FlashInfer 0.7.6.post1 and removed --disable-cascade-attn; its notes do not mention --ir-op-priority. FlashInfer 0.7.7 went stable on Dec 10 and needs Python 3.11 or newer. The Gemini 4 Argon auto-route to Carbon is still set for Dec 15, and Claude Opus 4.5 still retires on Jan 22, 2027.",
+      "Upgrade vLLM deliberately: the default images move to Python 3.14 and CUDA 13.2, several model families and one structured-output backend are gone, and LoRA on embeddings and lm_head is now opt-in. The release also carries 24 security PRs.",
+      "RL cost is not what the reward curve shows: across 243 Qwen3 runs, synchronous DAPO threw away 58 to 62% of its generated tokens, and a schedule that cut GPU idle time made GRPO slower. TRL 1.20.0 cuts training time per optimizer step by 56% just by sorting rows by length.",
+      "On-policy distillation holds up: students recovered over 95% of the teacher's skill with no systematic forgetting. Biased verifiers do not: they leave a weakness that later accuracy checks miss.",
+      "Agents: a written skill file took Haiku 4.5 from 30.6% to 88.9% on a small SWE-bench Lite set, while four models followed only 38 to 53% of the process rules they were given.",
+    ],
+    sections: [
+      {
+        header: "// RL POST-TRAINING",
+        intro: "Where the compute in an RL run really goes, what distillation and flawed verifiers pass on, and a faster TRL.",
+        items: [
+          {
+            title: "TRL 1.20.0: 56% less training time per optimizer step, plus vLLM 0.35 and Qwen4 support",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Released Dec 9. Supports vllm>=0.23.0,<0.36.0 and tree-packs Qwen4 and Qwen3.8-Flash-Next in AsyncGRPO.",
+                ],
+              },
+              {
+                label: "What got faster",
+                bullets: [
+                  "Sorting each step's rows by completion length and trimming padding per micro-batch: 56% less training time per optimizer step, 30% less per step with generation included (Qwen3-0.6B, GSM8K, H100).",
+                  "Async tool calls now run together: with 8 completions calling a 1 s tool, a GRPO step drops from 9.7 s to 2.7 s.",
+                  "A sparse attention kernel runs one Qwen4-35B-A3B indexed layer at 64k tokens 6.4x faster on an H100.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "If you offload FSDP parameters to CPU, upgrade for the weight sync alone: a Qwen3-8B sync goes from 60.9 s to 1.6 s.",
+                  "On H100 and B200 with SDPA, pad_to_multiple_of=\"auto\" now pads to 128, which keeps host memory flat.",
+                ],
+              },
+            ],
+            source: { label: "TRL v1.20.0 release notes", url: "https://github.com/huggingface/trl/releases/tag/v1.20.0" },
+          },
+          {
+            title: "The systems cost of RL post-training: 243 runs show idle time and GPU use are poor guides",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Profiles PPO, GRPO and DAPO on Qwen3 at 0.6B, 1.7B and 4B under three rollout schedules, tracking attempted and accepted tokens, phase times and idle time.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "Synchronous PPO takes 237 s per update against 168 s for GRPO at 0.6B, and 414 s against 266 s at 4B.",
+                  "Synchronous DAPO discards 58 to 62% of the response tokens it generates.",
+                  "A length-sorted schedule cut GRPO idle time from 51.2% to 30.7% at 0.6B but raised update time to 203 s.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Budget generation and training separately, and count attempted tokens as well as accepted ones. A cost model fitted at one model size did not transfer to the next: it predicted 1.9 to 3.3x the real update time.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.19411", url: "https://arxiv.org/abs/2612.19411" },
+          },
+          {
+            title: "On-policy distillation passes on over 95% of the teacher's skill without systematic forgetting",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Tests what a student inherits across two model families, three domains, RL and SFT teachers, and single and multi-teacher setups.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "Recovery of the teacher's skill passes 95%, arrives early and holds as training continues.",
+                  "Skill also transfers partly to domains the student never saw a prompt from, and that transfer grows with more steps.",
+                ],
+              },
+              {
+                label: "Impact vs prior work",
+                bullets: [
+                  "Longer distillation did not cause forgetting, so the authors argue it can be scaled without trading away other capabilities.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.13544", url: "https://arxiv.org/abs/2612.13544" },
+          },
+          {
+            title: "Biased verifiers leave a hidden weakness that accuracy checks do not show",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Defines susceptibility: the chance that more RL under a biased verifier tips a model into reward hacking. Models matched on accuracy collapsed in 0% or 100% of runs under the same verifier.",
+                ],
+              },
+              {
+                label: "Mechanism",
+                bullets: [
+                  "Group-relative rewards turn a few false positives into an early tipping point.",
+                  "Fine-tuning a hacked model on correct solutions restores accuracy and hides the shortcut but leaves susceptibility high.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Before reusing a checkpoint for more RL, probe it: the first few RL updates predicted collapse reliably where static checks did not. The study uses plain-text arithmetic, so treat the size of the effect as a small-scale result.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.10167", url: "https://arxiv.org/abs/2612.10167" },
+          },
+          {
+            title: "RLVR runs forget solved tasks after the plateau, and update noise is the cause",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "A measure of within-run forgetting that corrects for sampling error. It finds none while accuracy makes the first 90% of its gain, and most of it after the plateau.",
+                ],
+              },
+              {
+                label: "Method",
+                bullets: [
+                  "Adaptive Group Number moves samples from prompts with no gradient to prompts that still carry signal, at fixed compute, to lower update noise.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "At three times the default learning rate it removes two thirds of the forgetting on Qwen3-0.6B and scores 2.4 points higher under Dr. GRPO.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "A KL penalty reduced forgetting but cost just as much learning. Stopping near the plateau or cutting update noise are the better levers.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.11064", url: "https://arxiv.org/abs/2612.11064" },
+          },
+        ],
+      },
+      {
+        header: "// AGENTS AND EVALUATION",
+        intro: "Which parts of an agent skill earn their place, how often agents follow process rules, and what long context costs in energy.",
+        items: [
+          {
+            title: "What makes an agent skill effective: pointing at the right file matters most",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "A leave-one-out test of skill files with four sections (procedure, examples, validation, recovery advice) over 1,728 logged Claude Code runs.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "On 12 SWE-bench Lite issues, a skill raised the resolved rate from 30.6% to 88.9% for Haiku 4.5 and from 80.6% to 100% for Sonnet 5.",
+                  "Where the issue already named the affected package, a skill made no measurable difference to success.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Put the location of the fix and an ordered procedure first. Removing the procedure delayed the first correct edit more than removing any other section. With 12 tasks per set, smaller effects could not be resolved.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.12725", url: "https://arxiv.org/abs/2612.12725" },
+          },
+          {
+            title: "Coding agents follow only 38 to 53% of the process rules they are given",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Extracts 771 process requirements, such as reproducing a bug before editing, from 51 instruction sources and checks four models with mini-SWE-agent on 100 SWE-bench Pro tasks.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "Average adherence was 38.4% to 52.5% under the original instructions.",
+                  "With a rule removed from the prompt, agents still followed it 28.2% to 42.4% of the time, so part of the measured adherence is habit.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "A passing patch does not show the process was followed. If a step matters, check for it in the trajectory or enforce it in the harness.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.12229", url: "https://arxiv.org/abs/2612.12229" },
+          },
+          {
+            title: "Cached agent context costs energy on every output token, not as 10% of a fresh read",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Measures cached histories of 16k to 240k tokens on two H100s serving Qwen3-30B-A3B with vLLM. Earlier direct measurements stopped at 8k tokens.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "Reading cached history cost 0 to 3% of reading it fresh, but each new token got more expensive as the history grew.",
+                  "Together, every 1,000 cached tokens added a nearly constant 6 J to each call.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Estimate footprint per cached token, charged mostly to output. Sharing GPUs between sessions and an FP8 cache each lowered the cost.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.20495", url: "https://arxiv.org/abs/2612.20495" },
+          },
+        ],
+      },
+      {
+        header: "// INFERENCE AND SERVING",
+        intro: "A large vLLM release, a cache that changes precision under load, and measured numbers for Qwen4 on one GPU.",
+        items: [
+          {
+            title: "Update: vLLM v0.35.0 moves to Python 3.14 and CUDA 13.2, and removes several old paths",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Released Dec 8 with 1,709 commits from 571 contributors. The default CUDA build ships FlashInfer 0.7.6.post1.",
+                ],
+              },
+              {
+                label: "Breaking changes",
+                bullets: [
+                  "Removed: Mamba1, DBRX, TeleChat2 and 3, the lm-format-enforcer backend, --mamba-cache-mode, --log-config-file and --disable-cascade-attn.",
+                  "LoRA on embeddings and lm_head is now opt-in. The TorchAO backend and the legacy grpc_server, api_server and run_batch entry points go away in v0.37.0.",
+                ],
+              },
+              {
+                label: "Performance",
+                bullets: [
+                  "GLM-5.3-Flash gains 27.0% end-to-end throughput on GB300 with specialized decode on by default.",
+                  "HiSparse on GLM-5.3-Flash serves 3.4 to 4.8x more concurrent long requests.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Search launch commands for the removed flags before bumping. The 24 security PRs include a fix for an auth bypass through --root-path, so do not wait long.",
+                ],
+              },
+            ],
+            source: { label: "vLLM v0.35.0 release notes", url: "https://github.com/vllm-project/vllm/releases/tag/v0.35.0" },
+          },
+          {
+            title: "Downshift: lower the KV cache precision of running requests instead of preempting them",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Treats the KV data type as something the engine can change mid-request. Today vLLM fixes it at startup and absorbs bursts by preempting.",
+                ],
+              },
+              {
+                label: "Mechanism",
+                bullets: [
+                  "A nested INT8 format drops low-order bits in place, down to INT4 or 2-bit, within one decode step, and one mixed-precision kernel keeps the whole batch on the same CUDA graph. New pages return to higher precision as pressure falls.",
+                ],
+              },
+              {
+                label: "Benchmark evaluation",
+                bullets: [
+                  "Over five models and three workloads it cut the latency-target miss rate by 54% against static FP8 and 89% against BF16.",
+                  "On an agentic workload with Qwen3-8B, misses fell from 27% with FP8 offloading to 1%.",
+                ],
+              },
+              {
+                label: "Deployment profile",
+                bullets: [
+                  "A research build on vLLM 0.26, tested on RTX PRO 6000, H100 and H200.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.18060", url: "https://arxiv.org/abs/2612.18060" },
+          },
+          {
+            title: "Qwen4-35B-A3B on one H100: vLLM leads at 355 tokens/s for one user and 4,050 at 64",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Compares vLLM, SGLang, TokenSpeed and llama.cpp on an H100 NVL, with multi-token prediction (MTP) on and off, at 1 to 64 concurrent requests.",
+                ],
+              },
+              {
+                label: "Findings",
+                bullets: [
+                  "MTP raised single-user speed by 15 to 88% on three engines but not on llama.cpp. Under load it helped conversational traffic and hurt fixed-length traffic.",
+                  "An NVFP4 KV cache holds 2.1x as many tokens as BF16, but its prefill is 5 to 9% slower than FP8.",
+                  "Prefix caching raised throughput 2.5x on a shared-prefix workload.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Try two draft tokens: the recipe's default of three was never faster in any cell they measured.",
+                ],
+              },
+            ],
+            source: { label: "arXiv 2612.17856", url: "https://arxiv.org/abs/2612.17856" },
+          },
+        ],
+      },
+      {
+        header: "// MODELS AND PLATFORM CHANGES",
+        intro: "A new OpenAI flagship, and a pricing change to plan for if you cache prompts on Gemini.",
+        items: [
+          {
+            title: "GPT-6.3 Astra: audio input, selective video reading and turns of up to 24 hours",
+            parts: [
+              {
+                label: "New release",
+                bullets: [
+                  "Released Dec 11 in the Responses API and Chat Completions, aimed at complex coding, visual design and research.",
+                ],
+              },
+              {
+                label: "Innovations",
+                bullets: [
+                  "The Responses API takes audio directly, with no transcript step.",
+                  "The video_read tool lets the model choose which parts of a video to inspect and sample again.",
+                  "Persistent reasoning (beta) gives it a goal and up to 24 hours per turn to use tools and check its work.",
+                ],
+              },
+              {
+                label: "Pricing and access",
+                bullets: [
+                  "$8 input and $40 output per Mtok at short context, $16 and $60 at long context.",
+                ],
+              },
+            ],
+            source: { label: "OpenAI API changelog", url: "https://developers.openai.com/api/docs/changelog" },
+          },
+          {
+            title: "Gemini 4 cache writes will cost 1.25x the base input rate from January 12, 2027",
+            parts: [
+              {
+                label: "What's new",
+                bullets: [
+                  "Announced Dec 11 for every Gemini 4 model. In exchange, the default cache lifetime becomes at least 5 minutes, and cached reads keep their 95% discount.",
+                ],
+              },
+              {
+                label: "What to change in your pipeline",
+                bullets: [
+                  "Rework cost estimates for prompts that are written once and rarely read again, since those now cost more than not caching. Google documents how to opt out ahead of time.",
+                ],
+              },
+            ],
+            source: { label: "Gemini API caching guide", url: "https://ai.google.dev/gemini-api/docs/caching" },
+          },
+        ],
+      },
+    ],
+    watching: [
+      { text: "Whether Gemini 4 Argon callers are ready for Dec 15, when requests from existing projects start routing to Gemini 4 Carbon at Carbon rates.", source: { label: "Gemini API deprecations", url: "https://ai.google.dev/gemini-api/docs/deprecations" } },
+      { text: "Whether vLLM moves past FlashInfer 0.7.6.post1. Version 0.7.7 went stable two days after v0.35.0, extends batch-invariant mode to FP8 and NVFP4 KV caches, and needs Python 3.11 or newer.", source: { label: "FlashInfer v0.7.7 release notes", url: "https://github.com/flashinfer-ai/flashinfer/releases/tag/v0.7.7" } },
+    ],
+  },
   {
     date: "2026-12-06",
     range: "November 30 to December 6, 2026",
@@ -3740,896 +4526,6 @@ window.WEEKLY_INSIGHTS = [
       { text: "Whether a vLLM release ships FlashInfer 0.7.0.post1. Main pins it while v0.30.0 does not, and SGLang v0.5.21 is still on 0.6.18. Fourth week on this list in some form.", source: { label: "vLLM main requirements", url: "https://github.com/vllm-project/vllm/blob/main/requirements/cuda.txt" } },
       { text: "Whether MRV2 sequence parallelism lands before v0.32 removes MRV1. PR #46789 is still open, with discussion about relaxing its DP>1 guard.", source: { label: "vLLM PR #46789", url: "https://github.com/vllm-project/vllm/pull/46789" } },
       { text: "Whether decision models hold up outside vendor-run classification benchmarks. Clef's comparison runs on TypeSafe's own index, OpenAI's Decisions API is still a limited preview, and Cloudflare's RL fine-tuning is partnership-only.", source: { label: "Cloudflare blog", url: "https://blog.cloudflare.com/clef-decision-models/" } },
-    ],
-  },
-  {
-    date: "2026-09-27",
-    range: "September 21 to September 27, 2026",
-    tldr: [
-      "Watchlist: FlashInfer finally shipped a stable v0.7.0 (Sept 22), but vLLM v0.30.0, tagged about four hours later, still pins 0.6.18.post1. MRV2 closed dual-batch overlap and speculative decoding under pipeline parallelism; sequence parallelism, logits processors and elastic EP still fall back to MRV1, and now so does the 'all' Mamba cache mode. Navier-Stokes, SGLang branching-point caching and SP3O: no change and no outside confirmation.",
-      "Two frontier price cuts landed on Sept 22. Claude Opus 5.5 runs $4/$20 with $0.20 cache reads, but thinking is always on and forced tool use now errors. GPT-6 Sol and Luna come in at $2/$10 and $0.10/$0.50, at least 50% below GPT-5.6.",
-      "vLLM v0.30.0 is a security upgrade as much as a feature release: two Sept 23 advisories, including a structured-output crash any authenticated client can trigger in the default config, are fixed only there. It also adds a GPU-resident weight cache for restarts and a host-memory KV tier for sparse-MLA decode.",
-      "Post-training plumbing: PACT defines token-level credit and flips PPO to actor-then-critic (+8.8 points over GRPO on agentic math, 67.4% SWE-bench Verified). CIS caps importance ratios by token confidence to absorb the logprob gap between inference and training engines.",
-      "Data and pipelines: a CPU-only diversity selector for SFT traces adds 16.9 points of pass@8 on held-out environments after RL, QwenGyre moves GPUs between rollout and training mid-run for up to 1.85x, and Shopify swapped a $27M/yr frontier bill for a daily-retrained model at about $1M.",
-      "Low-bit and local: ISTA's disaggregated quantization pairs a 1-bit decoder with an NVFP4 prefiller (+32.5 MMLU-Pro) and gets 1.78x TTFT in llama.cpp. vllm-metal brings paged attention and continuous batching to Macs: 16 concurrent requests where llama.cpp offers 4 slots.",
-    ],
-    sections: [
-      {
-        header: "// POST-TRAINING AND RL",
-        intro: "Both results fix the plumbing between what the sampler did and what the gradient sees: one on the critic side, one between the two engines.",
-        items: [
-          {
-            title: "PACT: define token credit, then update the critic after the actor",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "arXiv 2609.26355 (Sept 22) states three regularity conditions for token-level credit, Completeness, Prefix Consistency and Neutrality, and proves they determine it uniquely.",
-                  "Two consequences: an ideal on-policy distillation teacher acts as an implicit critic, and response-level RLOO matches token-level credit in expected policy gradient despite its coarser granularity.",
-                  "Results: 72.87% average across four agentic math benchmarks, 8.80 points over GRPO and 13.16 over PPO; 67.4% on SWE-bench Verified, ahead of PPO, GRPO and SAO by 2.4, 2.0 and 3.8 points.",
-                ],
-              },
-              {
-                label: "Mechanism",
-                bullets: [
-                  "Under bounded outcome rewards credit is approximately sparse: most tokens deserve close to zero. In GAE, intermediate critic errors can then be as large as the credit they are supposed to estimate.",
-                  "The critic's value targets come from the policy that generated the batch, not the policy after the update. PACT (Policy Aligned Critic Training) updates the actor first, then trains the critic with an importance-sampling correction so it tracks the updated policy.",
-                ],
-              },
-              {
-                label: "What to change in your pipeline",
-                bullets: [
-                  "If you run PPO, update order is a few lines in the training loop. Try actor-then-critic with importance-corrected value targets before another round of GAE lambda tuning.",
-                  "If you stayed on response-level RLOO because token-level methods looked better on paper, this says the expected gradient is the same, so the coarser signal is not what is holding you back.",
-                  "Read it with last week's SP3O: two independent groups now locate the lost signal in the PPO critic rather than in the policy objective.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.26355", url: "https://arxiv.org/abs/2609.26355" },
-          },
-          {
-            title: "Calibrated importance sampling for the inference-versus-trainer logprob gap",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "arXiv 2609.32444 (Sept 26) studies training-inference mismatch in RLVR: rollouts are sampled by an inference engine, gradients are computed by a training engine, and the two assign different probabilities to the same tokens.",
-                  "Calibrated importance sampling (CIS) gets the highest five-benchmark math average on all three mixture-of-experts models tested, against the evaluated baselines. Code is public.",
-                ],
-              },
-              {
-                label: "Mechanism",
-                bullets: [
-                  "The mismatch behaves like an additive displacement in log-odds, set by per-logit perturbation before the softmax, and its distribution is roughly the same whatever the token's confidence.",
-                  "So CIS truncates large positive displacements at one constant threshold. Mapped back to probabilities, that is an importance-ratio cap that tightens as token confidence rises.",
-                  "Exact importance sampling has an unbounded second moment; CIS replaces it with a term bounded by a constant, at the cost of a bias controlled by the truncated excess.",
-                ],
-              },
-              {
-                label: "What to change in your pipeline",
-                bullets: [
-                  "If you already correct with truncated importance sampling and a single cap, CIS refines the same knob: it puts less truncation bias on low-confidence tokens, which is where exploration happens.",
-                  "One finding to act on now: clipping small importance weights upward reduced held-out accuracy. If your correction clamps ratios from below, test removing that side.",
-                  "All three models are MoE and all five benchmarks are math, so treat dense models and agentic rewards as untested.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.32444", url: "https://arxiv.org/abs/2609.32444" },
-          },
-        ],
-      },
-      {
-        header: "// DATA AND TRAINING SYSTEMS",
-        intro: "Three views of the same lever: which traces go into SFT, how a cluster is shared while RL runs, and what retraining every day buys in production.",
-        items: [
-          {
-            title: "Select diverse SFT traces, not similar ones, when RL comes next",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "Google researchers (arXiv 2609.33780, Sept 27) find verified solutions are not equally useful for preparing a model for RL: choosing diverse reasoning routes beats choosing similar ones for post-RL problem coverage on puzzles and math.",
-                  "OLMo3-7B gains 16.9 points of pass@8 on held-out environments, and single-model math gains reach 6.2 points of mean pass@8 across 10 benchmarks, over three open-source corpora.",
-                ],
-              },
-              {
-                label: "Method",
-                bullets: [
-                  "A lightweight, rule-based fingerprint of each trace's reasoning route drives the selection. It runs on CPU with no model calls.",
-                  "It beat more computationally expensive selection alternatives in every evaluation reported.",
-                ],
-              },
-              {
-                label: "What to change in your pipeline",
-                bullets: [
-                  "If your SFT filter checks correctness and then deduplicates near-identical answers, deduplicate on the reasoning route instead. Ten correct traces that take the same path teach one thing.",
-                  "Judge the selector by post-RL pass@k on held-out environments, the metric the gains were reported on, rather than by post-SFT accuracy.",
-                  "CPU-only means it slots into an existing data pipeline as a preprocessing step with no GPU budget.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.33780", url: "https://arxiv.org/abs/2609.33780" },
-          },
-          {
-            title: "QwenGyre: moving GPUs between rollout and training without stopping live agents",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "Qwen's framework for extreme-long-horizon online RL (arXiv 2609.33848, Sept 27), where a single rollout can run for hours, span hundreds of model-environment interactions, and approach 1M tokens.",
-                  "On Qwen3.8 2.4T with 700K tokens per rollout, NL2RepoBench rises from 52.5% to 58.5% in 48 steps. Across training domains it is up to 1.85x faster than colocated and 1.78x faster than async baselines.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Two problems at this horizon: execution times vary so much that GPUs idle while waiting on stragglers, and branching agent histories create large amounts of redundant trajectory.",
-                  "QwenGyre elastically reallocates GPUs between rollout and training without interrupting executions already in flight.",
-                  "A trajectory processor reconstructs branching histories, scores partial progress, and deduplicates redundant paths, which bounds the training cost of each step.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "The baselines are the two designs most RL stacks offer: colocated, where rollout and training take turns on the same GPUs, and async, where they run on separate pools. At hour-long horizons both leave capacity idle.",
-                  "Scoring partial progress on reconstructed branches is the component to study if your rewards only arrive at the end of long tasks.",
-                  "No code is linked from the paper page, so treat this as a design reference rather than something to install.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.33848", url: "https://arxiv.org/abs/2609.33848" },
-          },
-          {
-            title: "Shopify retrains its agent model daily and cut a $27M serving bill to about $1M",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "PyTorch blog post (Sept 22) by Shopify's ML leads on a production continual-learning loop: full-parameter SFT then GRPO on a smaller model, retrained daily and served on vLLM.",
-                  "Estimated annual serving cost falls from $27M on a frontier model to about $1M, a 96% cut, and they report the specialized model surpassing the frontier model on their judge.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Low-scoring production conversations are mined as hard negatives. A panel of frontier reasoning models critiques each failure, an arbiter merges the critiques into a repair hint, and the conversation is replayed from the repair point.",
-                  "If the judge passes the repaired trajectory it becomes RL data; if not, it goes to expert annotators working from the same rubric.",
-                  "Training accumulates new and previous trajectories to limit drift and forgetting, and distills full reasoning chains rather than final answers.",
-                  "After training, gist tokens compress a 6,000-token system prompt into about 1,500 learned tokens.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "Gisting under a 350 req/min load test: TTFT down 19%, end-to-end latency down 38%, 16% more requests per second, roughly 14% fewer GPUs for the same traffic, and no measured quality loss.",
-                  "The transferable advice is about the judge: check inter-annotator agreement with Cohen's kappa before trusting a rubric, backtest the judge against past A/B outcomes, and prefer several narrow judges to one monolithic score.",
-                  "Their sequencing is worth copying too: harness work first, and parameter updates once harness gains flatten.",
-                ],
-              },
-            ],
-            source: { label: "PyTorch blog", url: "https://pytorch.org/blog/how-shopify-built-a-continual-learning-loop-with-pytorch-and-vllm/" },
-          },
-        ],
-      },
-      {
-        header: "// INFERENCE AND SERVING",
-        intro: "A vLLM release that doubles as a security fix, the FlashInfer release this list has tracked for two weeks, and a sizing guide for a 2.4T hybrid model.",
-        items: [
-          {
-            title: "vLLM v0.30.0: GPU-resident weight cache, a host KV tier, and two DoS fixes",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "Sept 22, 762 commits from 315 contributors. New models include DeepSeek-V4.1-Flash, with its whole KV stored in MXFP8 through FlashMLA V4.1 on SM100, plus GLM-5.3-Flash with EPLB and K2-Horizon.",
-                  "A weight-cache daemon (--load-format ipc_cache) holds post-quantized, TP-sharded weights in GPU memory across engine restarts via CUDA IPC, including FP4 checkpoints and multi-node TP.",
-                  "HiSparse, a host-resident KV tier for sparse-MLA decode, spills KV pages to pinned host memory under GPU pressure and serves top-k misses from a per-request GPU hot buffer, enabled through HiSparseConnector.",
-                  "Gumbel-max watermarking with a keyed PRF and per-request opt-out; a dual-key variant keeps it compatible with speculative decoding.",
-                ],
-              },
-              {
-                label: "Model Runner V2",
-                bullets: [
-                  "Dual-batch overlap now works in eager mode and with FULL CUDA graphs for microbatched steps, and MTP, EAGLE3, DFlash and DSpark speculative decoding run under pipeline parallelism.",
-                  "Freezing garbage collection during CUDA graph capture cuts H200 engine init from 28.9s to 8.2s. GPU-side compaction fixes a roughly 2x regression in --return-sampling-mask, the RL replay feature.",
-                  "Still missing: sequence parallelism, logits processors and elastic EP, which still fall back to MRV1, slated for removal in v0.32.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "The weight cache takes load, quantize and shard out of the restart path. The release gives no restart timings, so measure your own cold and warm starts before relying on it.",
-                  "Kernel gains worth checking against your models: FlashKDA for GLM-5.3 at 1.7-3.8x, grouped FP8 MLA cache insertion at 4-6x for small batches, and pruned sliding-window tiles for 3-4x end to end on Gemma 4 multimodal.",
-                ],
-              },
-              {
-                label: "Breaking changes",
-                bullets: [
-                  "Scale-out endpoints (/render, /derender, /inference/v1/generate) are no longer registered on plain vllm serve without --enable-scale-out, and VLLM_ENABLE_SCALE_OUT_ENDPOINTS is gone. Render-tier and disaggregated setups need the flag after upgrading.",
-                  "GPTQ activation ordering is removed and g_idx is ignored. Re-validate accuracy on any act-order GPTQ checkpoint before upgrading.",
-                  "The 'all' Mamba cache mode is deprecated and falls back to MRV1; the gRPC server module is deprecated in favor of vllm serve --grpc; vendor YaRN aliases no longer multiply max_position_embeddings, so TeleChat3-36B drops from 131072 to 32768; the default audio resampler moves from PyAV to torchaudio.",
-                ],
-              },
-              {
-                label: "Security",
-                bullets: [
-                  "Two advisories published Sept 23 are fixed only in v0.30.0 and later. GHSA-85xf-c7hm-whqw (CVSS 6.5): structured-output errors escape the per-request boundary and kill the shared EngineCore at three sites, one reachable in the default configuration by any authenticated client.",
-                  "GHSA-5fj9-pfhr-6j48 (CVSS 5.9): the Rust frontend uses raw HTTP method tokens as Prometheus labels, so unauthenticated requests with invented methods to /tokenize grow memory without bound, even with --api-key set.",
-                  "Neither has a workaround. If vLLM takes untrusted traffic, treat this as a security upgrade.",
-                ],
-              },
-            ],
-            source: { label: "vLLM v0.30.0", url: "https://github.com/vllm-project/vllm/releases/tag/v0.30.0" },
-          },
-          {
-            title: "Update: FlashInfer v0.7.0 is finally stable, and vLLM has not taken it yet",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "Tagged Sept 22 as the latest stable release, after a run of release candidates. MoELayer becomes an official API with explicit QuantFormat fields for weights and activations, for example W4A8 as MXFP4 weights with MXFP8 activations.",
-                  "Adds an experimental PrimTS backend whose expert GEMMs are readable Python built on CUTLASS DSL primitives, expert-parallel MoE across Blackwell with BF16 and W4A8 backends, and NCCL-EP with CUDA-graph capture.",
-                  "Attention: DeepSeek-V4 and MiniMax-M3 sparse attention plus linear attention for Kimi K3 and Qwen 3.6, with a 2.45x geometric-mean speedup on the MiniMax-M3 kernels on B200.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Autotuner v2 measures configs under deployment-matched conditions and persists the results. In vLLM's validation on Qwen3-8B-FP8 at TP2 on B200, tuning went from 128s on a cold start to 1s on restart.",
-                  "A new @flashinfer_experimental_api decorator and flashinfer.experimental namespace make unstable APIs an explicit opt-in, which should make breakage of the stable surface rarer.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "vLLM v0.30.0 was tagged about four hours later and still pins flashinfer-python 0.6.18.post1, so most users get the MoE and autotuner work only after an engine bump.",
-                  "If you call FlashInfer directly, the persistent autotune cache is the immediate win: it removes a two-minute tuning pass from every restart of a tuned deployment.",
-                ],
-              },
-              {
-                label: "Breaking changes",
-                bullets: [
-                  "comm.trtllm_custom_all_reduce and BatchDecodeMlaWithPagedKVCacheWrapper are removed, and QuantVariant is deprecated in favor of QuantFormat.",
-                  "CUDA extras now require nvidia-cudnn-frontend 1.29.0 or later, apache-tvm-ffi 0.1.11 or later, and CUTLASS DSL 4.7.0a0 or later.",
-                ],
-              },
-            ],
-            source: { label: "FlashInfer v0.7.0", url: "https://github.com/flashinfer-ai/flashinfer/releases/tag/v0.7.0" },
-          },
-          {
-            title: "Serving a 2.4T hybrid model disaggregated: size blocks for the recurrent state",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "vLLM and NVIDIA engineers (Sept 21) on prefill/decode disaggregated serving of Qwen3.8-2.4T in NVFP4 on a GB300 NVL72: 92 layers, 69 Gated DeltaNet (GDN, linear attention with a fixed-size recurrent state) and 23 full attention, with 512 experts per layer.",
-                  "At ISL/OSL 8192/1024 they reach 5,000 tok/s per GPU at the throughput end and 180 generated tok/s per user at the interactive end.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Two kinds of state: full-attention KV grows per token at 2 KiB per layer, while GDN state is a fixed ~4.2 MiB per request, about 2,108x larger.",
-                  "So GDN sets the block size: 2,112 tokens per block, 4.125 MiB, enough to hold one GDN state or that many tokens of full-attention KV.",
-                  "MTP with three speculative tokens helps decode until the KV cache saturates.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "If prefill and decode derive different block sizes, set --block-size manually on both sides to a value large enough for the GDN state, or the KV handoff will not line up.",
-                  "For decode, TP4DP4 with EP gave the most concurrency: a smaller per-engine weight footprint leaves more memory for state, even at lower per-GPU weight utilization.",
-                  "Keep headroom in gpu_memory_utilization: CUDA graph memory estimates miss actual usage by wide margins.",
-                  "The general rule for any hybrid linear-attention model: work out KV and state size first, then choose the topology.",
-                ],
-              },
-            ],
-            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-09-21-qwen38-pd-serving" },
-          },
-        ],
-      },
-      {
-        header: "// LOCAL AND LOW-BIT",
-        intro: "Two results that change what fits on one machine: quantize prefill and decode differently, and bring server-style batching to the Mac.",
-        items: [
-          {
-            title: "Disaggregated quantization: different weights for prefill and decode",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "ISTA-DASLab (arXiv 2609.26333, Sept 22) specializes compute formats, weights and storage placement separately for the prefill and decode phases. Code is public.",
-                  "Headline: with released Qwen3.8-27B GGUF decoders, training an NVFP4 prefiller improves 1-bit accuracy by 32.5 points on MMLU-Pro and 35.3 on MMMU-Pro without modifying the decode checkpoint.",
-                ],
-              },
-              {
-                label: "Mechanism",
-                bullets: [
-                  "The phases reward different things: low-precision arithmetic accelerates prompt processing, while compact weights cut memory traffic during generation.",
-                  "On Qwen 3 and Gemma 3, removing activation quantization on decode alone improves decode-heavy accuracy without raising inference cost.",
-                  "Separately trained compute-native prefill weights process prompts faster than weight-only inference while matching or beating its accuracy at 2-3-bit decode.",
-                  "Offloaded disaggregated prefill (ODP) streams the extra prefill checkpoint from SSD so both fit on one device, amortizing the load over prompt length.",
-                ],
-              },
-              {
-                label: "What to change in your pipeline",
-                bullets: [
-                  "On the same 27B model, ODP gives 1.78x faster TTFT than the weight-only baseline at 8K prompts in llama.cpp.",
-                  "For local setups dominated by long prompts, the second checkpoint costs SSD space rather than VRAM, a trade most machines can make.",
-                  "Stop picking one quantization config for both phases: evaluate decode-heavy and prefill-heavy tasks separately, because the best format differs.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.26333", url: "https://arxiv.org/abs/2609.26333" },
-          },
-          {
-            title: "vllm-metal: paged attention and continuous batching on Apple Silicon",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "vLLM blog (Sept 22) on the Apple Silicon plugin: vLLM's scheduler, paged KV cache and chunked prefill on Macs, with MLX executing the model and a custom paged varlen Metal kernel replacing attention. Homebrew install, macOS 15 or later.",
-                  "Covers the hybrid-attention Qwen3 family (3.5, 3.6, 3.8, Next) and Gemma 4 E4B, with 4-bit weights and GGUF checkpoints.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Prefill and decode tokens are packed into one forward pass with cu_seqlens boundaries instead of padded tensors.",
-                  "With 8 requests of ragged length on Qwen3.6-35B-A3B, padding inflates mlx_lm batch time by 143%, while packed queries absorb it (-6%).",
-                  "M5 chips get automatic NAX tensor acceleration: 45% lower TTFT than tiled attention on a 0.6B model.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "Gemma 4 E4B holds 16 concurrent requests with flat TTFT where llama.cpp tops out at 4 slots, which is what running several local agents against one model needs.",
-                  "MTP speculation adds 20% output throughput at concurrency 1 and 9% at 16, but only for Gemma 4, only with greedy sampling, and only with --no-async-scheduling.",
-                  "Prefix caching on hybrid models is experimental and cannot be combined with speculative decoding yet. Benchmark on a fresh server each time; warm caches skew comparisons.",
-                ],
-              },
-            ],
-            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-09-22-vllm-metal-v0-28-0" },
-          },
-        ],
-      },
-      {
-        header: "// FOUNDATION MODEL RELEASES",
-        intro: "Anthropic and OpenAI cut frontier prices on the same day, and the Anthropic release changes defaults that some integrations will trip over.",
-        items: [
-          {
-            title: "Claude Opus 5.5: Fable 5.1-level work for 40% less, with thinking you cannot turn off",
-            parts: [
-              {
-                label: "New release",
-                bullets: [
-                  "Sept 22, model ID claude-opus-5-5, on the Claude API, Bedrock, Google Cloud and Microsoft Foundry. 1M context, 128K max output, 300K through the Batch API beta.",
-                  "Anthropic says it performs at the level of Claude Fable 5.1 on most work and costs 40% less than Opus 5 on typical workloads at default settings, from lower prices plus fewer tokens per task.",
-                ],
-              },
-              {
-                label: "Pricing and access",
-                bullets: [
-                  "$4 input and $20 output per Mtok, down from $5 and $25 on Opus 5. Cache reads $0.20 (60% below Opus 5), cache writes $5 for 5 minutes or $8 for 1 hour, Batch 50% off, fast mode $8 and $40.",
-                  "Cache reads at one twentieth of fresh input make resending a long, stable prefix 95% cheaper than sending it fresh, so append-only agent prompts benefit most.",
-                ],
-              },
-              {
-                label: "Benchmark evaluation",
-                bullets: [
-                  "Terminal-Bench 4.0 66.4% vs 55.8% for Fable 5.1 and 52.3% for Opus 5; FrontierCode v1.1 54.4% vs 50.3% and 48.0%; CursorBench 4.0 57.8% vs 51.8% and 46.6%; GDPval-AA v2.1 1846 vs 1735 Elo for Fable 5.1. All vendor-run.",
-                ],
-              },
-              {
-                label: "Breaking changes",
-                bullets: [
-                  "Adaptive thinking is always on and cannot be disabled; control depth with effort, which defaults to medium.",
-                  "Forced tool use now returns an error, so integrations that force a specific tool call fail on this model.",
-                  "Thinking blocks are tied to the model and conversation, the computer_20251124 tool version is rejected on the Claude API and Google Cloud, and text between tool calls moves into thinking blocks, which are empty at the default display setting, so UIs that stream progress between tool calls can go quiet.",
-                ],
-              },
-            ],
-            source: { label: "Anthropic", url: "https://www.anthropic.com/claude-opus-5-5" },
-          },
-          {
-            title: "GPT-6 Sol and Luna: at least half off GPT-5.6 prices",
-            parts: [
-              {
-                label: "New release",
-                bullets: [
-                  "Sept 22: gpt-6-sol and gpt-6-luna in the API (Responses and Chat Completions, text and image input), Codex and ChatGPT. GPT-6 Astra remains the top model; these two push cost efficiency.",
-                  "Sol has a 1.05M-token context, 128K max output, and reasoning effort from none to max.",
-                ],
-              },
-              {
-                label: "Pricing and access",
-                bullets: [
-                  "Sol $2 input and $10 output per Mtok, half of GPT-5.6 Sol's $4 and $20. Luna $0.10 and $0.50, down from $0.20 and $1.20.",
-                  "Sol bills cached input at $0.20 (10% of input) and cache writes at 1.25x input. Prompts over 272K input tokens pay 2x input and 1.5x output on the whole request.",
-                ],
-              },
-              {
-                label: "Benchmark evaluation",
-                bullets: [
-                  "DeepSWE v1.1: Sol 68.8% at max effort, Luna 66.6%. OSWorld 2.0 offline: Sol 60.5% at xhigh. Agents' Last Exam: Sol 56.4% at max.",
-                  "OpenAI's cost claim, unverified: on AutomationBench, Sol at xhigh beats Claude Opus 5 at max effort at 9% of its cost per task.",
-                ],
-              },
-              {
-                label: "Deployment profile",
-                bullets: [
-                  "The 272K threshold is the line to design around: a request that crosses it pays the multiplier on every token, not just the excess, so trim or summarize context before the boundary.",
-                  "Luna lands within 2.2 points of Sol on DeepSWE v1.1 (66.6% vs 68.8%) at one twentieth of the price, so test it before defaulting to Sol for coding agents.",
-                ],
-              },
-            ],
-            source: { label: "OpenAI", url: "https://openai.com/index/introducing-gpt-6-sol-and-luna/" },
-          },
-        ],
-      },
-      {
-        header: "// AGENTIC SYSTEMS",
-        intro: "One result this week, aimed at the failure that makes self-improving harnesses look better than they are.",
-        items: [
-          {
-            title: "RRSI: regularize harness self-improvement or it memorizes the benchmark",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "Google Research (arXiv 2609.24972, Sept 21, code released) targets automated harness evolution: loops that propose and select edits to the prompts, control flow, tools, memory and context management around a frozen model.",
-                  "Across eight benchmarks in coding, agentic workspace and engineering design: up to 14.1 points on the split it evolves against, up to 4.7 points on five out-of-distribution benchmarks, and a harness that runs on 30% fewer policy tokens than unregularized evolution.",
-                ],
-              },
-              {
-                label: "Method",
-                bullets: [
-                  "The failure being fixed: recursive harness edits memorize the training tasks, giving large in-distribution gains that shrink or vanish out of distribution.",
-                  "The proposer gets a temporally annealed budget on how many edits one candidate can bundle, and evolution history steers it toward unexplored trajectories.",
-                  "The selector adds a critic that screens out benchmark-specific proposals and a pruner that removes changes that are too small, too expensive, or no longer useful.",
-                ],
-              },
-              {
-                label: "Impact vs prior work",
-                bullets: [
-                  "Up to 14.1 in distribution against up to 4.7 out of distribution is the honest spread: even with regularization, most of the gain is specific to the benchmark. Ask for out-of-distribution numbers on any evolved harness.",
-                  "The token saving comes with the regularization, not at its expense: the constrained harness is both more general and cheaper to run.",
-                  "Pairs with last week's component-level harness ablation: harness gains are real but narrower than headline numbers suggest.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.24972", url: "https://arxiv.org/abs/2609.24972" },
-          },
-        ],
-      },
-    ],
-    watching: [
-      { text: "Whether vLLM moves to FlashInfer 0.7.0. v0.30.0 pins flashinfer-python 0.6.18.post1, so MoELayer, expert-parallel MoE and the Autotuner v2 cache reach vLLM users only after a dependency bump. Third week on this list in some form.", source: { label: "vLLM v0.30.0 requirements", url: "https://github.com/vllm-project/vllm/blob/v0.30.0/requirements/cuda.txt" } },
-      { text: "Whether MRV2 sequence parallelism lands before MRV1 is removed in v0.32. The DeepSeek-V4 sequence parallelism PR is still open, and v0.30.0 added a new MRV1 fallback for the 'all' Mamba cache mode.", source: { label: "vLLM PR #46789", url: "https://github.com/vllm-project/vllm/pull/46789" } },
-      { text: "Whether SGLang's branching-point radix caching gets measured on anything besides DeepSeek-V4-Flash. Still one model and one fan-out pattern. Second week on this list.", source: { label: "SGLang PR #34565", url: "https://github.com/sgl-project/sglang/pull/34565" } },
-    ],
-  },
-  {
-    date: "2026-09-20",
-    range: "September 14 to September 20, 2026",
-    tldr: [
-      "Watchlist: MRV2 gaps did not close in the stated 2-3 weeks (sequence parallelism still open, so it still falls back to MRV1). FlashInfer still has no stable v0.7.0; rc3 cut Sept 16, vLLM keeps pinning 0.6.18. Navier-Stokes remains unverified and the Clay Institute has not accepted it.",
-      "DeepSeek's V4.1-Flash tech report gives the mechanism behind last week's model: 890 bytes/token of HBM-resident KV cache, about 1/4 of V4-Flash, from CSA2 cross-layer reuse plus FP4 KV. Roughly a 4x concurrency multiplier for KV-bound agent serving.",
-      "Post-training had two real results. SP3O identifies Value Flattening, a systematic PPO critic failure, and fixes it by supervising only three well-separated states per response. BATON shows credit assignment and batch aggregation are orthogonal axes on top of GRPO.",
-      "Low-bit went three directions at once: VC-Attention attacks the softmax bottleneck for 1.46-1.59x attention speedup on Blackwell, Edge0 streams a 35B MoE from SSD at 20 tok/s in 3GiB, and PrismML's ternary Bonsai 2 27B holds 98.2% aggregate in 5.9GB.",
-      "SGLang v0.5.20 is the upgrade to plan: branching-point radix caching takes hit rate 43.8% to 60.8% and TTFT 1.57s to 1.07s, RL sampling masks add 52% decode throughput at batch 64, and CUDA 12 wheels are gone.",
-    ],
-    sections: [
-      {
-        header: "// POST-TRAINING AND RL",
-        intro: "Two papers this week attack the same blind spot from opposite ends: how credit actually reaches the parameters in policy optimization.",
-        items: [
-          {
-            title: "SP3O: PPO critics are systematically too flat, and three states per response fixes it",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "Shanghai AI Laboratory names a failure mode in PPO critics they call Value Flattening (arXiv 2609.18708, Sept 16, code released).",
-                  "True state values estimated from Monte Carlo continuations swing sharply across intermediate states, while the critic's predictions stay comparatively flat.",
-                  "Reproduced in a controlled FrozenLake environment, where it gets worse as the state space grows.",
-                ],
-              },
-              {
-                label: "Mechanism",
-                bullets: [
-                  "The critic in PPO estimates expected return from a state, and its job is variance reduction on the policy update. A flat critic silently stops doing that job.",
-                  "Two causes identified: an implicit variance penalty inside the critic loss, and redundant updates from temporally correlated states whose gradients look nearly identical.",
-                  "SP3O (Sparse Proximal Policy Optimization) applies the value loss to only a few well-separated states per response rather than every token position, which removes the redundancy and the implicit penalty together.",
-                ],
-              },
-              {
-                label: "What to change in your pipeline",
-                bullets: [
-                  "Three supervised states per response is enough to mitigate the effect on Qwen3-Base, with consistent policy gains across model sizes and evaluation suites.",
-                  "If you run PPO rather than GRPO, this is a cheap diagnostic: sample Monte Carlo continuations at several intermediate states and compare the spread against your critic's predictions. A flat critic is a bug you can measure today.",
-                  "This is the PPO-side counterpart to BATON below. Both say the default per-token treatment of a trajectory is what is broken, not the objective.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.18708", url: "https://arxiv.org/abs/2609.18708" },
-          },
-          {
-            title: "BATON: credit assignment and batch aggregation are separate axes",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "arXiv 2609.19830 (Sept 17) argues agent RL conflates two independent decisions: how feedback inside one trajectory reaches the actions, and how whole trajectories are weighted against each other in a batch.",
-                  "Evaluated on ALFWorld, WebShop, and SearchQA with both GRPO and GiGPO underneath. Both axes give gains alone; the combination is strongest across model scales.",
-                ],
-              },
-              {
-                label: "Mechanism",
-                bullets: [
-                  "GRPO computes advantages by comparing responses within a sampled group rather than against a learned critic, which is why it needs no critic network. It was designed for single-turn generation.",
-                  "Applied to agents, one scalar reward gets smeared across every token of a multi-step trajectory, and long trajectories contribute more gradient mass just by being long.",
-                  "Bayesian Feedback Attribution builds a feedback-conditioned posterior over sampled actions, asking which were likely responsible rather than assigning uniform credit.",
-                  "Trajectory Mass Normalization gives each complete trajectory equal optimization mass regardless of token length, so a 40-step trajectory stops dominating a 5-step one.",
-                ],
-              },
-              {
-                label: "What to change in your pipeline",
-                bullets: [
-                  "If you run GRPO on agent trajectories you probably have a length-normalization bug, not a hyperparameter problem: token-level normalization is the default and silently upweights the long, flailing rollouts.",
-                  "TMN is a small change to the loss reduction, testable in an afternoon. It is the half of BATON that costs nothing to try.",
-                  "Read the benchmarks skeptically: short-to-medium-horizon environments with clean rewards. Hold a plain GRPO baseline with matched seeds, per the DataFlex-RL null result from two weeks ago.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.19830", url: "https://arxiv.org/abs/2609.19830" },
-          },
-        ],
-      },
-      {
-        header: "// INFERENCE AND SERVING",
-        intro: "The week's center of gravity: one tech report explaining a KV cache result, two engine releases, and a kernel that picks its own schedule.",
-        items: [
-          {
-            title: "Update: the DeepSeek-V4.1-Flash report explains where the KV cache went",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "Tech report for last week's model (arXiv 2609.19969, Sept 17). The release note claimed 1/4 the HBM and 1/8 the SSD without saying how; this supplies the mechanism.",
-                  "552B-backbone multimodal MoE, 1M context, Causal Encoder-Decoder activating 16B params/token on decode and 8B on prefill. Pretrained on 45T multimodal tokens.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Two compressions stack. CSA2 adds cross-layer KV reuse: layers share one compressed cache instead of each storing its own K/V, so per-token footprint stops scaling with depth.",
-                  "That shared cache is stored in FP4 rather than FP8 or BF16, taking another 2-4x off bytes per entry. 890 bytes/token is the product of both.",
-                  "SWA Bounded Replay handles the SSD-resident persistent cache: sliding-window attention means each token attends to a fixed recent window, so the engine keeps just enough state to recompute that window instead of persisting full history. That is the 1/8.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "890 bytes/token is the number to size capacity against: about 890MB of HBM for one fully extended 1M-context sequence.",
-                  "The same HBM budget that held N concurrent V4-Flash sequences holds roughly 4N. Agent serving is usually KV-capacity-bound, so that is close to a 4x concurrency win before any kernel work.",
-                  "The 8x cut to persistent cache is what makes keeping prefix caches across agent turns affordable, which is what makes DeepSeek's 50x cache-hit discount real rather than theoretical.",
-                  "Generalizable: cross-layer KV sharing and low-precision KV storage are orthogonal and compose multiplicatively. Evaluate them as two levers, not one.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.19969", url: "https://arxiv.org/abs/2609.19969" },
-          },
-          {
-            title: "SGLang v0.5.20: branching-point prefix caching and RL sampling masks",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "Sept 18, 713 PRs from 237 contributors. Branching-point radix caching, RL sampling masks, a CPU-only scheduler simulator, a large ROCm loading fix, DeepSeek-V4 kernels on Blackwell and RTX PRO 6000, Intel XPU images.",
-                  "New models: GLM-5.3-Flash, Hy4-Preview, Qwen3.8-Flash-Next, K2 Horizon.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "The radix tree is a trie over token sequences letting requests sharing a prefix reuse KV blocks. Sliding-window attention keeps only a bounded recent window, so when requests fork from a shared prompt that window state was recomputed per branch. Caching it at the fork lets branches reuse it.",
-                  "Sampling masks solve a different problem: replaying a rollout means reconstructing exactly which tokens the sampler could draw from, bitwise. return_sampling_mask returns the token support and the sampled token's log-probability directly, so the trainer replays instead of reconstructing.",
-                  "The simulator runs the real scheduler and caches on CPU with a latency predictor standing in for the forward pass, within about 6% on TTFT and 0.05pp on prefix reuse.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "Branching-point caching: 43.8% to 60.8% token hit rate and 1.57s to 1.07s TTFT on DeepSeek-V4-Flash, a 32% latency cut for any fan-out-from-one-prompt workload, which is most agent and RAG serving.",
-                  "Sampling masks under overlap scheduling give 17% higher decode throughput at batch 1 and 52% at batch 64 on Qwen3-8B. With vLLM's sharded weight sync in v0.29.0, RL rollout cost has dropped materially in two weeks.",
-                  "ROCm loading: GLM-5.2 at TP4 on 4x MI355X goes 505.7s to 40.4s, 12.5x, which changes whether MI355X is viable for rapid iteration. On RTX PRO 6000, DeepSeek-V4-Flash decode TPOT goes 36.1ms to 10.5ms at batch 1.",
-                ],
-              },
-              {
-                label: "Breaking changes",
-                bullets: [
-                  "v0.5.19 was the last release with -cu12x wheels and images. If you are still on CUDA 12 you are pinned there.",
-                  "Prefill context parallelism v1 is removed; the strategy-based path is now the only one, and prefill CP is rejected on HIP, NPU, and MUSA until ported.",
-                  "Quieter but easy to miss: /v1/responses drops in-memory retention unless started with --enable-response-store, so retrieval and previous_response_id chaining return 400 without it, and PD deployments cannot enable it at all.",
-                ],
-              },
-            ],
-            source: { label: "SGLang v0.5.20", url: "https://github.com/sgl-project/sglang/releases/tag/v0.5.20" },
-          },
-          {
-            title: "VC-Attention: the softmax, not the matmul, is the low-bit bottleneck",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "arXiv 2609.15810 (Sept 14, Nunchux AI with CMU and MIT authors), a training-free low-bit attention framework for Diffusion Transformers.",
-                  "Implemented for B200, B300, H200, RTX PRO 6000, and RTX 5090, and evaluated on Wan2.2, LongCat-Video, HunyuanVideo-1.5, and MiniMax-H3.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "Two separate problems. Accuracy is limited by value outliers: a block's quantization scale is set by its largest entries, so typical entries get squeezed into a narrow range. Prior work smooths queries and keys, but value outliers follow no fixed channel or spatiotemporal structure.",
-                  "V-Smooth reorders value tokens by lightweight online clustering so tokens in a hardware block quantize well together, quantizes only the residual after subtracting the block mean, and restores that mean from the row sum online softmax already maintains.",
-                  "Speed is limited by softmax: low-bit Tensor Cores accelerate only the two matmuls, so the high-precision exponential between them becomes the longest pipeline stage. ExpCast-FP8 maps log-domain scores straight to E4M3 codes with one fused multiply-add, removing the FP32 exponential and the format conversion.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "1.46-1.59x faster attention kernel than BF16 FlashAttention-4 on datacenter Blackwell and Hopper, and 2.3-3.6x on workstation cards, with end-to-end clip generation 1.13-1.19x and 1.36-1.70x faster respectively.",
-                  "Training-free and composes with existing sparse attention, so it is additive to what you already run rather than a replacement.",
-                  "The transferable insight is the diagnosis: once your matmuls are low-bit, the exponential becomes the critical path. If you are hand-tuning attention kernels, profile the softmax stage before optimizing the GEMMs further.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.15810", url: "https://arxiv.org/abs/2609.15810" },
-          },
-          {
-            title: "Chord: an open W4A16 MoE kernel that picks its schedule from the shape",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "Novita AI open-sourced Chord on Sept 15 (Apache-2.0), a W4A16 MoE CUDA operator for Kimi K2.x shapes, integrated through vLLM's existing Humming backend.",
-                  "Per layer vs public Humming: 1.11-1.20x H200 EP8 prefill, 1.17-1.33x H200 TP8, 1.16-1.24x H200 EP8 decode, 1.81-2.15x B300 EP8 decode against an untuned default.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "W4A16 means 4-bit weights with 16-bit activations; group-32 scales means one shared scale per 32 weights, which keeps 4-bit usable without dynamic-range collapse.",
-                  "The core insight: no single MoE schedule fits every request, and the deciding quantity is routed tokens per expert, not total token count, because padding and register pressure follow per-expert rows.",
-                  "Below ~80 routed tokens/expert it keeps a baseline block search; above it sizes block_m around each expert's padded rows against a register ceiling.",
-                  "Decode is a separate kernel: at a few rows per expert the WGMMA path is barrier-bound, so it swaps MMA operands and uses a semi-static tile schedule, 186us vs 216us at 9-15 tokens/expert.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "End to end on Kimi-K2.6 with 8xH200: mean TTFT down 8.6%, decode output throughput up 4.1% to 8.0% depending on batch size, with no accuracy regression on OCRBench or GSM8K.",
-                  "Install and serve with --quantization humming, since Chord owns that import root. Do not co-install inclusionAI/humming, and select the backend explicitly because vLLM's automatic WNA16 priority may pick another.",
-                  "Keep VLLM_HUMMING_USE_F16_ACCUM and VLLM_BATCH_INVARIANT off. That makes this incompatible with the batch-invariant determinism mode vLLM shipped in v0.29.0, which matters if you need reproducible evals.",
-                  "Honest read: layer-level gains are real but end-to-end is single digits, and the 2.15x on B300 is against an untuned default because public Humming ships no SM100/SM103 tuning table.",
-                ],
-              },
-            ],
-            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-09-15-novita-chord-w4a16-moe" },
-          },
-          {
-            title: "llama.cpp v0.4.1: loading flags collapse into one, plus a ternary MoE",
-            parts: [
-              {
-                label: "What shipped",
-                bullets: [
-                  "Cut Sept 14. Adds Maple 20B-A1B (a ternary MoE on CPU), Tencent Hy 4 preview, and Spark2.5; adds Kimi-K3 recurrent-state rollback; refactors JSON schema handling; bumps ggml to v0.24.0.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "The removed flags were never orthogonal: memory-mapping, page-locking, and direct I/O are three points on one decision about how weights reach memory. --load-mode makes you pick the strategy outright.",
-                  "Fixes MTP context KV cache allocation for DeepSeek2 and GLM-MoE. MTP is multi-token prediction, a speculative scheme needing its own KV region that was being sized wrong.",
-                  "Fixes GDN normalization from max to rsqrt for affected Qwen, Kimi, and GLM models. Numerical correctness, not performance.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "The GDN fix matters more than its one-line entry suggests: if local Qwen, Kimi, or GLM output felt worse than the hosted version, this is a plausible cause. Re-run evals rather than blaming quantization.",
-                  "--log-jsonl makes server logs machine-parseable without a regex layer, the quiet win for running llama.cpp as a service.",
-                  "Speculative decoding after multimodal input was broken and is fixed, worth knowing if you ran a vision model with a draft model and silently got no speculation.",
-                ],
-              },
-              {
-                label: "Breaking changes",
-                bullets: [
-                  "--mmap, --mlock, and --direct-io are removed, folded into a single --load-mode. Anyone with these in a script, systemd unit, or Dockerfile breaks on upgrade, and they hide in operational config rather than application code. Grep before bumping.",
-                  "Lazy tensor loading is now disabled by default on integrated GPUs, changing startup behavior on Strix Halo and similar parts.",
-                ],
-              },
-            ],
-            source: { label: "llama.cpp v0.4.1", url: "https://github.com/ggml-org/llama.cpp/releases/tag/v0.4.1" },
-          },
-        ],
-      },
-      {
-        header: "// FOUNDATION MODEL RELEASES",
-        intro: "Two releases pulling in opposite directions: one compressing a 27B into a laptop, one putting 600B behind an API.",
-        items: [
-          {
-            title: "Ternary Bonsai 2 27B: low-bit compression that survives agent loops",
-            parts: [
-              {
-                label: "New release",
-                bullets: [
-                  "PrismML released a ternary compression of Qwen3.8 27B on Sept 17 under Apache 2.0: 1.76 effective bits/weight, 5.9GB, 262K context, multimodal text and image.",
-                  "Runs on NVIDIA GPUs via CUDA and Apple devices via MLX through custom low-bit kernels.",
-                ],
-              },
-              {
-                label: "Innovations",
-                bullets: [
-                  "Ternary constrains each weight to -1, 0, or +1, about 1.58 bits. The 1.76 figure accounts for FP16 group-wise scales, a shared multiplier per block that restores dynamic range.",
-                  "Applied end to end across the language model rather than to selected layers, which is the part that usually breaks.",
-                  "Retention gap against full precision closed from 95% in the first Bonsai generation to over 98% here.",
-                ],
-              },
-              {
-                label: "Benchmark evaluation",
-                bullets: [
-                  "98.2% of full-precision aggregate (83.9 vs 85.4) across reasoning, math, coding, instruction following, vision, and agentic tool use.",
-                  "By capability: agentic and tool calling 77.57 vs 79.74, coding 81.58 vs 82.17, math 96.57 vs 97.06, instruction following 82.66 vs 81.25 (above baseline). Knowledge and reasoning takes the largest hit at 83.95 vs 86.66.",
-                  "The agentic number is the one that matters. The standard objection to aggressive quantization is error compounding: 2% per-step degradation is invisible single-turn and fatal over 40 steps. A 2.2-point gap is the first low-bit result specific enough to argue against that.",
-                ],
-              },
-              {
-                label: "Deployment profile",
-                bullets: [
-                  "143 tok/s on RTX 5090, 46.8 on M5 Max. 5.9GB fits a 27B multimodal model on a 16GB laptop or one 24GB GPU with room for KV cache at real context.",
-                  "0.714 mWh/token on a 4090, which PrismML puts at 40% better than a full-precision 8B. That is the number for always-on local inference.",
-                  "Two caveats: it is a Qwen derivative, so licensing review covers both, and it needs PrismML's kernels rather than a drop-in GGUF. Budget the integration.",
-                ],
-              },
-            ],
-            source: { label: "PrismML", url: "https://prismml.com/news/bonsai-2-27b" },
-          },
-          {
-            title: "Unconfirmed: StepFun ships a 600B agent model at $1 per Mtok input",
-            parts: [
-              {
-                label: "New release",
-                bullets: [
-                  "Step 5 Preview: 600B total / 27B active sparse MoE for long-horizon agentic work, 1M context, native image input. Open weights scheduled for Oct 15.",
-                  "Marked Unconfirmed: StepFun's own announcement and rate card could not be opened directly, and secondary reports disagree on whether launch was Sept 18 or Sept 20. Treat every number here as provisional.",
-                ],
-              },
-              {
-                label: "Innovations",
-                bullets: [
-                  "Standard agent-serving shape: low active fraction (27B of 600B, about 4.5%) keeps per-token compute near a mid-size dense model while total capacity stays frontier-scale.",
-                  "Described as narrow-and-deep at 92 layers, which tends to help multi-step reasoning at the cost of harder pipeline-parallel serving.",
-                  "1M context means long agent trajectories need no external memory machinery.",
-                ],
-              },
-              {
-                label: "Pricing and access",
-                bullets: [
-                  "Reported at $1.00/Mtok uncached input, $0.05 cached, $2.70 output including reasoning tokens. The 95% cache discount is the same lever DeepSeek pulls and implies the same discipline: build prompts append-only so the prefix stays stable.",
-                  "Lands between DeepSeek-V4.1-Flash ($0.30/$1.20 peak) and the Western frontier tier, so the question is whether the agentic delta over Flash justifies roughly 3x input and 2.2x output.",
-                  "The Oct 15 open-weights date matters more for self-hosting: a 600B/27B-active model with 1M context is serveable on one well-provisioned node at 4-bit.",
-                ],
-              },
-            ],
-            source: { label: "StepFun (official post, not directly retrievable)", url: "https://x.com/StepFun_ai/status/2101510462685003786" },
-          },
-        ],
-      },
-      {
-        header: "// AGENTIC SYSTEMS",
-        intro: "One paper this week, but it is the component-level harness ablation the field has been missing.",
-        items: [
-          {
-            title: "Harness design for coding agents, component by component",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "arXiv 2609.20804 (Sept 17, Zoom Communications et al.) fixes the execution loop and varies three components independently: planning, action space, context management.",
-                  "176 matched settings, four models, SWE-Bench Verified and Terminal-Bench 2.1, five context strategies across four context-window budgets.",
-                ],
-              },
-              {
-                label: "Method",
-                bullets: [
-                  "Most published comparisons swap whole harnesses at once, so you cannot tell whether a win came from better planning or better context trimming. Holding the loop constant isolates each component.",
-                  "Trajectory-level analysis explains the deltas: context management extends trajectories without changing behavior, planning changes where trajectories stop, and the action space changes the granularity at which code is written.",
-                ],
-              },
-              {
-                label: "Impact vs prior work",
-                bullets: [
-                  "Context management earns its keep by preventing context-overflow failures, not by improving reasoning, so its value grows as the budget tightens and shrinks as windows grow.",
-                  "Staging rule-based elision before LLM summarization is the most efficient strategy. Making elided content recoverable adds machinery models rarely invoke and buys no accuracy, which contradicts a lot of current harness engineering.",
-                  "Planning shifts from accuracy scaffold on weak models to cost saver on strong ones. Review it on whether it removes verification turns, not on whether it lifts pass rate.",
-                  "Your tool layer should be a function of the model: structured tools for a bash-fluent model are pure overhead, while bash-only cuts cost on command-line-centric tasks.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.20804", url: "https://arxiv.org/abs/2609.20804" },
-          },
-        ],
-      },
-      {
-        header: "// OTHERS AND IMPORTANT DISCUSSIONS",
-        intro: "Where the interesting argument was this week, and one training-infrastructure writeup worth copying.",
-        items: [
-          {
-            title: "Edge0 serves a 35B MoE from SSD, and the comment thread is the real content",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "arXiv 2609.18063 (Sept 16, Edge0) streams a 35B MoE from SSD on a single 24GB machine at 20 tok/s inside 3GiB of peak active memory, within a few points of its fp16 teacher across five public benchmarks. Framework, checkpoints and adapters are open source.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "MoE inference on consumer hardware is bounded by weight bytes, not compute: a 35B-class model is 19.5GB at 4-bit, and sparsity shrinks compute per token, not the bytes you must hold.",
-                  "Naive SSD offload fails because layer N+1's experts cannot be chosen until layer N's output exists, so reads start too late to hide behind compute.",
-                  "A prerouter head predicts the next layer's routing one token ahead, and critically the prediction is consumed as the routing, so the staged expert set equals the routed set by construction.",
-                  "An unmerged recovery LoRA trained on the student path pays back quality lost to int4 quantization and routing replacement.",
-                ],
-              },
-              {
-                label: "The discussion worth reading",
-                bullets: [
-                  "A commenter pushed hard on the obvious failure mode: does a wrong prediction stall decode to fetch the right experts, or push on with the wrong ones and eat a silent quality hit? They asked for the tail of the accuracy distribution, not the average.",
-                  "The author's answer is that the prediction IS the routing, so by definition there is no mismatch and no stall. That is a real design choice, not a dodge, but it relocates the cost rather than removing it: quality now depends on the prerouter being a good router, which the recovery LoRA is there to patch.",
-                  "Worth internalizing if you evaluate offloading engines: ask whether a system predicts-then-verifies or predicts-and-commits. The two have completely different tail behavior, and benchmark averages hide the difference.",
-                ],
-              },
-            ],
-            source: { label: "arXiv 2609.18063", url: "https://arxiv.org/abs/2609.18063" },
-          },
-          {
-            title: "Training a 2.8T model's speculative drafter without owning the cluster",
-            parts: [
-              {
-                label: "What's new",
-                bullets: [
-                  "vLLM published how it trained a DSpark draft model for Kimi K3 (2.8T params) on a GB300 NVL72 rack using the Speculators library (Sept 15).",
-                  "Five layers, 5B params, eight proposed tokens per step. Single-stream interactivity goes from ~110 to ~435 tok/s/user on math reasoning, up to 3.5x output throughput at matched interactivity under load.",
-                ],
-              },
-              {
-                label: "How it works",
-                bullets: [
-                  "EAGLE-3 drafts autoregressively, so eight tokens cost eight sequential steps. DFlash predicts a whole block in one non-causal pass, but parallel positions cannot condition on each other and verification stops at the first rejection, which the paper calls suffix decay.",
-                  "DSpark keeps the single parallel pass and adds two cheap heads: a Markov logit-bias head that adjusts each position's logits using the previously chosen token, and a confidence head that predicts acceptance so the scheduler trims suffixes when busy.",
-                  "The reusable part is infrastructure. Drafters train on target-model hidden states, but vLLM's extraction path writes to disk from one node, which fails when the target needs several nodes just to fit. MooncakeHiddenStatesConnector streams hidden states over RDMA or TCP so training and inference scale independently.",
-                ],
-              },
-              {
-                label: "Impact (implementation)",
-                bullets: [
-                  "Acceptance: 4.11 tokens/round macro-average across nine domains, 6.42 on math, 4.96 HumanEval, 4.65 translation. Long context holds up at 5.31 accepted tokens/iteration on a 378K-token prompt.",
-                  "Under load, 177 to 683 tok/s going 1 to 16 concurrent, with median TTFT up only 100ms (379 to 479). Quote that when someone claims speculative decoding collapses under concurrency.",
-                  "Topology worth copying: three-node sets, two serving the target and one training, gave best throughput. Caveat: donated GB300 rack on CUDA 13.4 preview, so absolute numbers are a best case.",
-                ],
-              },
-            ],
-            source: { label: "vLLM blog", url: "https://vllm.ai/blog/2026-09-15-kimi-k3-dspark" },
-          },
-        ],
-      },
-    ],
-    watching: [
-      { text: "Whether SGLang's branching-point radix caching holds outside the DeepSeek-V4-Flash shared-prompt case it was measured on. One model, one fan-out pattern, and the mechanism is SWA-specific, so models without sliding-window attention should see nothing.", source: { label: "SGLang PR #34565", url: "https://github.com/sgl-project/sglang/pull/34565" } },
-      { text: "Whether FlashInfer finally cuts a stable v0.7.0. rc3 published Sept 16 as a pre-release with 110 commits on main since, and at least one fix reported missing from the release branch. vLLM still pins 0.6.18. Second week on this list.", source: { label: "FlashInfer releases", url: "https://github.com/flashinfer-ai/flashinfer/releases" } },
-      { text: "Whether SP3O's sparse value supervision reproduces outside Qwen3-Base and FrozenLake. Three supervised states per response is a strong claim, the code is public, and Value Flattening should be measurable in any PPO run you already have.", source: { label: "SP3O repo", url: "https://github.com/Dodojordi/SP3O" } },
     ],
   },
 ];
