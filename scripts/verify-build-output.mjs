@@ -188,6 +188,21 @@ if (!existsSync(appVer)) {
   }
 }
 
+// 9. Every file a component asks for at runtime by a literal name must be in dist/ under that
+//    name. Vite hashes what it bundles, so `BASE + "paths.js"` worked in dev and was a 404 on
+//    every concept and demo page in production from 2026-06-06 to 2026-12-24. The request
+//    failed quietly and the block it fed simply never appeared. Use import() for such a file,
+//    or keep it in public/.
+const runtime = new Map();
+for (const f of files.filter((x) => /[\\/]assets[\\/][^\\/]+\.js$/.test(x))) {
+  const js = readFileSync(f, "utf8");
+  for (const m of js.matchAll(/\+\s*["'`]([\w-]+\.(?:js|json))["'`]|\}([\w-]+\.(?:js|json))`/g)) runtime.set(m[1] || m[2], f);
+}
+const absent = [...runtime.keys()].filter((n) => !existsSync(join(DIST, n)));
+if (!runtime.size) problems.push("runtime-file check matched nothing - its pattern no longer fits the bundle");
+if (absent.length) problems.push(`${absent.length} file(s) requested at runtime are not in dist/: ${absent.join(", ")}`);
+note(`runtime files: ${[...runtime.keys()].sort().join(", ")}`);
+
 if (problems.length) {
   console.error("\nBUILD NOT PUBLISHABLE:");
   for (const p of problems) console.error(`  ✗ ${p}`);

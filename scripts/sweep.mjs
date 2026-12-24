@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+// sweep.mjs - load the built site in a real browser and ask whether it works.
+//
+//   npm run sweep                     every sitemap route: did it mount, did anything throw?
+//   npm run sweep -- --drive          also move every control on /visualize/, /play/ and the
+//                                     stateful hubs, then check the page survived
+//   npm run sweep -- --width 390      the same pass at a phone width, plus sideways scroll
+//   npm run sweep -- --only play/     routes whose path contains a string (no leading slash: Git Bash
+//                                     rewrites an argument like /play/ into a Windows path)
+//   npm run sweep -- --shard 1/4     one part of the routes, so parts can run side by side
+//   npm run sweep -- --json out.json  write every flagged row
+//   npm run sweep -- --plant          CONTROL: break one page on purpose; must be flagged
+//
+// WHY THIS EXISTS. `npm run build` and all of `npm run audit` execute zero components, so a
+// page that renders a blank screen passes every one of them. That has happened: three blank
+// pages and three demos that threw on the first slider move, all with a green suite. The sweep
+// that caught them was a hand-driven HTML file; this is the same check as one command.
+//
+// It needs Chrome (or Edge) installed and a current dist/. It is NOT part of `npm run audit`
+// or CI: it takes a minute and wants a browser. Keep parallel runs to about 20 windows in total:
+// at 35, a dozen good pages came up blank and passed when loaded alone. A script that fails to
+// download is now reported by name. No npm dependency: Node's own WebSocket speaks
+// the DevTools protocol.
+
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, existsSync, statSync, mkdtempSync, rmSync } from "node:fs";
+import { join, dirname, extname, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const DIST = join(ROOT, "dist");
+const argv = process.argv.slice(2);
+const flag = (n) => argv.includes(`--${n}`);
+const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
+
+const DRIVE = flag("drive");
+const PLANT = flag("plant");
+const WIDTH = Number(opt("width", 1280));
+const ONLY = opt("only", "");
+const JSON_OUT = opt("json", "");
+const WORKERS = Number(opt("workers", DRIVE ? 3 : 6));
+const MIN_CHARS = 400;
+
+if (typeof WebSocket === "undefined") { console.error("!! needs Node 22 or newer (built-in WebSocket)"); process.exit(1); }
+if (!existsSync(join(DIST, "sitemap.xml"))) {
+  console.error("!! dist/ is missing or incomplete - run `npm run build` first");
+  process.exit(1);
+}
+
+// ── routes ────────────────────────────────────────────────────────────────────────────────
+const sitemap = readFileSync(join(DIST, "sitemap.xml"), "utf8");
+let routes = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+if (ONLY) routes = routes.filter((r) => r.includes(ONLY));
+const [SHARD, SHARDS] = opt("shard", "1/1").split("/").map(Number);
+routes = routes.filter((_, i) => i % SHARDS === SHARD - 1);
+if (!routes.length) { console.error(`!! no route matches "${ONLY}"`); process.exit(1); }
+const planted = PLANT ? routes[Math.floor(routes.length / 2)] : null;
+
+// Pages whose whole point is their controls. Everything else is only loaded.
+const STATEFUL = ["/interview/", "/pitfalls/", "/paths/", "/concept-map/", "/playground/", "/concepts/"];
+const drivable = (r) => /^\/(visualize|play)\/[^/]+\/$/.test(r) || STATEFUL.includes(r);
+
+// ── static server ─────────────────────────────────────────────────────────────────────────
+const MIME = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml",
+  ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain", ".xml": "application/xml",
+};
+const server = createServer((req, res) => {
+  const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let file = normalize(join(DIST, path));
+  if (file !== DIST && !file.startsWith(DIST + sep)) { res.writeHead(403); return res.end(); }
+  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
+  if (!existsSync(file)) { res.writeHead(404); return res.end("not found"); }
+  let body = readFileSync(file);
+  if (path === planted) {
+    body = Buffer.from(String(body).replace(/<div id="root">/, '<script>addEventListener("load",()=>{document.body.innerHTML="";throw new Error("planted")})</script><div id="root">'));
+  }
+  res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+  res.end(body);
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+const ORIGIN = `http://127.0.0.1:${server.address().port}`;
+
+// ── browser ───────────────────────────────────────────────────────────────────────────────
+const CHROME = [
+  process.env.CHROME_PATH,
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome", "/usr/bin/chromium",
+].find((p) => p && existsSync(p));
+if (!CHROME) { console.error("!! no Chrome or Edge found - set CHROME_PATH"); process.exit(1); }
+
+const profile = mkdtempSync(join(tmpdir(), "dm-sweep-"));
+const chrome = spawn(CHROME, [
+  "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+  "--no-first-run", "--no-default-browser-check", "--mute-audio",
+  // rAF and timers must keep running in every tab, or animated pages look dead.
+  "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+  "--disable-backgrounding-occluded-windows", "about:blank",
+], { stdio: "ignore" });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let wsUrl = null;
+for (let i = 0; i < 100 && !wsUrl; i++) {
+  await sleep(150);
+  try {
+    const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").trim().split("\n");
+    if (port && path) wsUrl = `ws://127.0.0.1:${port}${path}`;
+  } catch { /* not written yet */ }
+}
+if (!wsUrl) { console.error("!! Chrome did not open a debugging port"); chrome.kill(); process.exit(1); }
+
+const ws = new WebSocket(wsUrl);
+await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+let seq = 0;
+const waiting = new Map();
+const listeners = new Map();
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && waiting.has(m.id)) {
+    const { ok, no } = waiting.get(m.id); waiting.delete(m.id);
+    return m.error ? no(new Error(m.error.message)) : ok(m.result);
+  }
+  if (m.sessionId && listeners.has(m.sessionId)) listeners.get(m.sessionId)(m);
+};
+const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
+  const id = ++seq;
+  waiting.set(id, { ok, no });
+  ws.send(JSON.stringify({ id, method, params, sessionId }));
+});
+
+// ── what runs inside the page ─────────────────────────────────────────────────────────────
+const PROBE = `(() => {
+  const d = document, txt = (d.body.innerText || "").trim();
+  const sc = d.scrollingElement, was = sc.scrollLeft;
+  d.documentElement.style.scrollBehavior = "auto";
+  sc.scrollLeft = 200; const slid = sc.scrollLeft; sc.scrollLeft = was;
+  // A readout that ENDS in NaN, not prose about NaN: several lessons teach it.
+  const bad = [...d.querySelectorAll("main *")].filter((e) => { if (e.children.length || e.closest("pre,code")) return false; const t = e.textContent.trim(); return /\\[object Object\\]/.test(t) || (t.length < 40 && /(^|[^A-Za-z])(NaN|undefined|Infinity)%?$/.test(t)); }).slice(0, 3).map((e) => e.textContent.trim().slice(0, 40));
+  // A control poking out of the bordered panel it sits in: visible at a glance, invisible to a build.
+  const out = [...d.querySelectorAll("main button, main input, main select")].filter((e) => { const r = e.getBoundingClientRect(); if (!r.width) return false; for (let a = e.parentElement; a && a.tagName !== "MAIN"; a = a.parentElement) { const c = getComputedStyle(a); if (/auto|scroll|hidden/.test(c.overflowX)) return false; if (parseFloat(c.borderRightWidth) > 0) return r.right > a.getBoundingClientRect().right + 1; } return false; }).slice(0, 3).map((e) => (e.textContent || e.getAttribute("aria-label") || e.type).trim().slice(0, 20));
+  const imgs = [...d.images].filter((i) => i.complete && !i.naturalWidth && i.getAttribute("src")).map((i) => i.getAttribute("src")).slice(0, 3);
+  return { len: txt.length, h1: d.querySelectorAll("h1").length, main: !!d.querySelector("main"), slid, bad, imgs, out };
+})()`;
+
+const FRAMES = `new Promise((r) => { let n = 0; const f = () => { if (++n >= 3) r(n); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => r(n), 1500); })`;
+
+const DRIVER = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const root = document.querySelector("main") || document.body;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  const setSel = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+  let n = 0;
+  const blank = () => (document.body.innerText || "").trim().length < ${MIN_CHARS};
+  const step = async (label) => { n++; await wait(25); if (blank()) throw new Error("blank after " + label); };
+  try {
+    const sliders = async (when) => {
+      for (const i of [...root.querySelectorAll("input[type=range]")]) {
+        const label = when + "slider " + (i.getAttribute("aria-label") || i.id || "?");
+        const keep = i.value;
+        for (const v of [i.min, i.max, keep]) { set.call(i, v); i.dispatchEvent(new Event("input", { bubbles: true })); await step(label + "=" + v); }
+      }
+    };
+    await sliders("");
+    for (const s of [...root.querySelectorAll("select")]) for (const o of [...s.options].slice(0, 6)) {
+      setSel.call(s, o.value); s.dispatchEvent(new Event("change", { bubbles: true })); await step("select " + o.value);
+    }
+    for (const b of [...root.querySelectorAll("button")].slice(0, 40)) {
+      if (!b.isConnected || b.disabled) continue;
+      const label = "button " + (b.textContent || b.getAttribute("aria-label") || "?").trim().slice(0, 24);
+      b.click(); await step(label); if (b.isConnected && !b.disabled) { b.click(); await step(label + " x2"); }
+    }
+    // Again with the demo running: a shrinking slider mid-run is its own class of crash.
+    const run = [...root.querySelectorAll("button")].find((b) => !b.disabled && /^\\W*(run|play|start|train|auto)/i.test(b.textContent.trim()));
+    if (run) { run.click(); await wait(80); await sliders("running, "); }
+    await wait(400);
+    return { n, blank: blank() };
+  } catch (e) { return { n, blank: true, why: String(e.message || e) }; }
+})()`;
+
+// ── one worker = one tab ──────────────────────────────────────────────────────────────────
+const rows = [];
+let next = 0, done = 0, ok = 0, driven = 0, minChars = Infinity, minRoute = "";
+async function worker() {
+  // Its own WINDOW, not a tab. A background tab never runs requestAnimationFrame, so an animated
+  // demo whose paint loop throws on frame one passed here: /visualize/watershed/ did.
+  const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: true });
+  const { sessionId: s } = await send("Target.attachToTarget", { targetId, flatten: true });
+  let errs = [], loaded = null;
+  const urls = new Map();
+  listeners.set(s, (m) => {
+    if (m.method === "Runtime.exceptionThrown") {
+      const x = m.params.exceptionDetails;
+      errs.push("threw: " + String(x.exception?.description || x.text).split("\n")[0].slice(0, 160));
+    } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
+      errs.push("console.error: " + m.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 160));
+    } else if (m.method === "Network.responseReceived") {
+      const r = m.params.response;
+      if (r.status >= 400 && r.url.startsWith(ORIGIN)) errs.push(`HTTP ${r.status} ${r.url.slice(ORIGIN.length)}`);
+    } else if (m.method === "Network.requestWillBeSent") { urls.set(m.params.requestId, m.params.request.url);
+    } else if (m.method === "Network.loadingFailed" && m.params.type === "Script" && !m.params.canceled) {
+      errs.push(`script did not download (${m.params.errorText}): ${urls.get(m.params.requestId) || "?"}`);
+    } else if (m.method === "Page.loadEventFired" && loaded) { loaded(); }
+    else if (m.method === "Page.javascriptDialogOpening") { send("Page.handleJavaScriptDialog", { accept: true }, s).catch(() => {}); }
+  });
+  await Promise.all([send("Page.enable", {}, s), send("Runtime.enable", {}, s), send("Network.enable", {}, s)]);
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true }, s);
+  await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: 900, deviceScaleFactor: 1, mobile: WIDTH < 600 }, s);
+  const evaluate = async (expression, ms) => {
+    const r = await Promise.race([
+      send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, s),
+      sleep(ms).then(() => { throw new Error(`no answer in ${ms} ms`); }),
+    ]);
+    if (r.exceptionDetails) throw new Error("probe: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text).slice(0, 160));
+    return r.result.value;
+  };
+
+  while (next < routes.length) {
+    const url = routes[next++];
+    errs = []; urls.clear();
+    const why = [];
+    try {
+      const load = new Promise((r) => { loaded = r; });
+      await send("Page.navigate", { url: ORIGIN + url }, s);
+      await Promise.race([load, sleep(20000).then(() => { throw new Error("load timeout"); })]);
+      // Poll for a mounted page rather than guessing one delay for 871 routes.
+      let p = null;
+      for (let t = 0; t < 12; t++) { await sleep(200); p = await evaluate(PROBE, 15000); if (p.len >= MIN_CHARS && p.main) break; }
+      // The first paint uses the desktop layout and phones switch a frame later: measure the settled page.
+      await sleep(250); p = await evaluate(PROBE, 15000);
+      // Proves the sweep itself can see animation errors on this page. Not optional.
+      if ((await evaluate(FRAMES, 5000)) < 3) why.push("SWEEP BLIND: requestAnimationFrame is not running here");
+      if (p.len < MIN_CHARS) why.push(`BLANK len=${p.len}`);
+      else if (p.len < minChars) { minChars = p.len; minRoute = url; }
+      if (p.h1 !== 1) why.push(`h1=${p.h1}`);
+      if (!p.main) why.push("no <main>");
+      if (p.bad.length) why.push("bad text: " + p.bad.join(" ~ "));
+      if (p.imgs.length) why.push("broken img: " + p.imgs.join(" "));
+      if (p.out.length) why.push("outside its panel: " + p.out.join(" ~ "));
+      if (WIDTH < 760 && p.slid > 1) why.push(`scrolls sideways by ${p.slid}px or more`);
+      if (DRIVE && drivable(url)) {
+        const r = await evaluate(DRIVER, 60000);
+        driven += r.n;
+        if (r.why) why.push(r.why); else if (r.blank) why.push("BLANK after driving");
+        else {
+          const q = await evaluate(PROBE, 15000);
+          if (q.bad.length && !p.bad.length) why.push("bad text after driving: " + q.bad.join(" ~ "));
+        }
+      }
+    } catch (e) { why.push(String(e.message || e)); }
+    if (errs.length) why.push(...[...new Set(errs)].slice(0, 4));
+    if (why.length) rows.push({ url, why }); else ok++;
+    if (++done % 100 === 0) console.log(`  ${done}/${routes.length} · ok ${ok} · flagged ${rows.length}`);
+  }
+}
+
+const t0 = Date.now();
+console.log(`sweep: ${routes.length} routes at ${WIDTH}px${DRIVE ? ", driving controls" : ""}${planted ? `, planted fault on ${planted}` : ""}`);
+const total = routes.length;
+await Promise.all(Array.from({ length: Math.min(WORKERS, routes.length) }, worker));
+
+// A busy machine starves a page (a script that will not download, frames that stop), which looks
+// just like a broken one. So every flagged route is loaded again alone. What fails twice is
+// reported as broken; what passes is still listed, because a real fault can be intermittent.
+const first = rows.splice(0);
+if (first.length) {
+  routes = first.map((r) => r.url); next = 0; done = 0;
+  await worker();
+}
+const recovered = first.filter((r) => !rows.some((x) => x.url === r.url));
+
+await send("Browser.close").catch(() => {});
+ws.close(); server.close();
+// Windows will not delete the profile while Chrome still holds it, so wait for it to exit.
+if (chrome.exitCode === null) await Promise.race([new Promise((r) => chrome.once("exit", r)), sleep(8000)]);
+await sleep(300);
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* Chrome still letting go */ }
+
+rows.sort((a, b) => a.url.localeCompare(b.url));
+if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));
+for (const r of rows.slice(0, 60)) console.log(`  ! ${r.url}\n      ${r.why.join("\n      ")}`);
+for (const r of recovered.slice(0, 20)) console.log(`  ~ ${r.url} passed when loaded alone; first time: ${r.why.join(" | ").slice(0, 160)}`);
+if (rows.length > 60) console.log(`  … ${rows.length - 60} more (use --json)`);
+console.log(`\n${ok}/${total} routes ok${DRIVE ? ` · ${driven} control moves` : ""} · shortest page ${minChars} chars (${minRoute}) · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+
+if (PLANT) {
+  const hit = rows.some((r) => r.url === planted);
+  console.log(hit ? "CONTROL OK - the planted fault was flagged." : "CONTROL FAILED - the planted fault was NOT flagged; a clean run proves nothing.");
+  process.exit(hit ? 0 : 1);
+}
+process.exit(rows.length ? 1 : 0);

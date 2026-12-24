@@ -101,6 +101,23 @@ try {
   }
 } catch { Log "pending-digest commit failed (continuing): $_" }
 
+# -- 3. say so when there is no new digest (added 2026-12-24) ------------------
+# On Dec 13 and Dec 20 the digest run stopped before writing anything. This script had nothing
+# to push, logged "Everything up-to-date, exit_code=0" both times, and the tab sat stale for
+# 18 days. A missing digest is a failure, so it is logged as one and ends in exit code 3,
+# which Task Scheduler shows as the last run result. It never blocks the push.
+$stale = $false
+try {
+  $m = Select-String -Path (Join-Path $repo 'weekly-insights.js') -Pattern '^\s+date: "(\d{4}-\d{2}-\d{2})"' | Select-Object -First 1
+  $newest = [datetime]::ParseExact($m.Matches[0].Groups[1].Value, 'yyyy-MM-dd', $null)
+  $days = [int]((Get-Date).Date - $newest).TotalDays
+  if ($days -ge 7) {
+    $stale = $true
+    Log "STALE: newest digest is $($newest.ToString('yyyy-MM-dd')), $days days old - this week's digest was never written."
+    Log "  Check the last run at https://claude.ai/code/routines, then see _private/cowork-weekly-task-handoff.md"
+  } else { Log "digest is current: $($newest.ToString('yyyy-MM-dd'))" }
+} catch { Log "staleness check failed (continuing): $_" }
+
 # Capture each native-exe call as a single string and append it.
 # `2>&1 | Out-String` keeps git's stdout AND stderr together as plain UTF-8
 # text (not the UTF-16 ErrorRecord soup `*>>` produces in PS 5.1).
@@ -116,4 +133,5 @@ $code = $LASTEXITCODE
 Log $pushOut
 Log "exit_code=$code"
 
+if ($code -eq 0 -and $stale) { exit 3 }
 exit $code
