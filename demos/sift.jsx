@@ -166,7 +166,7 @@ function descriptor(mag, ang, kp, theta, useOrientation) {
         w * (i ? fx - ix : 1 - fx + ix) * (j ? fy - iy : 1 - fy + iy) * (k ? fb - ib : 1 - fb + ib);
     }
   }
-  // normalise, clip at 0.2, renormalise: the clip stops a handful of huge gradients
+  // normalize, clip at 0.2, renormalize: the clip stops a handful of huge gradients
   // dominating, which is what makes the descriptor tolerant of illumination change.
   let n = Math.hypot(...desc) || 1;
   for (let i = 0; i < 128; i++) desc[i] = Math.min(desc[i] / n, 0.2);
@@ -285,21 +285,21 @@ function SiftDemo() {
       <Slider label="// ROTATION (deg)" min={0} max={180} step={5} value={rot} onChange={setRot}
         help="Rotate the second image. With orientation normalization on, matching barely notices; turn it off and this slider destroys the descriptor." />
       <Slider label="// SCALE" min={0.7} max={1.6} step={0.05} value={scl} onChange={setScl}
-        help="Resize the second image. Scale invariance comes from a different mechanism - searching the scale space and describing each keypoint in units of ITS OWN sigma - so it survives whether or not orientation is on." />
+        help="Resize the second image. Scale invariance comes from a different mechanism: searching the scale space and describing each keypoint in units of ITS OWN sigma, so it survives whether or not orientation is on." />
       <SegmentedControl label="// ORIENTATION NORMALIZATION" value={useOri} onChange={setUseOri}
         options={[{ value: "yes", label: "On" }, { value: "no", label: "Off" }]}
         help="Whether the descriptor is read in a frame rotated to the keypoint's own dominant gradient direction. This one switch IS rotation invariance: at 45 degrees and a ratio of 0.8 it keeps 39 matches, all correct, and without it 2 survive and both are wrong." />
       <Slider label="// LOWE RATIO" min={0.5} max={1} step={0.05} value={ratio} onChange={setRatio}
         help="Keep a match only if the best descriptor distance is closer than this fraction of the SECOND best. It is a distinctiveness test rather than a distance threshold, which is why it works when no absolute cutoff does. 1.0 disables it." />
       <Slider label="// EDGE THRESHOLD (r)" min={2} max={30} value={edgeR} onChange={setEdgeR}
-        help="Reject keypoints whose curvature ratio exceeds this - points lying along an edge rather than at a blob. They look strong but slide along the edge between frames, so keeping them adds unreliable matches." />
+        help="Reject keypoints whose curvature ratio exceeds this: points lying along an edge rather than at a blob. They look strong but slide along the edge between frames, so keeping them adds unreliable matches." />
       <StatReadout label="KEYPOINTS" value={`${stats.ka} / ${stats.kb}`} accent="#60a5fa" />
       <StatReadout label="MATCHES KEPT" value={String(stats.m)} accent="#c084fc" />
       <StatReadout label="WRONG MATCHES" value={String(stats.bad || 0)} accent="#f87171" />
       <StatReadout label="REJECTED AS EDGES" value={String(stats.rejEdge)} accent="#fbbf24" />
       <Legend items={[{ color: "#34d399", label: "CORRECT" }, { color: "#f87171", label: "WRONG" }, { color: "#60a5fa", label: "matched keypoint, size = its scale" }, { color: "#64748b", label: "no match" }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
-        Set rotation to 45 and toggle orientation normalisation.
+        Set rotation to 45 and toggle orientation normalization.
       </div>
     </ControlGroup>
   );
@@ -329,7 +329,7 @@ function SiftDemo() {
         them. <b>Scale</b> invariance comes from the search itself, since a keypoint is
         found at the blur level where it looks most blob-like and the descriptor is
         measured in units of that sigma. <b>Rotation</b> invariance comes entirely from
-        the orientation step. Set rotation to 45° and toggle it: with normalisation on, 39
+        the orientation step. Set rotation to 45° and toggle it: with normalization on, 39
         matches survive and all of them are correct. With it off, 2 survive and both are
         wrong. One switch, and the method stops working.
       </DemoP>
@@ -350,7 +350,7 @@ function SiftDemo() {
       <DemoP>
         SIFT is the reason a decade of vision worked. Panorama stitching, structure from
         motion, visual SLAM and image retrieval all rest on finding correspondences
-        between views, and RANSAC (next door in this catalogue) is what turns those noisy
+        between views, and RANSAC (next door in this catalog) is what turns those noisy
         correspondences into a geometric model. The two together, a distinctive local descriptor plus robust fitting, were the
         pipeline.
       </DemoP>

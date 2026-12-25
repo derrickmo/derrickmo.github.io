@@ -1,14 +1,12 @@
 // demos/count-min-sketch.jsx — Count-Min Sketch frequency estimation.
 //
-// You can't store a counter per item when the stream has millions of distinct
-// keys. The Count-Min Sketch keeps a tiny d×w table of counters: each arriving
-// item is hashed by d independent hash functions, one per row, and the chosen
-// counter in every row is incremented. To QUERY an item's frequency, read the d
-// counters it hashes to and take the MINIMUM — because every collision can only
-// ADD to a counter, the true count is never above any of them, and the smallest
-// is the tightest (over)estimate. So it never underestimates; the error comes from
-// collisions and shrinks as you widen the table (w) or add rows (d). We stream a
-// skewed key distribution, show the counter heatmap, and compare estimate vs truth.
+// You can't store a counter per item when the stream has millions of distinct keys. The Count-Min
+// Sketch keeps a tiny d×w table of counters: each arriving item is hashed by d independent hash
+// functions, one per row, and the chosen counter in every row is incremented. To QUERY an item's
+// frequency, read the d counters it hashes to and take the MINIMUM — because every collision can
+// only ADD to a counter, the true count is never above any of them, and the smallest is the
+// tightest (over)estimate. So it never underestimates; the error comes from collisions and shrinks
+// as you widen the table (w) or add rows (d).
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

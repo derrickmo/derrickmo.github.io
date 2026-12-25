@@ -1,7 +1,7 @@
 // demos/vae.jsx — a tiny variational autoencoder trained live in the browser.
-// Real analytic backprop through encoder -> reparameterization -> decoder, with
-// reconstruction + KL loss. Shows the data space (reconstructions + generated
-// samples) and the 2-D latent space organizing toward the unit Gaussian prior.
+//
+// Real analytic backprop through encoder -> reparameterization -> decoder, with reconstruction + KL
+// loss.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

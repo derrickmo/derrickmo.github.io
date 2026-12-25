@@ -1,10 +1,9 @@
 // demos/replicator-dynamics.jsx — evolutionary game theory on the simplex.
-// A population of three strategies evolves by the replicator equation
-// x_i' = x_i ( f_i(x) - phi(x) ), f_i = (A x)_i, phi = x . A x. Strategies that
-// beat the average grow. On the 2-simplex (triangle) you see the iconic
-// behavior: Rock-Paper-Scissors cycles in closed orbits around the center,
-// coordination games flow to a corner, a dominated game collapses to one vertex.
-// Real replicator ODE (Euler), real payoff matrices, drag the start point.
+//
+// A population of three strategies evolves by the replicator equation x_i' = x_i ( f_i(x) - phi(x)
+// ), f_i = (A x)_i, phi = x . A x. Strategies that beat the average grow. On the 2-simplex
+// (triangle) you see the iconic behavior: Rock-Paper-Scissors cycles in closed orbits around the
+// center, coordination games flow to a corner, a dominated game collapses to one vertex.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

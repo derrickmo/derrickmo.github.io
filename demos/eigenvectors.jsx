@@ -48,8 +48,8 @@ function EigenDemo() {
     ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
 
     // the unit circle and its image: an ellipse whose axes ARE the eigenvectors
-    const ring = (fn, colour, dash) => {
-      ctx.strokeStyle = colour; ctx.lineWidth = 1.4; ctx.setLineDash(dash || []);
+    const ring = (fn, color, dash) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.setLineDash(dash || []);
       ctx.beginPath();
       for (let t = 0; t <= 361; t += 3) {
         const r = t * Math.PI / 180, p = px(fn([Math.cos(r), Math.sin(r)]));
@@ -60,16 +60,16 @@ function EigenDemo() {
     ring((v) => v, "#334d7a", [3, 3]);
     ring((v) => app(M, v), "#60a5fa");
 
-    const arrow = (v, colour, label, wdt) => {
+    const arrow = (v, color, label, wdt) => {
       const p0 = px([0, 0]), p1 = px(v);
-      ctx.strokeStyle = colour; ctx.lineWidth = wdt || 2;
+      ctx.strokeStyle = color; ctx.lineWidth = wdt || 2;
       ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
       const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
       ctx.beginPath(); ctx.moveTo(p1[0], p1[1]);
       ctx.lineTo(p1[0] - 9 * Math.cos(ang - 0.4), p1[1] - 9 * Math.sin(ang - 0.4));
       ctx.lineTo(p1[0] - 9 * Math.cos(ang + 0.4), p1[1] - 9 * Math.sin(ang + 0.4));
-      ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
-      if (label) { ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = colour; ctx.fillText(label, p1[0] + 6, p1[1] - 5); }
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+      if (label) { ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = color; ctx.fillText(label, p1[0] + 6, p1[1] - 5); }
     };
 
     if (showEig && E) {
@@ -109,7 +109,7 @@ function EigenDemo() {
       <Slider label="M · [1][1]" min={-3} max={4} step={0.1} value={d} onChange={setD}
         help="Make the two eigenvalues equal and every direction becomes an eigenvector: the ellipse turns back into a circle." />
       <Slider label="POWER ITERATION STEP" min={0} max={12} step={1} value={step} onChange={setStep}
-        help="Repeatedly apply M and renormalise. The dominant eigenvector wins because its eigenvalue grows fastest." />
+        help="Repeatedly apply M and renormalize. The dominant eigenvector wins because its eigenvalue grows fastest." />
       <Toggle label="SHOW TRUE EIGENVECTORS" checked={showEig} onChange={setShowEig}
         help="Computed in closed form, so you can watch the iterate converge onto the answer rather than take it on trust." />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
@@ -132,7 +132,7 @@ function EigenDemo() {
       </DemoP>
       <DemoP>
         Drag <strong>POWER ITERATION STEP</strong>. It starts from a deliberately
-        arbitrary vector, applies M, renormalises, and repeats.
+        arbitrary vector, applies M, renormalizes, and repeats.
       </DemoP>
       <DemoUL>
         <DemoLI>
@@ -154,7 +154,7 @@ function EigenDemo() {
       <DemoP>
         Set the off-diagonal to zero and the eigenvectors snap to the axes, which is
         all a diagonal matrix ever does: scale each coordinate independently.
-        Diagonalising a matrix is precisely the change of basis that makes it look
+        Diagonalizing a matrix is precisely the change of basis that makes it look
         like that.
       </DemoP>
     </>

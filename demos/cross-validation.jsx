@@ -1,13 +1,10 @@
 // demos/cross-validation.jsx — k-fold cross-validation for model selection.
 //
-// Train error always falls as you add capacity, so it can't tell you when you've
-// started overfitting. k-fold CV can: split the data into k folds, and for each
-// fold train on the other k−1 and score on the held-out one, then average. We fit
-// real polynomial regression (normal equations with a touch of ridge) at every
-// degree 0..9, run honest k-fold CV at each, and plot the monotonically-falling
-// TRAIN error against the U-shaped CV error. The CV minimum is the model-selection
-// sweet spot — complex enough to fit, simple enough to generalize — exactly the
-// bias/variance tradeoff, measured instead of guessed.
+// Train error always falls as you add capacity, so it can't tell you when you've started
+// overfitting. k-fold CV can: split the data into k folds, and for each fold train on the other k−1
+// and score on the held-out one, then average. The CV minimum is the model-selection sweet spot —
+// complex enough to fit, simple enough to generalize — exactly the bias/variance tradeoff, measured
+// instead of guessed.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

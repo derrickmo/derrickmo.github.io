@@ -198,8 +198,8 @@ function TSNEDemo() {
           struggles.
         </DemoLI>
         <DemoLI>
-          Crank <b>LEARNING RATE</b> and the whole thing detonates into a featureless
-          ball, the most common way t-SNE plots go wrong.
+          <b>LEARNING RATE</b> is the size of each step. Anywhere on this slider the map
+          settles. Far beyond it, the points fly apart into a featureless ball.
         </DemoLI>
       </DemoUL>
       <DemoP>

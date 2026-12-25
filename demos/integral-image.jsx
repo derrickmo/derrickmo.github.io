@@ -210,7 +210,7 @@ function IntegralDemo() {
       </DemoUL>
       <DemoP>
         Switch to <b>Haar feature</b> and the rectangle splits in two. The response is
-        one box minus its neighbour, so a light-over-dark pattern gives a large value
+        one box minus its neighbor, so a light-over-dark pattern gives a large value
         and flat texture gives roughly zero. On the face-like scene, park it across the
         eye band and watch the response jump. That is a whole feature evaluated in
         constant time, which is why a detector can afford to try thousands of them per
@@ -229,7 +229,7 @@ function IntegralDemo() {
         feature together, not from either alone.
       </DemoP>
       <DemoP>
-        The pattern generalises well beyond vision: <b>precompute a prefix sum, then
+        The pattern generalizes well beyond vision: <b>precompute a prefix sum, then
         answer range queries in constant time</b>. The 1-D version is the prefix-sum array
         behind countless interview problems, the 2-D version is this, and the same idea
         underlies summed-area tables in graphics, fast box blurs, and integral histograms.

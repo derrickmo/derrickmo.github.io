@@ -189,7 +189,7 @@ function RansacDemo() {
   const controls = (
     <ControlGroup>
       <Slider label="// OUTLIERS (%)" min={0} max={70} value={outlierPct} onChange={setOutlierPct} tone="violet"
-        help="What fraction of the points are pure noise rather than samples from the line. Least squares degrades from the first one. RANSAC holds all the way to 70% here, because uniform noise never forms a larger consensus than the real line - structured outliers are what break it, not the count." />
+        help="What fraction of the points are pure noise rather than samples from the line. Least squares degrades from the first one. RANSAC holds all the way to 70% here, because uniform noise never forms a larger consensus than the real line. Structured outliers are what break it, not the count." />
       <SegmentedControl label="// OUTLIERS ARE" value={kind} onChange={setKind}
         options={[{ value: "scattered", label: "Scattered" }, { value: "side", label: "On one side" }, { value: "line", label: "A second line" }]}
         help="Scattered noise pulls least squares from all sides and partly cancels. Noise on one side does not. A second line is the case that can fool RANSAC too." />
@@ -244,9 +244,10 @@ function RansacDemo() {
       <DemoP>
         What actually breaks RANSAC is outliers with structure of their own, a second
         line or a repeated pattern, since then the largest agreeing set may not be the
-        one you wanted. Then click to drop a single point far from the line: least
-        squares lurches toward it and RANSAC does not move at all, because that point
-        simply is not in the consensus set.
+        one you wanted. Set <b>OUTLIERS ARE</b> to a second line to see it. Then click to
+        drop a single point far from the line: least squares lurches toward it and RANSAC
+        does not move at all. The number of <b>iterations needed</b> is estimated from the
+        largest agreeing set found so far, so it can be too optimistic if that set is wrong.
       </DemoP>
     </>
   );

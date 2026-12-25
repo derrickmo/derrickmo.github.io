@@ -133,7 +133,7 @@ function SkewDemo() {
     <>
       <DemoP>
         The structural fix is not a better monitor, it is removing the seam: one feature
-        transformation, defined once, used by both training and serving: a feature store, or a serialised pipeline object that travels with the weights. A check that compares offline and
+        transformation, defined once, used by both training and serving: a feature store, or a serialized pipeline object that travels with the weights. A check that compares offline and
         online scores <em>for the same request</em> catches this; an aggregate metric does not, and
         neither does a unit test that only asserts the code runs.
       </DemoP>

@@ -4,11 +4,7 @@
 // START or END of its context and worst in the MIDDLE — accuracy vs the position
 // of the relevant passage is U-shaped, and the dip deepens as the context grows.
 //
-// We place one "gold" passage (holding the answer) among N retrieved passages
-// and model P(answer correct | gold position) as that U-curve, parameterized by
-// a middle-drop knob and amplified by context length. A reorder toggle moves the
-// gold passage to the front (what reranking does in practice) so you can watch
-// the accuracy jump. Honest simulation of the documented curve, not a real model.
+// Honest simulation of the documented curve, not a real model.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

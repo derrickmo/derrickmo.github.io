@@ -93,7 +93,7 @@ function FloatPrecisionDemo() {
         options={[{ value: "fp32", label: "FP32" }, { value: "fp16", label: "FP16" }]}
         help="fp16 keeps 10 mantissa bits against fp32's 23, so its gaps between representable numbers are about 8000x wider." />
       <Slider label="TERMS (10^n)" min={3} max={6} step={1} value={logN} onChange={setLogN}
-        help="More terms means a larger running total, and a larger total has coarser gaps - so the error grows faster than linearly." />
+        help="More terms means a larger running total, and a larger total has coarser gaps, so the error grows faster than linearly." />
       <Slider label="EACH TERM (10^n)" min={-6} max={-1} step={1} value={logTerm} onChange={setLogTerm}
         help="Smaller terms are swallowed sooner. The STALLS AT readout is the total beyond which adding one does nothing at all." />
       <SegmentedControl label="// SUMMATION" value={kahan ? "kahan" : "naive"} onChange={(v) => setKahan(v === "kahan")}

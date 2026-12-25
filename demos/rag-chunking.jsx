@@ -6,10 +6,9 @@
 // top-k chunks are "retrieved". Each preset query has a known answer span; the
 // demo checks whether that span survives intact inside a retrieved chunk.
 //
-// The lesson: too-small chunks split a fact across a boundary (no single chunk
-// holds the whole answer), too-large chunks dilute the match (the answer's chunk
-// is buried under unrelated text and drops in rank), and overlap / sentence-aware
-// splitting are the fixes. No canvas — this one is all text.
+// The lesson: too-small chunks split a fact across a boundary (no single chunk holds the whole
+// answer), too-large chunks dilute the match (the answer's chunk is buried under unrelated text and
+// drops in rank), and overlap / sentence-aware splitting are the fixes.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

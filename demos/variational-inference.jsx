@@ -206,7 +206,7 @@ function VariationalInferenceDemo() {
         options={Object.entries(TARGETS).map(([k, v]) => ({ value: k, label: v.label }))}
         help="The intractable distribution to approximate. Correlated = a tilted Gaussian (exposes mean-field's variance underestimation). Bimodal = two modes (exposes mode-seeking). Banana = a curved ridge no Gaussian fits well." />
       <Toggle label="// FULL COVARIANCE q" checked={fullCov} onChange={setFullCov} tone="violet"
-        help="OFF = mean-field: q is an axis-aligned Gaussian (independent dimensions), the usual VI assumption. ON = q carries a full covariance, so it CAN tilt to match correlation - compare the two on the Correlated target." />
+        help="OFF = mean-field: q is an axis-aligned Gaussian (independent dimensions), the usual VI assumption. ON = q carries a full covariance, so it CAN tilt to match correlation. Compare the two on the Correlated target." />
       <Slider label="// LEARNING RATE" min={0.005} max={0.12} step={0.005} value={lr} onChange={setLr}
         help="Step size for gradient ascent on the ELBO over the variational parameters." />
       <Slider label="// MC SAMPLES" min={1} max={32} step={1} value={samples} onChange={setSamples}

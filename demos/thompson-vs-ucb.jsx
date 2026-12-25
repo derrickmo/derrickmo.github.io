@@ -184,7 +184,7 @@ function ThompsonVsUcbDemo() {
       <Slider label="// ARMS" min={3} max={8} step={1} value={k} onChange={setK}
         help="Number of slot-machine arms, each with a hidden Bernoulli reward probability. More arms = harder exploration problem." />
       <Slider label="// UCB EXPLORATION c" min={0.2} max={2.5} step={0.1} value={c} onChange={setC}
-        help="Width of UCB's optimism bonus c*sqrt(ln t / n). Higher c explores more (taller gold bars); too low and UCB can lock onto a wrong arm early. Thompson has no such knob - its exploration comes from the posterior." />
+        help="Width of UCB's optimism bonus c*sqrt(ln t / n). Higher c explores more (taller gold bars); too low and UCB can lock onto a wrong arm early. Thompson has no such knob. Its exploration comes from the posterior." />
       <Slider label="// SPEED" min={2} max={1000} step={2} value={speed} onChange={setSpeed} suffix=" pulls/s"
         help="Pulls per second for each agent. Visual pacing only." />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

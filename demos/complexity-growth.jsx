@@ -13,9 +13,9 @@ const W = 560, H = 400;
 const mkArray = (n) => { const a = new Int32Array(n); for (let i = 0; i < n; i++) a[i] = (i * 2654435761) % n; return a; };
 
 const KERNELS = {
-  linear: { label: "O(n)", colour: "#34d399", run: (a, n) => { let s = 0; for (let i = 0; i < n; i++) s += a[i]; return s; } },
-  nlogn: { label: "O(n log n)", colour: "#60a5fa", run: (a) => { const b = Array.from(a); b.sort((x, y) => x - y); return b[0]; } },
-  quad: { label: "O(n²)", colour: "#f87171", run: (a, n) => { let s = 0; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) s ^= a[i] ^ a[j]; return s; } },
+  linear: { label: "O(n)", color: "#34d399", run: (a, n) => { let s = 0; for (let i = 0; i < n; i++) s += a[i]; return s; } },
+  nlogn: { label: "O(n log n)", color: "#60a5fa", run: (a) => { const b = Array.from(a); b.sort((x, y) => x - y); return b[0]; } },
+  quad: { label: "O(n²)", color: "#f87171", run: (a, n) => { let s = 0; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) s ^= a[i] ^ a[j]; return s; } },
 };
 
 function timeOnce(fn, a, n, reps) {
@@ -74,14 +74,14 @@ function ComplexityDemo() {
 
     for (const [key, k] of Object.entries(KERNELS)) {
       const field = key === "linear" ? "lin" : key === "nlogn" ? "nlg" : "quad";
-      ctx.strokeStyle = k.colour; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.strokeStyle = k.color; ctx.lineWidth = 2; ctx.beginPath();
       rows.forEach((r, i) => { const x = X(i), y = Y(r[field]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
       ctx.stroke();
-      rows.forEach((r, i) => { ctx.fillStyle = k.colour; ctx.beginPath(); ctx.arc(X(i), Y(r[field]), 3, 0, 7); ctx.fill(); });
+      rows.forEach((r, i) => { ctx.fillStyle = k.color; ctx.beginPath(); ctx.arc(X(i), Y(r[field]), 3, 0, 7); ctx.fill(); });
     }
     ctx.font = "10px JetBrains Mono, monospace";
     let ly = 38;
-    for (const k of Object.values(KERNELS)) { ctx.fillStyle = k.colour; ctx.fillText(k.label, pad + 10, ly); ly += 14; }
+    for (const k of Object.values(KERNELS)) { ctx.fillStyle = k.color; ctx.fillText(k.label, pad + 10, ly); ly += 14; }
     ctx.fillStyle = "#64748b";
     rows.forEach((r, i) => ctx.fillText(String(r.n), X(i) - 12, 24 + h + 16));
     ctx.fillText("n ->", pad + w - 20, 24 + h + 32);

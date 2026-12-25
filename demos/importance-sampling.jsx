@@ -1,13 +1,11 @@
 // demos/importance-sampling.jsx — importance sampling for a rare-event estimate.
 //
-// We want P_p(X > t) under the target p = N(0,1). For a big t this is a rare event:
-// plain Monte Carlo (sampling from p and counting hits) almost never lands in the
-// tail, so its estimate is 0 or wildly noisy. Importance sampling fixes this by
-// sampling from a PROPOSAL q we steer into the tail, then correcting the bias with
-// weights w(x) = p(x)/q(x):  E_p[f] = E_q[w·f], so  P_p(X>t) ≈ (1/N) Σ w_i·1[x_i>t].
-// A well-placed q makes the estimate converge fast; a bad q makes a few enormous
-// weights dominate and the Effective Sample Size ESS = (Σw)²/Σw² collapses. We
-// stream samples, accumulate both estimators, and trace them against the truth.
+// We want P_p(X > t) under the target p = N(0,1). For a big t this is a rare event: plain Monte
+// Carlo (sampling from p and counting hits) almost never lands in the tail, so its estimate is 0 or
+// wildly noisy. Importance sampling fixes this by sampling from a PROPOSAL q we steer into the
+// tail, then correcting the bias with weights w(x) = p(x)/q(x): E_p[f] = E_q[w·f], so P_p(X>t) ≈
+// (1/N) Σ w_i·1[x_i>t]. A well-placed q makes the estimate converge fast; a bad q makes a few
+// enormous weights dominate and the Effective Sample Size ESS = (Σw)²/Σw² collapses.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

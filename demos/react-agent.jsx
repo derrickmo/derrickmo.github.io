@@ -1,12 +1,8 @@
 // demos/react-agent.jsx — the ReAct (Reason + Act) agent loop.
 //
-// An agent answers a question by interleaving Thought -> Action (a tool call) ->
-// Observation, step by step, until it can answer. Tools ground the model in
-// facts and arithmetic it can't do reliably from weights alone. The traces here
-// are worked examples (scripted ideal tool sequences), but a per-step RELIABILITY
-// knob injects missteps: with reliability < 1 the agent may call the wrong tool,
-// get a junk observation, and the whole chain derails — which is why real agents
-// wrap the loop in verification, retries, and guardrails.
+// An agent answers a question by interleaving Thought -> Action (a tool call) -> Observation, step
+// by step, until it can answer. Tools ground the model in facts and arithmetic it can't do reliably
+// from weights alone.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

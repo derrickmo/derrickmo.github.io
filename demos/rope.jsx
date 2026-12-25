@@ -122,9 +122,9 @@ function RopeDemo() {
         The <b>base frequency</b> is the most consequential single knob: bumping it
         from 10k to 500k+ is the standard recipe behind long-context fine-tunes (32k →
         128k → 1M tokens). The high-frequency bands carry fine local position; the
-        low-frequency bands carry coarse "where in the document" signal. Look at the
-        bottom panel: when you crank the base, the high bands flatten and the model
-        sees longer effective context before wrap-around.
+        low-frequency bands carry coarse "where in the document" signal. With a
+        larger base, the slow bands turn even more slowly, so far positions keep distinct
+        angles.
       </DemoP>
     </>
   );

@@ -1,6 +1,6 @@
 // demos/grad-cam.jsx — Grad-CAM on a CNN that is actually trained here, in the page.
 // Training is user-started and incremental, so you can watch the map go from noise to
-// a localised blob as the network learns - which is the honest way to show that the
+// a localized blob as the network learns - which is the honest way to show that the
 // saliency comes from the MODEL and not from the picture.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
@@ -268,7 +268,7 @@ function GradCamDemo() {
         help="The Adebayo sanity check. Swap in an untrained network of the SAME architecture: if the heatmap barely changes, the method is reading the image rather than the model, and it is telling you nothing about what the network learned." />
       <SegmentedControl label="// EXPLAIN CLASS" value={explain} onChange={setExplain}
         options={[{ value: "predicted", label: "Predicted" }, { value: "true", label: "True" }]}
-        help="Grad-CAM is computed FOR A CLASS, not for an image. Ask it about a class the model rejected and you get the evidence it found for that class - which is usually somewhere else, and is how you debug a confusion." />
+        help="Grad-CAM is computed FOR A CLASS, not for an image. Ask it about a class the model rejected and you get the evidence it found for that class, which is usually somewhere else, and is how you debug a confusion." />
       <StatReadout label="EPOCHS TRAINED" value={String(epoch)} accent="#fbbf24" />
       <StatReadout label="TEST ACCURACY" value={`${(stats.acc * 100).toFixed(1)}%`} accent="#34d399" />
       <StatReadout label="PREDICTION" value={`${NAMES[stats.pred]} ${(stats.conf * 100).toFixed(0)}%`} accent="#c084fc" />
@@ -297,7 +297,7 @@ function GradCamDemo() {
         shape. The saliency became meaningful because the model did.
       </DemoP>
       <DemoP>
-        Then switch <b>weights</b> to randomised. This is Adebayo's sanity check, and
+        Then switch <b>weights</b> to randomized. This is Adebayo's sanity check, and
         it is the test most published saliency methods failed:
       </DemoP>
       <DemoUL>
@@ -310,7 +310,7 @@ function GradCamDemo() {
           heatmap's mass on a shape occupying <b>13%</b> of the frame.
         </DemoLI>
         <DemoLI>
-          Randomising the weights drops that to <b>20%</b>, barely above what
+          Randomizing the weights drops that to <b>20%</b>, barely above what
           scattering it uniformly would give.
         </DemoLI>
       </DemoUL>
@@ -331,7 +331,7 @@ function GradCamDemo() {
         global average pooling feeds a single linear layer, the gradient of the class
         score with respect to each feature map is <i>constant across the map</i> and
         equals the weight of that class, so Grad-CAM here collapses exactly onto <b>CAM</b>,
-        the older method it generalises. Grad-CAM's contribution was removing the
+        the older method it generalizes. Grad-CAM's contribution was removing the
         architectural requirement: it works on any network, at any layer, without a GAP
         bottleneck, because it takes the gradients instead of reading the weights off.
       </DemoP>

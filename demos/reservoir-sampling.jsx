@@ -1,14 +1,10 @@
 // demos/reservoir-sampling.jsx — Algorithm R, a uniform sample of a stream.
 //
-// You want k random items from a stream whose length you don't know and can't
-// store. Reservoir sampling (Vitter's Algorithm R) does it in ONE pass with O(k)
-// memory: keep the first k items; then for the i-th item (i>k) accept it with
-// probability k/i, and if accepted, evict a uniformly random current slot. The
-// magic: when the stream ends, EVERY item seen has the same probability k/n of
-// being in the reservoir, no matter when it arrived. We animate one illustrative
-// pass and, in the background, run thousands of silent passes to build a histogram
-// of how often each stream position survives — flat at k/n for Algorithm R, and
-// badly skewed for the naive "keep first/last k" shortcuts.
+// You want k random items from a stream whose length you don't know and can't store. Reservoir
+// sampling (Vitter's Algorithm R) does it in ONE pass with O(k) memory: keep the first k items;
+// then for the i-th item (i>k) accept it with probability k/i, and if accepted, evict a uniformly
+// random current slot. The magic: when the stream ends, EVERY item seen has the same probability
+// k/n of being in the reservoir, no matter when it arrived.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

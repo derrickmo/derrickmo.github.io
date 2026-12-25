@@ -1,6 +1,6 @@
 // games/poker.jsx — heads-up Kuhn poker vs an AI that trained itself toward a Nash
 // equilibrium with Counterfactual Regret Minimization (CFR), live in your browser on
-// load. You're Player 1. The AI even bluffs with the Jack — because game theory says so.
+// load. You're Player 1. The AI even bluffs with the Jack, because game theory says so.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

@@ -36,8 +36,8 @@ function MatmulDemo() {
     const px = (v) => [cx + v[0] * S, cy - v[1] * S];
 
     // faint reference grid, then the transformed grid
-    const gridLines = (T, colour, alpha) => {
-      ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = 1;
+    const gridLines = (T, color, alpha) => {
+      ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = 1;
       for (let i = -4; i <= 4; i++) {
         ctx.beginPath();
         let p = px(app(T, [i, -4])); ctx.moveTo(p[0], p[1]);
@@ -62,17 +62,17 @@ function MatmulDemo() {
     ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 1.4; ctx.stroke();
 
     // basis vectors: the columns of M are literally where i-hat and j-hat land
-    const arrow = (v, colour, label) => {
+    const arrow = (v, color, label) => {
       const p0 = px([0, 0]), p1 = px(v);
-      ctx.strokeStyle = colour; ctx.lineWidth = 2.2;
+      ctx.strokeStyle = color; ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
       const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
       ctx.beginPath();
       ctx.moveTo(p1[0], p1[1]);
       ctx.lineTo(p1[0] - 9 * Math.cos(ang - 0.4), p1[1] - 9 * Math.sin(ang - 0.4));
       ctx.lineTo(p1[0] - 9 * Math.cos(ang + 0.4), p1[1] - 9 * Math.sin(ang + 0.4));
-      ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
-      ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = colour;
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+      ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = color;
       ctx.fillText(label, p1[0] + 7, p1[1] - 6);
     };
     arrow([M[0][0], M[1][0]], "#60a5fa", "col 1");
@@ -101,7 +101,7 @@ function MatmulDemo() {
       <Slider label="A · [1][0]" min={-2} max={2} step={0.1} value={c} onChange={setC}
         help="Bottom-left. Non-zero off-diagonals are what shear and rotate the grid." />
       <Slider label="A · [1][1]" min={-2} max={2} step={0.1} value={d} onChange={setD}
-        help="Set the determinant to 0 and the whole plane collapses onto a line - the transform stops being invertible." />
+        help="Set the determinant to 0 and the whole plane collapses onto a line, and the transform stops being invertible." />
       <SegmentedControl label="// ORDER" value={order} onChange={setOrder}
         options={[{ value: "AB", label: "A @ B" }, { value: "BA", label: "B @ A" }]}
         help="B is a fixed 'scale x by 2'. Flipping the order changes the result whenever A and B do not commute." />

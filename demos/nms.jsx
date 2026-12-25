@@ -117,14 +117,16 @@ function NMSDemo() {
           box per object; high values let near-duplicates survive.
         </DemoLI>
         <DemoLI>
-          The <b>confidence threshold</b> drops weak detections entirely, greyed out,
+          The <b>confidence threshold</b> drops weak detections entirely, grayed out,
           before NMS even runs.
         </DemoLI>
       </DemoUL>
       <DemoP>
         Tuning these two knobs is the everyday reality of shipping an object
         detector. Too strict and you miss real objects, too loose and the image fills
-        with duplicate boxes.
+        with duplicate boxes. <b>Soft-NMS</b> is the gentler version: it lowers the score of an
+        overlapping box instead of deleting it, which helps when two people really do stand
+        close together.
       </DemoP>
     </>
   );

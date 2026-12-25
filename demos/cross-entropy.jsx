@@ -152,7 +152,7 @@ function CrossEntropyDemo() {
         help="The raw score the network outputs before any squashing. The predicted probability is sigmoid(z), so a large negative z means the model is confident the answer is class 0." />
       <SegmentedControl label="// TRUE LABEL y" value={String(y)} onChange={v => setY(Number(v))}
         options={[{ value: "0", label: "0" }, { value: "1", label: "1" }]}
-        help="The correct answer. With y=1, a negative logit is the confidently-wrong region - the shaded band where the two losses disagree most about how hard to learn." />
+        help="The correct answer. With y=1, a negative logit is the confidently-wrong region, the shaded band where the two losses disagree most about how hard to learn." />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { setZ(-8); setY(1); }} primary>CONFIDENTLY WRONG</DemoButton>
         <DemoButton onClick={() => { setZ(0); setY(1); }}>UNSURE</DemoButton>
@@ -214,7 +214,7 @@ function CrossEntropyDemo() {
   const concepts = (
     <>
       <DemoP>
-        Cross-entropy is not an arbitrary choice: minimising it <i>is</i> maximum-likelihood estimation,
+        Cross-entropy is not an arbitrary choice: minimizing it <i>is</i> maximum-likelihood estimation,
         and for a one-hot target it equals the <b>KL divergence</b> between the true distribution and the
         model's. That is why the same quantity appears in
         <a href={`${window.__DM_BASE || "../../"}visualize/huffman-coding/`}> compression</a>: the cross-entropy of a model on held-out text is literally the number of bits per token it needs to encode it, so
@@ -222,7 +222,7 @@ function CrossEntropyDemo() {
       </DemoP>
       <DemoP>
         Two practical consequences follow from the shapes on screen. Because the loss is unbounded, a
-        single mislabelled example can dominate a batch, which is what connects this to
+        single mislabeled example can dominate a batch, which is what connects this to
         <a href={`${window.__DM_BASE || "../../"}learn/neural-nets/label-noise/`}> label noise</a> and to
         why robust losses bound each example's contribution. And because the gradient is exactly p − y,
         frameworks fuse softmax and cross-entropy into one op that never forms the probabilities: computing

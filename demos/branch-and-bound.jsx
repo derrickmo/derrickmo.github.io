@@ -1,13 +1,11 @@
 // demos/branch-and-bound.jsx — branch-and-bound on the 0/1 knapsack.
 //
-// Brute force tries all 2^n subsets. Branch-and-bound explores the same binary
-// decision tree (include / exclude each item) but PRUNES whole subtrees it can
-// prove are hopeless. At each node it computes an optimistic upper bound via the
-// fractional (LP) relaxation: greedily fill the remaining capacity with the
-// best value-per-weight items, taking a fraction of the last. If that bound
-// can't beat the best complete solution found so far (the incumbent), the
-// subtree is discarded unopened. Toggle BOUNDING off to watch the tree explode
-// back to brute force.
+// Brute force tries all 2^n subsets. Branch-and-bound explores the same binary decision tree
+// (include / exclude each item) but PRUNES whole subtrees it can prove are hopeless. At each node
+// it computes an optimistic upper bound via the fractional (LP) relaxation: greedily fill the
+// remaining capacity with the best value-per-weight items, taking a fraction of the last. If that
+// bound can't beat the best complete solution found so far (the incumbent), the subtree is
+// discarded unopened.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
@@ -108,7 +106,7 @@ function BranchAndBoundDemo() {
         but cost more to compute) and the <i>branching/ordering</i> heuristic (finding
         a strong incumbent early prunes everything after it). Worst case it is still exponential, because bounding helps on average, not in the limit. Best-first
         (most promising bound first) and other node-selection rules trade memory for fewer
-        expansions; this demo uses simple depth-first to keep the tree readable.
+        expansions; this demo goes depth first, which needs almost no memory.
       </DemoP>
     </>
   );

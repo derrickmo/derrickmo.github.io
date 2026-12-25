@@ -133,7 +133,9 @@ function LRScheduleDemo() {
       <DemoP>
         Push the <b>peak LR</b> too high and the loss diverges, since this quadratic
         is stable only for LR &lt; 2. That is exactly the "loss went to NaN" failure
-        everyone hits once. Add <b>warmup</b> and you can safely use a higher peak.
+        everyone hits once. <b>Warmup</b> does not
+        raise that limit here. It helps real networks, where the first gradients are noisy and
+        the loss surface is roughest at the start.
         The cosine-with-warmup schedule shown here is the default behind most modern
         transformer training runs, and getting this curve right is often the
         difference between a model that trains and one that does not.

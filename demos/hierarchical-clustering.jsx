@@ -1,14 +1,10 @@
 // demos/hierarchical-clustering.jsx — agglomerative clustering + dendrogram.
 //
-// Hierarchical clustering needs no k up front: start with every point its own
-// cluster and repeatedly merge the two CLOSEST clusters until one remains,
-// recording the merge heights as a tree (dendrogram). "Closest" depends on the
-// LINKAGE — single (min pairwise, prone to chaining), complete (max, compact
-// clusters), average (mean), or Ward (smallest variance increase). Slide a cut
-// across the dendrogram to read off any number of clusters from the SAME tree.
-// We build the full tree, color the scatter by the clusters at the chosen cut,
-// and let you switch linkages to watch the structure — and the failure modes —
-// change.
+// Hierarchical clustering needs no k up front: start with every point its own cluster and
+// repeatedly merge the two CLOSEST clusters until one remains, recording the merge heights as a
+// tree (dendrogram). "Closest" depends on the LINKAGE — single (min pairwise, prone to chaining),
+// complete (max, compact clusters), average (mean), or Ward (smallest variance increase). Slide a
+// cut across the dendrogram to read off any number of clusters from the SAME tree.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

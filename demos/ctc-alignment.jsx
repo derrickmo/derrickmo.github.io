@@ -6,7 +6,7 @@
 //   · "CAT" into T frames: 1, 7, 28, 84, 210, 462 for T = 3..8, and 6,096,454 at T = 40
 //   · "CATT" needs FIVE frames, not four - the repeated T must be separated by a blank
 //   · the forward algorithm reproduces the brute-force sum to ~1e-15 every time
-//   · greedy best-path disagrees with the true most probable labelling 4.2% of the time
+//   · greedy best-path disagrees with the true most probable labeling 4.2% of the time
 //     at tau 0.15 and 86.7% at tau 2.0 (T=8) - it is a good shortcut only for a CONFIDENT
 //     model, which is exactly the regime production OCR and ASR models live in.
 //
@@ -238,13 +238,13 @@ function CTCDemo() {
         the input, which is why a language model is usually fused in at decode time.
       </DemoP>
       <DemoP>
-        The gap between the best path and the best labelling is the same gap that
+        The gap between the best path and the best labeling is the same gap that
         {" "}<a href={`${window.__DM_BASE || "../../"}visualize/beam-search/`}>beam search</a>{" "}
-        exists to close: prefix beam search for CTC keeps a beam of <em>labellings</em> and merges
+        exists to close: prefix beam search for CTC keeps a beam of <em>labelings</em> and merges
         the paths that collapse together, rather than keeping the highest-scoring paths. And the
         forward recursion here is the same object as the
         {" "}<a href={`${window.__DM_BASE || "../../"}visualize/hmm-viterbi/`}>HMM forward pass</a>:
-        sum over hidden state sequences instead of maximising over them.
+        sum over hidden state sequences instead of maximizing over them.
       </DemoP>
     </>
   );

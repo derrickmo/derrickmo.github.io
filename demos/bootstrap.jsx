@@ -211,7 +211,7 @@ function BootstrapDemo() {
       <DemoP>
         This is the practical alternative to deriving a standard error whenever your metric is awkward: recall@k, a ratio of means, an AUC difference between two models. It also pairs
         with {" "}<a href={`${window.__DM_BASE || "../../"}visualize/cross-validation/`}>cross-validation</a>:
-        CV tells you how the model generalises, the bootstrap tells you how uncertain that estimate is.
+        CV tells you how the model generalizes, the bootstrap tells you how uncertain that estimate is.
       </DemoP>
       <DemoP>
         The under-coverage on skew matters in practice because ML metrics are frequently skewed: latency distributions, revenue per user, per-class error on a long tail. Reporting a

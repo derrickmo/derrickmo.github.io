@@ -1,10 +1,9 @@
 // demos/adversarial-examples.jsx — fool a real classifier with a tiny nudge.
-// Train a 2-layer MLP on a 2-D task, then attack a chosen point with FGSM (one
-// signed input-gradient step inside an L-infinity epsilon ball) or PGD (iterate).
-// The adversarial point crosses the decision boundary while staying inside the
-// box. An ADVERSARIAL TRAINING toggle retrains on attacked examples and widens
-// the margin so the same epsilon no longer fools it. Real MLP + real input-
-// gradient attacks (backprop to the input).
+//
+// Train a 2-layer MLP on a 2-D task, then attack a chosen point with FGSM (one signed
+// input-gradient step inside an L-infinity epsilon ball) or PGD (iterate). The adversarial point
+// crosses the decision boundary while staying inside the box. Real MLP + real input- gradient
+// attacks (backprop to the input).
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
@@ -157,13 +156,13 @@ function AdversarialExamplesDemo() {
     <ControlGroup>
       <SegmentedControl label="// ATTACK" value={attack} onChange={setAttack}
         options={[{ value: "fgsm", label: "FGSM" }, { value: "pgd", label: "PGD" }]}
-        help="FGSM = one signed input-gradient step to the edge of the epsilon ball (fast, weak). PGD = iterate small signed steps, projecting back into the ball each time (slower, much stronger - the standard benchmark attack)." />
+        help="FGSM = one signed input-gradient step to the edge of the epsilon ball (fast, weak). PGD = iterate small signed steps, projecting back into the ball each time (slower, much stronger, the standard benchmark attack)." />
       <Slider label="// EPSILON (budget)" min={0.05} max={0.9} step={0.05} value={eps} onChange={setEps}
-        help="The L-infinity perturbation budget - how far the attacker may move the input (the yellow box). Larger epsilon = more powerful attack. In image space this same budget is a change too small for a human to see." />
+        help="The L-infinity perturbation budget: how how far the attacker may move the input (the yellow box). Larger epsilon = more powerful attack. In image space this same budget is a change too small for a human to see." />
       <Slider label="// PGD STEPS" min={2} max={30} step={1} value={pgdSteps} onChange={setPgdSteps}
         help="Iterations for PGD. More steps find a stronger adversarial point within the same epsilon ball. (Ignored for FGSM.)" />
       <Toggle label="// ADVERSARIAL TRAINING" checked={advTrain} onChange={setAdvTrain} tone="violet"
-        help="Retrain the model on attacked examples (Madry-style robust training). It widens the margin around the data, so the same epsilon attack stops working - at some cost to clean accuracy and a smoother boundary." />
+        help="Retrain the model on attacked examples (Madry-style robust training). It widens the margin around the data, so the same epsilon attack stops working, at some cost to clean accuracy and a smoother boundary." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW MODEL</DemoButton>
         <DemoButton onClick={() => { srcRef.current = START; setAdvTrain(false); setAttack("fgsm"); setEps(0.3); }}>RESET</DemoButton>

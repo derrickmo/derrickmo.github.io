@@ -5,7 +5,7 @@
 // more. Because that biases the expected update, correct it with importance-
 // sampling weights w_i = (N·P(i))^(-β). On a sparse-reward chain this produces a
 // near-perfect BACKWARD SWEEP of value from the goal — the only transition with
-// error at first is the goal one, fixing it makes its neighbour the next surprise,
+// error at first is the goal one, fixing it makes its neighbor the next surprise,
 // and so on — while uniform replay wastes most updates on already-correct
 // transitions. Two learners share the same buffer and differ only in sampling.
 // Real TD value learning; priorities and IS weights computed exactly.

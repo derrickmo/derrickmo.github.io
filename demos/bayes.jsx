@@ -1,8 +1,7 @@
 // demos/bayes.jsx — Bayesian updating, live. A Beta prior over the bias of a
-// coin meets a Bernoulli likelihood (the heads / tails you flip in the
-// browser) and produces a Beta posterior — that's it, conjugate updating with
-// real numbers. Drag the prior with the sliders, flip coins, watch the
-// posterior tighten around the true rate.
+//
+// coin meets a Bernoulli likelihood (the heads / tails you flip in the browser) and produces a Beta
+// posterior — that's it, conjugate updating with real numbers.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

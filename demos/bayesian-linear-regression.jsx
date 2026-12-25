@@ -1,10 +1,8 @@
 // demos/bayesian-linear-regression.jsx — exact Bayesian linear regression.
-// Gaussian RBF basis, conjugate Gaussian prior w ~ N(0, alpha^-1 I) and known
-// noise precision beta. Closed-form Gaussian posterior (S_N^-1 = alphaI +
-// beta Phi^T Phi, m_N = beta S_N Phi^T t) and predictive distribution. Click
-// to add data; watch the predictive band tighten near data and fan out away
-// from it, and sampled functions collapse from the prior toward the fit. All
-// real linear algebra (Gauss-Jordan inverse + Cholesky sampling).
+//
+// Gaussian RBF basis, conjugate Gaussian prior w ~ N(0, alpha^-1 I) and known noise precision beta.
+// Closed-form Gaussian posterior (S_N^-1 = alphaI + beta Phi^T Phi, m_N = beta S_N Phi^T t) and
+// predictive distribution. All real linear algebra (Gauss-Jordan inverse + Cholesky sampling).
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

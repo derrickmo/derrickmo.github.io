@@ -1,7 +1,7 @@
 // demos/tokenizer.jsx — Byte-Pair Encoding lab.
-// Trains a real BPE on a small built-in corpus in the browser (no deps), then
-// encodes your text. Drag the merge count from 0 (characters) upward and watch
-// subwords form. Honest: it's a small BPE on English, not GPT's tokenizer.
+//
+// Trains a real BPE on a small built-in corpus in the browser (no deps), then encodes your text.
+// Honest: it's a small BPE on English, not GPT's tokenizer.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

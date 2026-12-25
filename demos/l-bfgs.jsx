@@ -320,7 +320,7 @@ function LBFGSDemo() {
     <DemoLayout
       guide={GUIDE}
       title="L-BFGS (Quasi-Newton)"
-      subtitle="Approximate curvature from a short memory of past gradients - Newton-like convergence with no Hessian."
+      subtitle="Approximate curvature from a short memory of past gradients: Newton-like convergence with no Hessian."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"

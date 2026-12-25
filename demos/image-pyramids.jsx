@@ -164,7 +164,7 @@ function PyramidDemo() {
         options={[{ value: "gaussian", label: "Gaussian" }, { value: "laplacian", label: "Laplacian" }, { value: "compare", label: "Aliasing" }]}
         help="Gaussian shows each level at half the size. Laplacian shows what each level ADDS back, amplified 4x - mostly zero, which is why it compresses. Aliasing puts blur-then-drop beside drop-only at the same level." />
       <Slider label="// LEVELS" min={1} max={5} value={levels} onChange={setLevels}
-        help="How many times to halve. Each level costs a quarter of the one before, so the whole pyramid converges to 4/3 of the original however deep you go - the readout computes it rather than assuming it." />
+        help="How many times to halve. Each level costs a quarter of the one before, so the whole pyramid converges to 4/3 of the original however deep you go. The readout computes it rather than assuming it." />
       <Slider label="// STRIPE PERIOD (px)" min={2} max={16} step={2} value={period} onChange={setPeriod} tone="violet"
         help="Width of the fine pattern in the lower-right. Below about 4px it is near the sampling limit, which is where dropping pixels without blurring turns it into a coarser pattern that was never in the scene." />
       <SegmentedControl label="// PRE-BLUR BEFORE DROPPING" value={preblur} onChange={setPreblur}
@@ -202,7 +202,7 @@ function PyramidDemo() {
       </DemoUL>
       <DemoP>
         The Laplacian pyramid stores what each level <i>adds back</i>, the difference
-        between a level and its upsampled coarser neighbour. Those differences are
+        between a level and its upsampled coarser neighbor. Those differences are
         almost all zero, which is why the view is amplified 4x to be visible at all,
         and it is also what makes the pyramid compressible. Stacking them back up
         reconstructs the original to machine precision. The whole thing costs about 4/3

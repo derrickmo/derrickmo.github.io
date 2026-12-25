@@ -1,15 +1,12 @@
 // demos/naive-bayes.jsx — Gaussian Naive Bayes vs full QDA, live decision regions.
 //
-// Naive Bayes classifies with Bayes' rule plus one bold simplification: features
-// are conditionally independent given the class, so the class-conditional density
-// factorizes into per-feature 1-D Gaussians (a DIAGONAL covariance). We fit two
-// class-conditional Gaussians in 2-D, classify by argmax_c [log P(c) + Σ_j log
-// N(x_j; μ_cj, σ_cj²)], and shade the decision regions. A toggle compares the
-// "naive" diagonal fit against the FULL covariance (quadratic discriminant
-// analysis). When the classes are axis-aligned they agree; tilt them so the two
-// features correlate and the naive model — blind to that correlation — draws the
-// wrong boundary and loses accuracy. The point: NB is fast and shockingly good,
-// and its independence assumption is wrong yet often harmless.
+// Naive Bayes classifies with Bayes' rule plus one bold simplification: features are conditionally
+// independent given the class, so the class-conditional density factorizes into per-feature 1-D
+// Gaussians (a DIAGONAL covariance). We fit two class-conditional Gaussians in 2-D, classify by
+// argmax_c [log P(c) + Σ_j log N(x_j; μ_cj, σ_cj²)], and shade the decision regions. When the
+// classes are axis-aligned they agree; tilt them so the two features correlate and the naive model
+// — blind to that correlation — draws the wrong boundary and loses accuracy. The point: NB is fast
+// and shockingly good, and its independence assumption is wrong yet often harmless.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
@@ -192,7 +189,8 @@ function NaiveBayesDemo() {
           boundary the wrong way, dropping NAIVE ACCURACY below FULL.
         </DemoLI>
         <DemoLI>
-          Notice how small the gap usually stays even then.
+          The gap stays smaller than you may expect. Even at a tilt of 0.5, naive still gets
+          about nine of ten points right.
         </DemoLI>
       </DemoUL>
       <DemoP>

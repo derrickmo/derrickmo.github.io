@@ -10,9 +10,8 @@
 //     for log_sigma: dlogpi/dlog_sigma = ((a - mu)^2 / sigma^2) - 1
 //   - baseline = running mean reward (variance reduction)
 //
-// The visual is a number line with the target, the current Gaussian policy,
-// sampled actions for the latest step, and a reward curve over time. Watch
-// mu converge to the target and sigma collapse — the textbook REINFORCE arc.
+// The visual is a number line with the target, the current Gaussian policy, sampled actions for the
+// latest step, and a reward curve over time.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

@@ -1,12 +1,8 @@
 // demos/prompt-injection.jsx — prompt injection: attack taxonomy vs structural defenses.
 //
-// An LLM app stitches together TRUSTED instructions (the system prompt) and
-// UNTRUSTED content (a user message, a retrieved document, a tool result). The
-// model sees one flat token stream, so an attacker who controls the untrusted
-// part can try to override the trusted instructions. This demo lays out four
-// canonical attack shapes and four layered defenses, and scores how much of each
-// attack survives the defenses you turn on — plus an attack-success-rate over the
-// whole battery.
+// An LLM app stitches together TRUSTED instructions (the system prompt) and UNTRUSTED content (a
+// user message, a retrieved document, a tool result). The model sees one flat token stream, so an
+// attacker who controls the untrusted part can try to override the trusted instructions.
 //
 // HONEST SIMULATION: there is no live model. Each attack has a base "injection
 // strength"; each enabled defense that counters it multiplies the strength down

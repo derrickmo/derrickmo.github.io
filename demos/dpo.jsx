@@ -15,11 +15,6 @@
 //         L = -log sigmoid( beta*[ (logπ_w - logπref_w) - (logπ_l - logπref_l) ] )
 //     and updates the policy logits directly:
 //         d/dθ_k = (sigmoid(h)-1)*beta*( 1{k=w} - 1{k=l} ).
-//
-// The bottom curves track expected TRUE reward under each policy — they rise
-// together, the whole point: DPO matches RLHF with no separate reward network
-// and no RL loop. Bars are policy probabilities; green ticks under the axis are
-// the (hidden) true reward; amber dots are RLHF's learned reward model.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

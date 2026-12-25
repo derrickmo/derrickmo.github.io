@@ -42,7 +42,7 @@ function MLEDemo() {
     return -n * Math.log(s) - 0.5 * (n * sSdML * sSdML + n * (m - sMean) ** 2) / (s * s);
   };
 
-  // the closed-form maximiser, which is just the sample mean and the /n standard deviation
+  // the closed-form maximizer, which is just the sample mean and the /n standard deviation
   const sMean = data.reduce((a, b) => a + b, 0) / n;
   const sSdML = Math.sqrt(data.reduce((a, x) => a + (x - sMean) ** 2, 0) / n);
   const sSdUnb = Math.sqrt(data.reduce((a, x) => a + (x - sMean) ** 2, 0) / (n - 1));
@@ -99,9 +99,9 @@ function MLEDemo() {
       <Slider label="YOUR σ" min={SG_LO} max={SG_HI} step={0.02} value={sigma} onChange={setSigma}
         help="Too small and outliers become impossibly unlikely; too large and everything is bland. The peak trades those off." />
       <Slider label="SAMPLE SIZE n" min={10} max={400} step={10} value={n} onChange={setN}
-        help="More data sharpens the peak - the surface narrows around the estimate, which IS the shrinking standard error." />
+        help="More data sharpens the peak. The surface narrows around the estimate, which IS the shrinking standard error." />
       <Toggle label="SHOW TRUE θ" checked={showTrue} onChange={setShowTrue}
-        help="The parameters the data was actually generated from. The MLE lands near it, not exactly on it - that gap is sampling error." />
+        help="The parameters the data was actually generated from. The MLE lands near it, not exactly on it. That gap is sampling error." />
       <DemoButton onClick={() => setSeedTick((s) => s + 1)}>NEW SAMPLE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
         <StatReadout label="YOUR log L" value={llHere.toFixed(2)} accent="#fbbf24" />
@@ -129,7 +129,7 @@ function MLEDemo() {
       </DemoP>
       <DemoUL>
         <DemoLI>
-          For a Gaussian the maximiser has a closed form, and it is the sample mean and
+          For a Gaussian the maximizer has a closed form, and it is the sample mean and
           the sample standard deviation.
         </DemoLI>
         <DemoLI>
@@ -159,14 +159,14 @@ function MLEDemo() {
   const concepts = (
     <>
       <DemoP>
-        Training a classifier is this. Minimising
+        Training a classifier is this. Minimizing
         {" "}<a href={`${window.__DM_BASE || "../../"}visualize/cross-entropy/`}>cross-entropy</a>{" "}
-        is maximising the log-likelihood of the labels under the model, and minimising squared error
+        is maximizing the log-likelihood of the labels under the model, and minimizing squared error
         is maximum likelihood under Gaussian noise, which is why those two losses are not arbitrary choices but consequences of an assumed noise model.
       </DemoP>
       <DemoP>
-        Adding a prior turns the same picture into MAP estimation: L2 regularisation is a Gaussian
-        prior on the weights and L1 a Laplace one, so a "regulariser" is a belief about parameters
+        Adding a prior turns the same picture into MAP estimation: L2 regularization is a Gaussian
+        prior on the weights and L1 a Laplace one, so a "regularizer" is a belief about parameters
         expressed as a term in the objective. The
         {" "}<a href={`${window.__DM_BASE || "../../"}visualize/bayesian-linear-regression/`}>Bayesian view</a>{" "}
         keeps the whole surface instead of only its summit.

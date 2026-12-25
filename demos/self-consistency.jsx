@@ -6,11 +6,6 @@
 // option, either scattered uniformly over the distractors or — with correlation
 // c — funnelled onto one systematic wrong answer (the failure mode voting can't
 // fix). This is an honest simulation of the voting statistics, not a real model.
-//
-// The live chips show one set of N samples (re-sampled a couple of times a
-// second so you feel the variance). The bottom curve is the real payoff:
-// P(majority vote is correct) vs the number of samples, estimated by Monte
-// Carlo, against the dashed single-sample baseline p.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
@@ -103,7 +98,7 @@ function SelfConsistencyDemo() {
         temperature is what creates the diversity it depends on.
       </DemoP>
       <DemoP>
-        The correlation knob is the practical caveat. Sampling diversity (and so
+        The <b>tricky questions</b> are the practical caveat. On these, all chains tend to make the same mistake. Sampling diversity (and so
         the independence voting needs) comes from temperature: too low and every
         chain is a near-copy (high correlation, no benefit), too high and p itself
         collapses. Real deployments tune that sweet spot, cap N for cost, and pair

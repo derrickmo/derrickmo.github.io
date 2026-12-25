@@ -117,7 +117,7 @@ function SelfDrivingDemo() {
         </DemoLI>
         <DemoLI>
           Cars that happen to steer away from walls travel further around the loop, and{" "}
-          <b>distance travelled is their fitness</b>.
+          <b>distance traveled is their fitness</b>.
         </DemoLI>
         <DemoLI>
           They become the parents of the next generation via <b>crossover</b> and{" "}
@@ -141,7 +141,7 @@ function SelfDrivingDemo() {
         This is continuous sensorimotor control learned from reward alone: five range sensors in, a steering angle out, improved by evolution rather than backprop or any
         labeled "correct" steering. It's the toy version of how learned controllers are
         trained for robots, drones, and vehicles when the right action can't be supervised
-        directly, only scored after the fact (here, distance travelled).
+        directly, only scored after the fact (here, distance traveled).
       </DemoP>
       <DemoP>
         The ray-sensor setup is a deliberate <b>state representation</b> choice, compressing raw geometry into a few meaningful

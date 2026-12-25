@@ -1,11 +1,10 @@
 // demos/saliency.jsx — saliency maps via input gradients.
 //
-// Train a small pixel classifier (8x8 -> 16 -> 1) to tell a VERTICAL bar from a
-// HORIZONTAL bar. For any input image, the saliency map is the gradient of the
-// predicted logit with respect to each input pixel: |∂z/∂x_k|, computed by
-// backpropagating all the way to the input. Bright pixels are the ones that, if
-// nudged, would change the decision most — so the map lights up the bar that
-// drives the class. Paint the left grid and watch the explanation update live.
+// Train a small pixel classifier (8x8 -> 16 -> 1) to tell a VERTICAL bar from a HORIZONTAL bar. For
+// any input image, the saliency map is the gradient of the predicted logit with respect to each
+// input pixel: |∂z/∂x_k|, computed by backpropagating all the way to the input. Bright pixels are
+// the ones that, if nudged, would change the decision most — so the map lights up the bar that
+// drives the class.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

@@ -168,12 +168,13 @@ function BatchNormDemo() {
       </DemoP>
       <DemoUL>
         <DemoLI>
-          With tanh the cloud collapses onto &plusmn;1, saturated, so gradients die.
+          With tanh more and more dots pile up at &plusmn;1. The spread looks fine, but these
+          units are saturated and their gradients are almost zero.
         </DemoLI>
-        <DemoLI>With ReLU the band balloons, because variance explodes.</DemoLI>
+        <DemoLI>With ReLU the band balloons from layer to layer, and the green line climbs.</DemoLI>
         <DemoLI>
-          Below 1, everything shrinks toward zero. Either way the green "std across
-          depth" line slopes off instead of staying flat, and the deep layers are sick.
+          Below 1, everything shrinks toward zero, and the green line falls. Either way the
+          deep layers are sick.
         </DemoLI>
       </DemoUL>
       <DemoP>

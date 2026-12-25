@@ -8,7 +8,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 720, H = 392, GRID = 65;    // odd, so there is a true centre pixel
+const W = 720, H = 392, GRID = 65;    // odd, so there is a true center pixel
 
 // jump_out = jump_in * s ; rf_out = rf_in + (effective_k - 1) * jump_in
 // with effective_k = d*(k-1)+1. Dilation enlarges the kernel's REACH without adding
@@ -37,11 +37,11 @@ function influence(layers, span) {
     for (let o = 0; o < span; o++) {
       const v = cur[o];
       if (!v) continue;
-      const centre = (span - 1) / 2;
+      const center = (span - 1) / 2;
       for (let t = 0; t < L.k; t++) {
-        // position of tap t, relative to the unit's own centre, in input units
-        const off = (o - centre) * L.s + (t - (L.k - 1) / 2) * L.d;
-        const i = Math.round(centre + off);
+        // position of tap t, relative to the unit's own center, in input units
+        const off = (o - center) * L.s + (t - (L.k - 1) / 2) * L.d;
+        const i = Math.round(center + off);
         if (i >= 0 && i < span) next[i] += v / L.k;
       }
     }
@@ -144,17 +144,17 @@ function RFDemo() {
       {mode === "preset" ? (
         <SegmentedControl label="// ARCHITECTURE" value={preset} onChange={setPreset}
           options={[{ value: "plain", label: "4x 3x3" }, { value: "vgg", label: "VGG" }, { value: "resnet", label: "ResNet" }, { value: "dilated", label: "Dilated" }]}
-          help="Plain and VGG grow the field slowly and additively. ResNet's 7x7 stride-2 stem plus a stride-2 pool buys a large field in two layers - that is what the stem is FOR. Dilated doubles the rate each layer at identical parameter count." />
+          help="Plain and VGG grow the field slowly and additively. ResNet's 7x7 stride-2 stem plus a stride-2 pool buys a large field in two layers. That is what the stem is FOR. Dilated doubles the rate each layer at identical parameter count." />
       ) : (
         <>
           <Slider label="// DEPTH" min={1} max={8} value={depth} onChange={setDepth}
-            help="Number of identical layers. At stride 1 the field grows ADDITIVELY with depth - each layer adds (k-1), which is slow." />
+            help="Number of identical layers. At stride 1 the field grows ADDITIVELY with depth. Each layer adds (k-1), which is slow." />
           <Slider label="// KERNEL" min={1} max={7} step={2} value={kernel} onChange={setKernel}
             help="Kernel width. Cost grows as k squared per layer while reach grows as k-1, which is why two 3x3s replaced one 5x5 everywhere." />
           <Slider label="// STRIDE" min={1} max={3} value={stride} onChange={setStride} tone="violet"
             help="Downsampling factor. This is the one that compounds: every later layer's steps are measured in units of all the strides before it, so the field grows MULTIPLICATIVELY. Compare depth 5 at stride 1 and stride 2." />
           <Slider label="// DILATION" min={1} max={8} value={dilation} onChange={setDilation}
-            help="Spacing between kernel taps. Enlarges the reach without adding a single parameter or losing resolution - the reason dilated convolutions exist for segmentation." />
+            help="Spacing between kernel taps. Enlarges the reach without adding a single parameter or losing resolution, the reason dilated convolutions exist for segmentation." />
         </>
       )}
       <StatReadout label="RECEPTIVE FIELD" value={`${stats.rf} x ${stats.rf} px`} accent="#c084fc" />
@@ -203,7 +203,7 @@ function RFDemo() {
         Now compare the dashed box with the glow inside it. The theoretical field is
         the region a unit <i>can</i> see, while the brightness is how much each pixel
         actually influences it, computed here by counting paths. Repeatedly convolving
-        uniform kernels gives a binomial, so influence falls off from the centre and
+        uniform kernels gives a binomial, so influence falls off from the center and
         the <b>effective</b> field, the region carrying most of the weight, is markedly
         smaller than the number you would quote. That gap is the practical result: your
         network probably sees less than its architecture claims.

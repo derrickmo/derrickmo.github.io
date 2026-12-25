@@ -1,11 +1,9 @@
 // demos/drift-detection.jsx — data drift monitoring (covariate shift + PSI alarm).
 //
-// A model is trained on a reference distribution, then deployed on a live stream
-// whose feature distribution slowly drifts (the mean shifts). A monitor compares
-// a sliding window of recent data against the fixed reference with the Population
-// Stability Index, PSI = Σ_bins (cur − ref)·ln(cur/ref), and raises an alarm when
-// PSI crosses a threshold. Watch the current histogram peel away from the
-// reference and the PSI climb past the line — the moment you'd retrain.
+// A model is trained on a reference distribution, then deployed on a live stream whose feature
+// distribution slowly drifts (the mean shifts). A monitor compares a sliding window of recent data
+// against the fixed reference with the Population Stability Index, PSI = Σ_bins (cur −
+// ref)·ln(cur/ref), and raises an alarm when PSI crosses a threshold.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

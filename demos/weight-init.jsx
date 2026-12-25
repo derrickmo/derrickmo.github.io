@@ -194,9 +194,8 @@ function WeightInitDemo() {
       <DemoP>Three caveats:</DemoP>
       <DemoUL>
         <DemoLI>
-          This demo shows the forward signal. The matching argument for the backward
-          gradient is what really matters, and the full Glorot criterion averages the
-          two, fan-in and fan-out.
+          The same argument holds for the gradient on its way back, with fan-out instead
+          of fan-in. The full Glorot criterion averages the two.
         </DemoLI>
         <DemoLI>
           Real nets also have biases, residual connections and normalization layers

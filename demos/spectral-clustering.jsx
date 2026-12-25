@@ -222,7 +222,7 @@ function SpectralClusteringDemo() {
         disconnected fragments, giving spurious clusters. Too large and every point
         links to every other, blurring the shapes into one. There is a sweet band where
         the graph has exactly K well-connected pieces and the eigenvectors snap them
-        apart. Switch to BLOBS and both methods agree, which is the point: the
+        apart. Choose <b>BLOBS</b> and both methods agree, which is the point: the
         advantage of spectral clustering is precisely the non-convex shapes that defeat
         centroid methods.
       </DemoP>

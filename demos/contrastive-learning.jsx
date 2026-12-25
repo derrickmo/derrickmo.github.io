@@ -190,7 +190,7 @@ function ContrastiveLearningDemo() {
         Drop <b>ITEMS</b> to the minimum and the spread is easy. Crank it up and
         every anchor faces many more negatives, which is why real contrastive methods
         crave large batches, or memory banks and queues. Lower the temperature τ and
-        the loss focuses on the nearest negatives, producing a crisper, more uniform
+        the loss focuses on the nearest negatives, producing a more uniform
         layout but a touchier optimization; raise it and the pressure softens. These
         are the same knobs that matter in SimCLR and MoCo.
       </DemoP>

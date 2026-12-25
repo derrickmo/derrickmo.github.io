@@ -1,14 +1,11 @@
 // demos/label-propagation.jsx — semi-supervised label propagation on a graph.
 //
-// Semi-supervised learning uses a FEW labels plus the geometry of MANY unlabeled
-// points. Build a similarity graph (here RBF weights w_ij = exp(-||xi-xj||²/2σ²)),
-// row-normalize to a transition matrix P = D⁻¹W, seed the labeled nodes with a
-// one-hot, and iterate F ← P F while re-clamping the seeds. Label mass flows along
-// dense regions of the graph, so on a two-moons shape a single labeled point per
-// class can color an entire crescent — the cluster/manifold assumption doing the
-// work a supervised classifier would need hundreds of labels for. We animate the
-// spread, score accuracy on the unlabeled points, and let you break it by shrinking
-// σ (graph disconnects) or growing it (mass bleeds across classes).
+// Semi-supervised learning uses a FEW labels plus the geometry of MANY unlabeled points. Build a
+// similarity graph (here RBF weights w_ij = exp(-||xi-xj||²/2σ²)), row-normalize to a transition
+// matrix P = D⁻¹W, seed the labeled nodes with a one-hot, and iterate F ← P F while re-clamping the
+// seeds. Label mass flows along dense regions of the graph, so on a two-moons shape a single
+// labeled point per class can color an entire crescent — the cluster/manifold assumption doing the
+// work a supervised classifier would need hundreds of labels for.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
@@ -204,7 +201,7 @@ function LabelPropDemo() {
         </DemoLI>
         <DemoLI>
           This only works if the graph matches the geometry of the data, and{" "}
-          <b>GRAPH WIDTH σ</b> is that dial.
+          <b>GRAPH WIDTH</b> is that dial.
         </DemoLI>
       </DemoUL>
       <DemoP>

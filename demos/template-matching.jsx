@@ -122,7 +122,7 @@ function TemplateMatchingDemo() {
     <ControlGroup>
       <SegmentedControl label="// SCORE" value={method} onChange={setMethod}
         options={[{ value: "ncc", label: "NCC" }, { value: "ssd", label: "SSD" }]}
-        help="How each window is scored. SSD = sum of squared pixel differences (sensitive to brightness/contrast). NCC = normalized cross-correlation (subtracts the mean, divides by the norm) so it matches the PATTERN regardless of brightness - turn the brightness shift up and watch SSD fail while NCC holds." />
+        help="How each window is scored. SSD = sum of squared pixel differences (sensitive to brightness/contrast). NCC = normalized cross-correlation (subtracts the mean, divides by the norm) so it matches the PATTERN regardless of brightness. Turn the brightness shift up and watch SSD fail while NCC holds." />
       <Slider label="// SHADOW" min={0} max={0.9} step={0.05} value={bright} onChange={setBright}
         help="Darkens the picture toward the right edge. The pattern stays the same, only the light changes." />
       <Slider label="// NOISE" min={0} max={0.2} step={0.01} value={noise} onChange={setNoise}

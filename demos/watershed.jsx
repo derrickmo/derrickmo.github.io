@@ -1,9 +1,9 @@
 // demos/watershed.jsx — Marker-controlled watershed segmentation. A handful of
-// overlapping blobs ("touching coins") are separated by flooding the inverted
-// distance transform from automatically-placed markers (regional maxima of the
-// distance map). Meyer's priority-queue flooding grows each basin; where two
-// basins meet, a watershed line is drawn — the cut that splits touching objects.
-// A SMOOTH knob controls marker count -> the classic over/under-segmentation lesson.
+//
+// overlapping blobs ("touching coins") are separated by flooding the inverted distance transform
+// from automatically-placed markers (regional maxima of the distance map). Meyer's priority-queue
+// flooding grows each basin; where two basins meet, a watershed line is drawn — the cut that splits
+// touching objects.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
@@ -226,9 +226,10 @@ function WatershedDemo() {
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Now tune <b>SMOOTH</b>. Too little and noise spawns extra markers, so
+        Now tune <b>SMOOTHING</b>. Too little and noise spawns extra markers, so
         objects shatter into over-segmentation. Too much and markers merge, so
-        objects fuse into under-segmentation. Choosing good markers is the whole game.
+        objects fuse into under-segmentation. With a large <b>OVERLAP</b>, no setting is right:
+        the neck between two objects is gone, and with it the second peak.
       </DemoP>
     </>
   );

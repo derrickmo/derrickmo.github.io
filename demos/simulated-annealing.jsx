@@ -195,9 +195,9 @@ function SADemo() {
       <DemoP>
         Hit RUN and watch the violet tour stop crossing itself. The faint blue tour is
         the best one seen so far, and the strip at the bottom is the current length
-        over time, ratcheting down with occasional bumps where SA accepted a worse
-        move. The schedule here is geometric, T ← 0.9985·T, which is the classic
-        recipe.
+        over the whole cooling, wild at first and calm at the end. Each step multiplies the
+        temperature by the same factor, just below 1, the classic geometric schedule. More{" "}
+        <b>COOLING STEPS</b> bring this factor closer to 1, and the tour usually gets shorter.
       </DemoP>
     </>
   );

@@ -128,8 +128,8 @@ function OpticalFlowDemo() {
         Here the whole texture is rigidly translating, so the true flow is a known
         constant. Compare it to the violet arrows and watch the <b>mean flow
         error</b>. Push the <b>speed</b> up and the error grows, because LK
-        linearizes brightness and so only handles small motion. Real systems run it
-        on an image pyramid to cope. Toggle <b>It</b> to see the raw temporal signal.
+        linearizes brightness and so only handles small motion. Switch on{" "}
+        <b>COARSE TO FINE</b> and it runs on an image pyramid, as real systems do. Toggle <b>It</b> to see the raw temporal signal.
       </DemoP>
     </>
   );

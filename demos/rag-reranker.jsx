@@ -1,12 +1,9 @@
 // demos/rag-reranker.jsx — two-stage retrieval: bi-encoder recall + cross-encoder rerank.
 //
-// First-stage retrieval is cheap and lexical (a bi-encoder / TF-IDF here): fast
-// over a whole corpus, but it ranks by surface overlap and underrates docs that
-// are relevant in meaning, not words. A reranker (a cross-encoder that reads the
-// query and doc *together*) re-scores the small candidate pool much closer to
-// true relevance and reorders it. We grade each doc's true relevance (0/1/2),
-// retrieve by TF-IDF, then rerank by a noisy estimate of the true grade, and show
-// nDCG jump as the high-relevance docs the lexical stage buried float to the top.
+// First-stage retrieval is cheap and lexical (a bi-encoder / TF-IDF here): fast over a whole
+// corpus, but it ranks by surface overlap and underrates docs that are relevant in meaning, not
+// words. A reranker (a cross-encoder that reads the query and doc *together*) re-scores the small
+// candidate pool much closer to true relevance and reorders it.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

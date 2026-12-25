@@ -1,7 +1,7 @@
 // demos/hog.jsx — Histogram of Oriented Gradients. Compute gradient magnitude +
-// orientation, bin orientations per cell (magnitude-weighted, soft-voted), and
-// draw the classic HOG "spoke" glyph per cell. A block-normalize toggle shows why
-// HOG is robust to lighting. Real gradients + histograms in JS.
+//
+// orientation, bin orientations per cell (magnitude-weighted, soft-voted), and draw the classic HOG
+// "spoke" glyph per cell. Real gradients + histograms in JS.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

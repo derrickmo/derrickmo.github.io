@@ -92,8 +92,8 @@ function BroadcastingDemo() {
   }, [ar, ac, br, bc, r.ok, r.shape && r.shape[0], r.shape && r.shape[1]]);
 
   const stored = numel(A) + numel(B);
-  const materialised = r.ok ? numel(r.shape) * 2 : 0;
-  const ratio = r.ok && stored > 0 ? materialised / stored : 0;
+  const materialized = r.ok ? numel(r.shape) * 2 : 0;
+  const ratio = r.ok && stored > 0 ? materialized / stored : 0;
 
   const stage = (
     <canvas ref={cvRef} width={W} height={H}
@@ -125,7 +125,7 @@ function BroadcastingDemo() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
         <StatReadout label="RESULT SHAPE" value={r.ok ? "(" + r.shape.join(", ") + ")" : "error"} accent={r.ok ? "#34d399" : "#f87171"} />
         <StatReadout label="ELEMENTS STORED" value={String(stored)} accent="var(--blue-lt)" />
-        <StatReadout label="IF COPIED IN FULL" value={r.ok ? String(materialised) : "-"} accent="#fbbf24" />
+        <StatReadout label="IF COPIED IN FULL" value={r.ok ? String(materialized) : "-"} accent="#fbbf24" />
         <StatReadout label="MEMORY SAVED" value={r.ok ? ratio.toFixed(1) + "x" : "-"} accent="#60a5fa" />
       </div>
     </>
@@ -171,7 +171,7 @@ function BroadcastingDemo() {
   const concepts = (
     <>
       <DemoP>
-        Every vectorised line you write depends on this. A per-channel normalisation, adding a bias
+        Every vectorized line you write depends on this. A per-channel normalization, adding a bias
         to a batch of activations, computing a pairwise distance matrix as
         <code> (n,1,d) - (1,m,d)</code>. All of it is broadcasting, and the last one is how a
         {" "}<a href={`${window.__DM_BASE || "../../"}visualize/knn/`}>k-NN</a> or a contrastive
@@ -179,7 +179,7 @@ function BroadcastingDemo() {
       </DemoP>
       <DemoP>
         The zero-stride trick is also why an accidental broadcast is expensive rather than free: the
-        <em> result</em> is materialised even though the inputs are not. A stray
+        <em> result</em> is materialized even though the inputs are not. A stray
         <code> (n,1)</code> against <code>(1,n)</code> inside a training loop allocates an
         n&times;n tensor every step, which is the usual explanation for a model that trains fine at
         batch 8 and runs out of memory at batch 64.

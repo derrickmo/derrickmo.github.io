@@ -1,15 +1,12 @@
 // demos/isomap.jsx — Isomap nonlinear manifold learning vs linear PCA.
 //
-// Data can live ON a curved manifold inside a higher-dim space: a spiral is really
-// 1-D (position along the arm), but straight-line distance is blind to that — two
-// points on different arms can be Euclidean-close yet far ALONG the curve. Isomap
-// fixes this by measuring GEODESIC distance: build a k-NN graph, take shortest
-// paths through it (Floyd-Warshall), then run classical MDS (double-center the
-// squared-distance matrix, take the top eigenvector) to lay the points on a line
-// that respects the manifold. We compare its 1-D embedding to PCA's (a straight
-// projection) — Isomap recovers the rainbow ordering, PCA scrambles it. The k knob
-// shows both failure modes: too small disconnects the graph, too large
-// "short-circuits" across folds and Isomap degrades to PCA.
+// Data can live ON a curved manifold inside a higher-dim space: a spiral is really 1-D (position
+// along the arm), but straight-line distance is blind to that — two points on different arms can be
+// Euclidean-close yet far ALONG the curve. Isomap fixes this by measuring GEODESIC distance: build
+// a k-NN graph, take shortest paths through it (Floyd-Warshall), then run classical MDS
+// (double-center the squared-distance matrix, take the top eigenvector) to lay the points on a line
+// that respects the manifold. We compare its 1-D embedding to PCA's (a straight projection) —
+// Isomap recovers the rainbow ordering, PCA scrambles it.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

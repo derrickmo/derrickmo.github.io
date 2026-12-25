@@ -1,12 +1,9 @@
 // demos/fairness.jsx — group fairness metrics and the threshold tradeoff.
 //
-// Two groups have the SAME true qualification rate, but group B's scores are
-// pushed down by measurement bias. A decision threshold selects everyone scoring
-// above it. A single (linked) threshold then under-selects qualified people in
-// group B — unequal selection rate AND unequal true-positive rate. You can lower
-// group B's threshold to equalize one fairness metric, but equalizing selection
-// rate (demographic parity) and TPR (equal opportunity) at once is impossible
-// here unless the score distributions match — the core fairness impossibility.
+// Two groups have the SAME true qualification rate, but group B's scores are pushed down by
+// measurement bias. A decision threshold selects everyone scoring above it. A single (linked)
+// threshold then under-selects qualified people in group B — unequal selection rate AND unequal
+// true-positive rate.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

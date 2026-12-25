@@ -1,4 +1,5 @@
 // demos/reward-model.jsx — learning a reward function from pairwise preferences
+//
 // with the Bradley-Terry model. This is the reward model at the heart of RLHF.
 //
 // Setup: each "response" is a point in a 2D feature space. A hidden TRUE reward
@@ -10,11 +11,9 @@
 // response score higher, by minimizing the Bradley-Terry loss
 //     L = -log sigmoid( r_theta(chosen) - r_theta(rejected) ).
 //
-// The heatmap is the model's learned reward field; the dots are responses colored
-// by their TRUE reward (the ground truth). As training proceeds, the bright region
-// of the heatmap should migrate to sit over the high-true-reward dots, and the
-// model's best pick (violet ring) should converge to the true ideal (green ring).
-// Flip "SHOW TRUE FIELD" to compare the model against ground truth directly.
+// As training proceeds, the bright region of the heatmap should migrate to sit over the
+// high-true-reward dots, and the model's best pick (violet ring) should converge to the true ideal
+// (green ring). Flip "SHOW TRUE FIELD" to compare the model against ground truth directly.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

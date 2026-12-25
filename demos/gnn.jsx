@@ -1,8 +1,7 @@
 // demos/gnn.jsx — graph neural network message passing. We render a small
-// random graph (~24 nodes), give each node a scalar feature, and run real
-// mean-aggregation GCN-style updates: h_v ← σ(W · mean(h_u for u in N(v) ∪ {v})).
-// Watch features smooth across the graph as the layer count increases — and
-// over-smooth into one cluster value when you keep going.
+//
+// random graph (~24 nodes), give each node a scalar feature, and run real mean-aggregation
+// GCN-style updates: h_v ← σ(W · mean(h_u for u in N(v) ∪ {v})).
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

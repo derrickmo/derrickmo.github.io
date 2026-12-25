@@ -110,7 +110,7 @@ function AutodiffDemo() {
       <Slider label="x" min={-3} max={3} step={0.05} value={x} onChange={setX}
         help="Node values update immediately; the adjoints below them are the partial derivatives at this point." />
       <Slider label="y" min={-3} max={3} step={0.05} value={y} onChange={setY}
-        help="df/dy is x squared, so it does not depend on y at all - watch it stay put as you drag this." />
+        help="df/dy is x squared, so it does not depend on y at all. Watch it stay put as you drag this." />
       <SegmentedControl label="// MODE" value={mode} onChange={setMode}
         options={[{ value: "reverse", label: "REVERSE" }, { value: "forward", label: "FORWARD" }]}
         help="Same graph, opposite sweep. Reverse gets every input's partial in one pass; forward gets one input's partial per pass." />
@@ -170,7 +170,7 @@ function AutodiffDemo() {
         This is what {" "}<a href={`${window.__DM_BASE || "../../"}visualize/backprop/`}>backpropagation</a>{" "}
         is: reverse-mode autodiff applied to a network's computation graph. Backprop is not a
         separate algorithm that happens to work on neural nets. It is the general method,
-        specialised to the case where the output is a scalar loss.
+        specialized to the case where the output is a scalar loss.
       </DemoP>
       <DemoP>
         The stored node values are also why training memory scales with depth. The backward sweep

@@ -7,10 +7,9 @@
 // being shaped like a document, embeds near the real answer passages. You then
 // retrieve by the hypothetical's embedding instead of the bare query.
 //
-// 2D embedding space: four topic clusters of documents, one relevant to the
-// query. The violet query sits offset from the relevant (green) cluster; the
-// amber HyDE point is the centroid of M drafted answers, which lands inside it.
-// Toggle the retrieval source and compare how many of the top-k are relevant.
+// 2D embedding space: four topic clusters of documents, one relevant to the query. The violet query
+// sits offset from the relevant (green) cluster; the amber HyDE point is the centroid of M drafted
+// answers, which lands inside it.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {

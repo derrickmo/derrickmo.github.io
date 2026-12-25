@@ -1,4 +1,5 @@
 // demos/imbalanced-data.jsx — why accuracy is useless on a rare event, and where the
+//
 // threshold actually comes from.
 //
 // ⚠ BENCHED TWICE, AND THE FIRST RUN WAS WRONG IN A WAY THAT LOOKED LIKE A FINDING.
@@ -11,11 +12,6 @@
 // against the 0.5 default. Numbers verified in the browser at the demo's own defaults:
 // 295 positives in 20,000, flag-nothing accuracy 0.9852, ROC-AUC 0.9272, PR-AUC 0.2944,
 // t* 0.0196 vs swept 0.0247, $26,826 -> $9,928.
-//
-// The MISCALIBRATE toggle keeps the first version's lesson: halving the logit leaves ROC-AUC
-// and PR-AUC unchanged to four decimals AND leaves the best reachable cost unchanged (both
-// are properties of the ORDERING), but the swept argmin moves 0.0247 -> 0.1373 and the
-// analytic t* now costs 3.15x the best - worse than leaving the threshold at 0.5.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, Toggle } = window;
@@ -33,7 +29,7 @@ const mkN = (r) => () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = 
 const sig = (z) => 1 / (1 + Math.exp(-z));
 
 // Find the intercept that makes E[sigmoid(a*x + b)] equal the requested base rate, so the
-// slider can be labelled in the units a reader thinks in. Bisection over a fixed quadrature.
+// slider can be labeled in the units a reader thinks in. Bisection over a fixed quadrature.
 function solveIntercept(rate, a) {
   const STEPS = 400, LO = -5, HI = 5, dz = (HI - LO) / STEPS;
   const zs = [], ws = [];
@@ -171,7 +167,7 @@ function ImbalancedDemo() {
       <Slider label="YOUR THRESHOLD" min={0.005} max={0.995} step={0.005} value={thr} onChange={setThr}
         help="Drag it onto the green t* line and watch the cost curve bottom out. The 0.5 default is a convention from balanced problems, not a decision rule." />
       <Toggle label="MISCALIBRATE THE SCORE" checked={miscal} onChange={setMiscal}
-        help="Halves the logit. This is strictly increasing, so ROC-AUC and PR-AUC do not move at all - and the analytic t* stops being optimal, because it is a statement about probabilities, not ranks." />
+        help="Halves the logit. This is strictly increasing, so ROC-AUC and PR-AUC do not move at all, and the analytic t* stops being optimal, because it is a statement about probabilities, not ranks." />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
         <StatReadout label="POSITIVES IN 20,000" value={P} accent="#f87171" />
         <StatReadout label={'ACCURACY OF "FLAG NOTHING"'} value={((N_SAMPLES - P) / N_SAMPLES).toFixed(4)} accent="#f87171" />
@@ -201,7 +197,7 @@ function ImbalancedDemo() {
       </DemoP>
       <DemoP>
         The threshold is where the money is. Cost = FP × (false-alarm cost) + FN ×
-        (miss cost), and minimising it has a closed form:{" "}
+        (miss cost), and minimizing it has a closed form:{" "}
         <strong>t* = c<sub>FP</sub> / (c<sub>FP</sub> + c<sub>FN</sub>)</strong>.
       </DemoP>
       <DemoUL>

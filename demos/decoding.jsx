@@ -111,7 +111,7 @@ function DecodingDemo() {
       </DemoUL>
       <DemoP>
         All three cuts then renormalize and sample only from what is left,
-        since the greyed tokens can never be chosen. That is how you cut off the long
+        since the grayed tokens can never be chosen. That is how you cut off the long
         tail of nonsense while still allowing variety. Sample 200
         times and compare the yellow marks with the bars.
       </DemoP>

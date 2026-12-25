@@ -172,7 +172,8 @@ function BiasVarianceDecompDemo() {
     <>
       <DemoP>
         We draw {T} independent noisy training sets and fit a degree-{degSel}{" "}
-        polynomial to each. The red spaghetti in the bottom panel is those fits, the
+        polynomial to each. The x positions stay the same, only the noise is drawn anew.
+        The red spaghetti in the bottom panel is those fits, the
         purple line is their average, and the green dashed line is the truth. Two
         things are visible at once:
       </DemoP>

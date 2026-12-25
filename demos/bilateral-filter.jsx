@@ -50,8 +50,8 @@ function gaussianFilter(img, sigmaS) {
   return out;
 }
 
-// Identical loop plus ONE extra weight: how close the neighbour's VALUE is to the
-// centre's. That single term is the whole difference, and it is why the filter is
+// Identical loop plus ONE extra weight: how close the neighbor's VALUE is to the
+// center's. That single term is the whole difference, and it is why the filter is
 // not separable and therefore not cheap.
 function bilateralFilter(img, sigmaS, sigmaR) {
   const r = Math.max(1, Math.ceil(sigmaS * 2));
@@ -60,10 +60,10 @@ function bilateralFilter(img, sigmaS, sigmaR) {
   const side = 2 * r + 1, space = new Float64Array(side * side), k = 1 / (2 * sigmaR * sigmaR);
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) space[(dy + r) * side + dx + r] = Math.exp(-(dx * dx + dy * dy) / (2 * sigmaS * sigmaS));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const centre = img[y * N + x];
+    const center = img[y * N + x];
     let acc = 0, wsum = 0;
     for (let ny = Math.max(0, y - r); ny <= Math.min(N - 1, y + r); ny++) for (let nx = Math.max(0, x - r); nx <= Math.min(N - 1, x + r); nx++) {
-      const v = img[ny * N + nx], d = v - centre;
+      const v = img[ny * N + nx], d = v - center;
       const w = space[(ny - y + r) * side + nx - x + r] * Math.exp(-d * d * k);
       acc += w * v; wsum += w;
     }
@@ -156,9 +156,9 @@ function BilateralDemo() {
         options={[{ value: "compare", label: "Compare" }, { value: "noisy", label: "Input" }, { value: "gaussian", label: "Gaussian" }, { value: "bilateral", label: "Bilateral" }, { value: "diff", label: "Difference" }]}
         help="Compare shows all three with one row of pixels as a curve. Difference shows bilateral minus Gaussian, times 4: they disagree at the edges and almost nowhere else." />
       <Slider label="// SPATIAL SIGMA" min={1} max={5} step={0.5} value={sigmaS} onChange={setSigmaS}
-        help="How far away a neighbour can be and still contribute. This is the only knob a plain Gaussian has, and raising it blurs everything equally - structure included." />
+        help="How far away a neighbor can be and still contribute. This is the only knob a plain Gaussian has, and raising it blurs everything equally, structure included." />
       <Slider label="// RANGE SIGMA" min={0.02} max={0.6} step={0.02} value={sigmaR} onChange={setSigmaR} tone="violet"
-        help="How DIFFERENT in brightness a neighbour can be and still contribute. This is the entire bilateral idea. Push it high and the term stops discriminating, so the filter becomes an ordinary Gaussian - watch the two panels converge." />
+        help="How DIFFERENT in brightness a neighbor can be and still contribute. This is the entire bilateral idea. Push it high and the term stops discriminating, so the filter becomes an ordinary Gaussian. Watch the two panels converge." />
       <Slider label="// NOISE" min={0.02} max={0.4} step={0.02} value={noise} onChange={setNoise}
         help="Amplitude of the noise added to the clean scene. Raise it far enough and the range term can no longer tell noise from a real edge, which is the honest failure mode." />
       <DemoButton onClick={() => setSeed(Math.floor(Math.random() * 1e6))} primary>NEW NOISE</DemoButton>
@@ -175,10 +175,10 @@ function BilateralDemo() {
   const explainer = (
     <>
       <DemoP>
-        A Gaussian blur averages each pixel with its neighbours, weighted only by how
+        A Gaussian blur averages each pixel with its neighbors, weighted only by how
         far away they are. That is why it destroys edges: at a boundary, half the
         window is on the wrong side and gets averaged in regardless. The bilateral
-        filter adds one more weight, how <i>similar in value</i> the neighbour is, so a
+        filter adds one more weight, how <i>similar in value</i> the neighbor is, so a
         pixel across an edge is spatially close but photometrically distant and
         contributes almost nothing.
       </DemoP>
@@ -219,8 +219,8 @@ function BilateralDemo() {
       </DemoP>
       <DemoP>
         The deeper pattern is worth carrying: the filter is an <b>attention mechanism</b>.
-        Each output is a weighted average of neighbours where the weight depends on how
-        similar the neighbour's content is to the query: spatial proximity times feature similarity. Non-local means drops the spatial term and compares whole patches
+        Each output is a weighted average of neighbors where the weight depends on how
+        similar the neighbor's content is to the query: spatial proximity times feature similarity. Non-local means drops the spatial term and compares whole patches
         anywhere in the image; self-attention drops it entirely and learns the similarity
         instead. Same skeleton, learned rather than hand-designed.
       </DemoP>

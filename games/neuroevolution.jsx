@@ -188,8 +188,7 @@ function NeuroEvolutionGame() {
         delayed reward.
       </DemoP>
       <DemoP>
-        It chases the same "improve a policy from reward alone" goal as the RL demos, but by a different route: selection pressure instead of policy gradients. The knobs you can
-        feel here (population size, mutation rate, which survivors to breed) are the core
+        It chases the same "improve a policy from reward alone" goal as the RL demos, but by a different route: selection pressure instead of policy gradients. Population size, mutation rate and the choice of survivors are the core
         dials of evolutionary computation, and the approach scales: OpenAI showed evolution
         strategies can train sizable networks on hard control tasks competitively with
         gradient methods.

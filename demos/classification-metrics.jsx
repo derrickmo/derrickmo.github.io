@@ -128,7 +128,7 @@ function ClassificationMetricsDemo() {
       <Slider label="// CLASSES" min={2} max={4} step={1} value={K} onChange={setK}
         help="Number of classes. Macro / micro / weighted F-scores only differ for more than 2 classes (or imbalanced binary), so this is where the averaging choice starts to matter." />
       <Slider label="// CLASS IMBALANCE" min={0} max={0.9} step={0.05} value={imbalance} onChange={setImbalance}
-        help="How skewed the class distribution is. At 0 classes are balanced; high values make class C0 dominate - the regime where accuracy becomes misleading and macro-F1 earns its keep." />
+        help="How skewed the class distribution is. At 0 classes are balanced; high values make class C0 dominate, the regime where accuracy becomes misleading and macro-F1 earns its keep." />
       <Slider label="// CLASSIFIER SKILL" min={0.3} max={0.98} step={0.02} value={skill} onChange={setSkill}
         help="Base probability the model predicts the correct class; its errors leak toward the majority class (as real models do). Lower skill widens the gap between accuracy and macro-F1." />
       <Slider label="// F-BETA" min={0.5} max={2} step={0.1} value={beta} onChange={setBeta}

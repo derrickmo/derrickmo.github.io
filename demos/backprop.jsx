@@ -1,4 +1,5 @@
 // demos/backprop.jsx — step through forward + backward on a tiny network,
+//
 // node by node. Real values, real gradients, real chain rule — no hand-wave.
 //
 // The network is small enough to hold in your head:
@@ -7,8 +8,7 @@
 //   output  y  = v1*h1 + v2*h2 + c
 //   loss    L  = 0.5 * (y - t)^2
 //
-// Hit STEP to walk the computation forward, then watch the gradient flow
-// back. Drag x1/x2/target to see how the gradients change.
+// Hit STEP to walk the computation forward, then watch the gradient flow back.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {

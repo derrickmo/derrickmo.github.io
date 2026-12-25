@@ -305,9 +305,11 @@ function IstaDemo() {
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Switch from <b>ISTA</b> to <b>FISTA</b> and the objective curve plunges far
+        Switch from <b>ISTA</b> to <b>FISTA</b> and the objective curve falls much
         faster for the same number of steps. That is Nesterov momentum turning O(1/k)
-        convergence into O(1/k²), the single most-cited trick in convex optimization.
+        convergence into O(1/k²). Then raise <b>FEATURE CORRELATION</b>. Two similar features
+        can stand in for each other, so the L1 penalty may keep the wrong one, and the true
+        support gets harder to find.
       </DemoP>
     </>
   );
@@ -335,7 +337,7 @@ function IstaDemo() {
     <DemoLayout
       guide={GUIDE}
       title="ISTA / Proximal Gradient (L1)"
-      subtitle="Recover a sparse model with soft-thresholding - the proximal step that snaps small coefficients to exactly zero."
+      subtitle="Recover a sparse model with soft-thresholding, the proximal step that snaps small coefficients to exactly zero."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"

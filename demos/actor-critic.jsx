@@ -12,9 +12,6 @@
 // advantage that tells the actor which way to shift probability. It's exactly
 // the learned baseline that the Policy Gradient demo toggled on/off, but now the
 // baseline is a function of state and updates online instead of episode-by-episode.
-//
-// Left panel: critic V(s) heatmap. Right panel: actor policy (arrows sized by
-// probability, agent token animating). Bottom: smoothed episode return.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
