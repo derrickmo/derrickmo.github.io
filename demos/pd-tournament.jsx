@@ -5,154 +5,87 @@
 // among reciprocators even though defection dominates any single round. Real
 // deterministic strategies, real PD payoffs, optional execution noise.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle,
 } = window;
 
-const W = 540, H = 380;
-// payoff to me given (my move, opp move): CC=3, CD=0, DC=5, DD=1
-function payoff(me, opp) { return me === "C" ? (opp === "C" ? 3 : 0) : (opp === "C" ? 5 : 1); }
-
-const STRATS = [
-  { name: "TitForTat", col: "#34d399", f: (h, o) => o.length ? o[o.length - 1] : "C" },
-  { name: "Grim", col: "#f472b6", f: (h, o) => o.includes("D") ? "D" : "C" },
-  { name: "Pavlov", col: "#22d3ee", f: (h, o) => h.length ? (h[h.length - 1] === o[o.length - 1] ? "C" : "D") : "C" },
-  { name: "TF2T", col: "#a855f7", f: (h, o) => (o.length >= 2 && o[o.length - 1] === "D" && o[o.length - 2] === "D") ? "D" : "C" },
-  { name: "AllC", col: "#60a5fa", f: () => "C" },
-  { name: "Random", col: "#94a3b8", f: (h, o, rng) => rng() < 0.5 ? "C" : "D" },
-  { name: "AllD", col: "#fb923c", f: () => "D" },
+const W = 720, H = 450, GENS = 60, REPEAT = 12;
+const payoff = (me, you) => (me ? (you ? 3 : 0) : you ? 5 : 1);   // true = cooperate
+const PLAYERS = [
+  { name: "Tit for tat", rule: "copies your last move", col: "#34d399", f: (h, o) => (o.length ? o[o.length - 1] : true) },
+  { name: "Grim", rule: "never forgives", col: "#f472b6", f: (h, o, r, m) => { if (o.length && !o[o.length - 1]) m.hurt = true; return !m.hurt; } },
+  { name: "Pavlov", rule: "repeats what worked", col: "#22d3ee", f: (h, o) => (h.length ? h[h.length - 1] === o[o.length - 1] : true) },
+  { name: "Tit for two tats", rule: "forgives one slip", col: "#a78bfa", f: (h, o) => !(o.length > 1 && !o[o.length - 1] && !o[o.length - 2]) },
+  { name: "Always nice", rule: "always cooperates", col: "#60a5fa", f: () => true },
+  { name: "Random", rule: "flips a coin", col: "#94a3b8", f: (h, o, r) => r() < 0.5 },
+  { name: "Always mean", rule: "always defects", col: "#fb923c", f: () => false },
 ];
-
-function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function tournament(rounds, noise, seed) {
+  const r = window.repeatableRandom(seed), n = PLAYERS.length, M = PLAYERS.map(() => new Array(n).fill(0)); let coop = 0, all = 0;
+  for (let i = 0; i < n; i++) for (let j = i; j < n; j++) for (let q = 0; q < REPEAT; q++) { const a = [], b = [], ma = {}, mb = {}; let sa = 0, sb = 0; for (let t = 0; t < rounds; t++) { let x = PLAYERS[i].f(a, b, r, ma), y = PLAYERS[j].f(b, a, r, mb); if (r() < noise) x = !x; if (r() < noise) y = !y; sa += payoff(x, y); sb += payoff(y, x); a.push(x); b.push(y); coop += x + y; all += 2; } const k = REPEAT * rounds; if (i === j) M[i][i] += (sa + sb) / 2 / k; else { M[i][j] += sa / k; M[j][i] += sb / k; } }
+  const score = M.map((row) => row.reduce((a, b) => a + b, 0) / n), order = score.map((_, i) => i).sort((a, b) => score[b] - score[a]);
+  // then let the population follow the score: good strategies get more followers
+  const pop = [new Array(n).fill(1 / n)]; for (let g = 0; g < GENS; g++) { const p = pop[g], f = M.map((row) => row.reduce((s, v, j) => s + v * p[j], 0)), avg = f.reduce((s, v, i) => s + v * p[i], 0); pop.push(p.map((v, i) => v * f[i] / avg)); }
+  return { M, score, order, pop, coop: coop / all };
+}
 
 function PdTournamentDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const resRef = _useRef(null); // {M:[][], totals:[], order:[]}
-  const [seed, setSeed] = _useState(1);
   const [rounds, setRounds] = _useState(60);
   const [noise, setNoise] = _useState(0);
-  const [, setTick] = _useState(0);
-
-  function match(a, b, rng) {
-    const ha = [], hb = []; let sa = 0, sb = 0;
-    for (let r = 0; r < rounds; r++) {
-      let ma = a.f(ha, hb, rng), mb = b.f(hb, ha, rng);
-      if (noise > 0) { if (rng() < noise) ma = ma === "C" ? "D" : "C"; if (rng() < noise) mb = mb === "C" ? "D" : "C"; }
-      sa += payoff(ma, mb); sb += payoff(mb, ma); ha.push(ma); hb.push(mb);
-    }
-    return [sa / rounds, sb / rounds];
-  }
-
-  function run() {
-    const rng = mulberry32(seed * 2654435761);
-    const n = STRATS.length, M = Array.from({ length: n }, () => new Array(n).fill(0));
-    for (let i = 0; i < n; i++) for (let j = i; j < n; j++) {
-      const [si, sj] = match(STRATS[i], STRATS[j], rng);
-      M[i][j] = si; M[j][i] = sj;
-    }
-    const totals = M.map(row => row.reduce((a, b) => a + b, 0) / n);
-    const order = totals.map((_, i) => i).sort((a, b) => totals[b] - totals[a]);
-    resRef.current = { M, totals, order };
-    setTick(v => v + 1); draw();
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !resRef.current) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const { M, totals, order } = resRef.current, n = STRATS.length;
-    // ranked scoreboard (left)
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("AVERAGE SCORE PER ROUND (ranked)", 20, 22);
-    const maxT = Math.max(...totals, 3), bx = 96, bw = 150, rowH = 30, top = 40;
-    order.forEach((idx, rank) => {
-      const y = top + rank * rowH, s = STRATS[idx];
-      ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "right";
-      ctx.fillText(s.name, bx - 8, y + 13);
-      ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(bx, y, bw, 16);
-      ctx.fillStyle = s.col; ctx.fillRect(bx, y, bw * (totals[idx] / maxT), 16);
-      ctx.fillStyle = "#fff"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-      ctx.fillText(totals[idx].toFixed(2), bx + bw + 6, y + 13);
-    });
-    // matchup matrix (right)
-    const gx = 320, gy = 60, cell = 24;
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.textAlign = "left"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("SCORE vs OPPONENT", gx, 22);
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const v = M[i][j], t = Math.max(0, Math.min(1, (v - 0) / 5));
-      ctx.fillStyle = `rgb(${Math.round(20 + (1 - t) * 60)},${Math.round(40 + t * 150)},${Math.round(70 + t * 60)})`;
-      ctx.fillRect(gx + j * cell, gy + i * cell, cell - 1, cell - 1);
-    }
-    // labels (row strategy initials)
-    ctx.font = "8px JetBrains Mono, monospace"; ctx.textAlign = "right";
-    for (let i = 0; i < n; i++) { ctx.fillStyle = STRATS[i].col; ctx.fillText(STRATS[i].name.slice(0, 4), gx - 3, gy + i * cell + 15); }
-    ctx.save(); ctx.textAlign = "left";
-    for (let j = 0; j < n; j++) { ctx.fillStyle = STRATS[j].col; ctx.translate(gx + j * cell + 16, gy - 4); ctx.rotate(-Math.PI / 4); ctx.fillText(STRATS[j].name.slice(0, 4), 0, 0); ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0); }
-    ctx.restore();
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("row = me, column = opponent", gx, gy + n * cell + 16);
-    ctx.fillText("greener = I score more", gx, gy + n * cell + 29);
-    ctx.fillText("nice + reciprocal strategies rise to the top", 20, top + n * rowH + 18);
-  }
-
-  function handleRerun() { setSeed(s => s + 1); }
+  const [seed, setSeed] = _useState(1);
+  const t = _useMemo(() => tournament(rounds, noise, seed), [rounds, noise, seed]), end = t.pop[GENS], lead = end.indexOf(Math.max(...end));
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    run();
-  }, []);
-  _useEffect(() => { run(); }, [seed, rounds, noise]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (s, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(s, x, y); };
+    write("POINTS PER ROUND AGAINST ALL SEVEN", 0, 11); t.order.forEach((i, k) => { const p = PLAYERS[i], y = 24 + k * 30; write(p.name, 0, y + 10, p.col, "600 11px JetBrains Mono, monospace"); write(p.rule, 0, y + 21); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(128, y, 210, 22); ctx.fillStyle = p.col; ctx.globalAlpha = 0.85; ctx.fillRect(128, y, 210 * t.score[i] / 4.5, 22); ctx.globalAlpha = 1; write(t.score[i].toFixed(2), 346, y + 15, "#e2e8f0", "600 12px JetBrains Mono, monospace"); });
+    const X = 488, C = 30; write("ROW AGAINST COLUMN: POINTS PER ROUND OF THE ROW", 400, 11); t.order.forEach((i, a) => { write(PLAYERS[i].name.replace("Tit for two tats", "Two tats"), X - 6, 24 + a * C + 19, PLAYERS[i].col, undefined, "right"); t.order.forEach((j, b) => { const v = t.M[i][j], q = Math.max(0, Math.min(1, v / 5)); ctx.fillStyle = v >= 3 ? `rgba(52,211,153,${0.25 + (q - 0.6) * 1.8})` : v >= 1.6 ? "rgba(148,163,184,0.22)" : `rgba(248,113,113,${0.2 + (1.6 - v) * 0.3})`; ctx.fillRect(X + b * C + 1, 24 + a * C + 1, C - 2, C - 2); write(v.toFixed(1), X + b * C + C / 2, 24 + a * C + 18, "#e2e8f0", undefined, "center"); }); });
+    const x0 = 36, x1 = W - 132, y0 = 264, y1 = H - 26, SX = (g) => x0 + g / GENS * (x1 - x0), SY = (v) => y1 - v * (y1 - y0); write("IF GOOD STRATEGIES GET MORE FOLLOWERS: SHARE OF EACH OVER 60 GENERATIONS", 0, 252); const low = t.pop.map(() => 0); [...t.order].reverse().forEach((i) => { ctx.fillStyle = PLAYERS[i].col; ctx.globalAlpha = 0.85; ctx.beginPath(); t.pop.forEach((p, g) => ctx.lineTo(SX(g), SY(low[g] + p[i]))); for (let g = GENS; g >= 0; g--) ctx.lineTo(SX(g), SY(low[g])); ctx.fill(); ctx.globalAlpha = 1; const m = low[GENS] + end[i] / 2; if (end[i] > 0.05) write(PLAYERS[i].name + " " + Math.round(100 * end[i]) + "%", x1 + 6, SY(m) + 3, PLAYERS[i].col); t.pop.forEach((p, g) => { low[g] += p[i]; }); });
+    write("start", x0, y1 + 13); write("60 generations", x1, y1 + 13, undefined, undefined, "right"); write("100%", x0 - 6, y0 + 4, undefined, undefined, "right"); write("0%", x0 - 6, y1 + 3, undefined, undefined, "right");
+  }, [t]);
 
-  const res = resRef.current;
-  const winner = res ? STRATS[res.order[0]].name : "-";
-  const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// ROUNDS PER MATCH" min={1} max={200} step={1} value={rounds} onChange={setRounds}
-        help="Length of each iterated game. With 1 round it's one-shot PD and defection (AllD) wins; as rounds grow, reciprocity pays and TitForTat-style strategies overtake it. The 'shadow of the future' is what makes cooperation rational." />
-      <Slider label="// EXECUTION NOISE" min={0} max={0.2} step={0.01} value={noise} onChange={setNoise}
-        help="Probability each intended move is flipped by mistake. Noise punishes unforgiving strategies: Grim never recovers from an accidental defection, while forgiving strategies (TF2T) regain cooperation." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={handleRerun} primary>RE-RUN</DemoButton>
-        <DemoButton onClick={() => { setRounds(1); }}>ONE-SHOT</DemoButton>
-        <DemoButton onClick={() => { setRounds(60); setNoise(0); }}>RESET</DemoButton>
+      <Slider label="// ROUNDS PER MATCH" min={1} max={200} step={1} value={rounds} onChange={setRounds} help="How often two players meet. With 1 there is no future to protect." />
+      <Slider label="// MISTAKES" min={0} max={0.2} step={0.01} value={noise} onChange={setNoise} tone="violet" help="Chance that a move comes out the wrong way by accident." />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>PLAY AGAIN</DemoButton>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="TOURNAMENT WINNER" value={PLAYERS[t.order[0]].name} accent={PLAYERS[t.order[0]].col} />
+        <StatReadout label="LAST PLACE" value={PLAYERS[t.order[6]].name} accent={PLAYERS[t.order[6]].col} />
+        <StatReadout label="LARGEST GROUP AT THE END" value={PLAYERS[lead].name} accent={PLAYERS[lead].col} />
+        <StatReadout label="ALWAYS MEAN AT THE END" value={Math.round(100 * end[6]) + "%"} accent="#fb923c" />
+        <StatReadout label="COOPERATIVE MOVES" value={Math.round(100 * t.coop) + "%"} accent="#34d399" />
       </div>
-      <StatReadout label="TOURNAMENT WINNER" value={winner} accent="#34d399" />
-      <Legend items={STRATS.map(s => ({ color: s.col, label: s.name }))} />
+      <Legend items={[{ color: "#34d399", label: "3 or more points" }, { color: "#f87171", label: "exploited or at war" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        In a single prisoner's dilemma, defecting is the dominant move, yet when the
-        same players meet <i>repeatedly</i>, cooperation can win. This is Robert
-        Axelrod's famous tournament: every strategy plays a long iterated game against
-        every other, and total score decides the champion. The payoffs reward mutual
-        defection least and mutual cooperation handsomely, but tempt each side to
-        defect on a cooperator.
-      </DemoP>
-      <DemoP>
-        The repeated result is one of the most cited findings in social science.{" "}
-        <b>TitForTat</b>, which cooperates first then mirrors your opponent, tends to
-        win, because it is:
+        Two players choose at the same time. If both cooperate, each gets 3 points. If both
+        defect, each gets 1. If only one defects, that one gets 5 and the other gets nothing.
+        In a <b>single</b> game defecting is always better.
       </DemoP>
       <DemoUL>
-        <DemoLI><b>Nice</b>, since it never defects first.</DemoLI>
-        <DemoLI><b>Retaliatory</b>, since it punishes defection.</DemoLI>
-        <DemoLI><b>Forgiving</b>, since it returns to cooperation.</DemoLI>
+        <DemoLI>
+          If the same two meet <b>again and again</b>, a defection can be answered. Being mean
+          then costs more than it brings.
+        </DemoLI>
+        <DemoLI>
+          The strategies at the top never defect first, but they <b>hit back</b>. “Always
+          nice” does not, and pays for it.
+        </DemoLI>
+        <DemoLI>
+          No strategy is the best in every group. The result depends on <b>who else</b> takes
+          part.
+        </DemoLI>
       </DemoUL>
       <DemoP>
-        Drop ROUNDS to <b>1</b> and the order inverts, with AllD winning the one-shot
-        game. Add <b>noise</b> and unforgiving <b>Grim</b> collapses, since one
-        accidental defection makes it defect forever, while forgiving strategies
-        recover. The matrix on the right shows who exploits whom.
+        The lower picture goes one step further. Strategies that do well get more followers.
+        “Always mean” lives on those it can exploit. When they are gone, it dies out as well.
       </DemoP>
     </>
   );
@@ -178,8 +111,9 @@ function PdTournamentDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Iterated Prisoner's Dilemma Tournament"
-      subtitle="Run Axelrod's round-robin and watch nice, reciprocal strategies beat pure defection."
+      subtitle="When does it pay to be nice?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -187,5 +121,28 @@ function PdTournamentDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Seven strategies play the prisoner's dilemma against each other many times.","The table shows how many points the row player gets against each column.","The lower picture shows what happens if successful strategies get more followers."],
+  tries: [
+    { ask: "Who wins if they meet again and again?",
+      set: { "// ROUNDS PER MATCH": 60, "// MISTAKES": 0 }, do: [], after: 400, check: ["ALWAYS MEAN AT THE END < 5", "LAST PLACE = Random"],
+      see: "The top places go to strategies that never defect first. “Always mean” dies out.",
+      why: "Nice strategies earn 3 points per round with each other. “Always mean” gets 5 once and then only 1." },
+    { ask: "And if they meet only once?",
+      set: { "// ROUNDS PER MATCH": 1, "// MISTAKES": 0 }, do: [], after: 400, check: ["TOURNAMENT WINNER = Always mean", "ALWAYS MEAN AT THE END > 80"],
+      see: "“Always mean” wins and takes over the whole population.",
+      why: "Without a next round nobody can answer. Defecting pays more, whatever the other one does." },
+    { ask: "What do mistakes change?",
+      set: { "// ROUNDS PER MATCH": 60, "// MISTAKES": 0.05 }, do: [], after: 400, check: ["LARGEST GROUP AT THE END = Tit for two tats"],
+      see: "Grim may still win the tournament, but in the long run the forgiving strategy has the largest group.",
+      why: "One accident starts a war between two unforgiving players. A strategy that overlooks one slip gets back to cooperation." },
+  ],
+  math: [String.raw`T > R > P > S, \qquad 2R > T + S, \qquad \delta \ge \frac{T - R}{T - P} \;\Rightarrow\; \text{cooperation can last}`, "Here T = 5, R = 3, P = 1, S = 0. If the chance δ of another round is at least 0.5, Grim makes cooperation worthwhile."],
+  trap: "Saying that tit for tat is the best strategy. It never beats anyone in a single match, and here it does not even win. It does well because it gets good results with many different partners.",
+  say: "Axelrod's lesson was: be nice, hit back, forgive and be clear. The result depends on the field, the number of rounds and the noise. With noise, generous strategies do better.",
+};
 
 window.mountDemo(<PdTournamentDemo />);

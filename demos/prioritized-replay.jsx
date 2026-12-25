@@ -10,221 +10,113 @@
 // transitions. Two learners share the same buffer and differ only in sampling.
 // Real TD value learning; priorities and IS weights computed exactly.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, ControlGroup, Legend, SegmentedControl,
 } = window;
 
-const CW = 320, CH = 250;
-const MAXU = 400;       // updates plotted
-const PEPS = 0.01;      // priority floor
-
-function rng(a) { return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const W = 720, H = 430, GAMMA = 0.95, CROWD = 40, FLOOR = 0.01, COPIES = 8;
+const VIO = "#c084fc", GRAY = "#94a3b8";
+// Step i leads to i + 1 and pays nothing, only the last one pays 1. With "luck", one of eight
+// recorded steps per place also paid a small jackpot.
+const reward = (N, i, k, lucky) => (i === N - 1 ? 1 : 0) + (lucky && k === 0 ? 0.4 : 0);
+function exact(N, lucky) { const v = new Array(N).fill(0); for (let i = N - 1; i >= 0; i--) v[i] = (i === N - 1 ? 1 : GAMMA * v[i + 1]) + (lucky ? 0.4 / COPIES : 0); return v; }
+const newRun = (N, lucky, seed) => ({ V: new Array(N).fill(0), pr: new Array(N * (lucky ? COPIES : 1)).fill(1), last: -1, r: window.repeatableRandom(seed) });
+function update(s, prioritized, { N, lucky, alpha, beta, lr, refresh }) {
+  const K = lucky ? COPIES : 1, { V, pr, r } = s, td = (j) => { const i = (j / K) | 0; return reward(N, i, j % K, lucky) + (i === N - 1 ? 0 : GAMMA * V[i + 1]) - V[i]; };
+  let j = (r() * pr.length) | 0, w = 1;
+  if (prioritized) { const p = pr.map((v) => v ** alpha); let u = r() * p.reduce((a, b) => a + b, 0); j = 0; while (j < p.length - 1 && u > p[j]) u -= p[j++]; if (beta) w = (Math.min(...p) / p[j]) ** beta; }
+  const i = (j / K) | 0; V[i] += lr * w * td(j); pr[j] = Math.abs(td(j)) + FLOOR; s.last = i;
+  // The step before i now has a different error, too. Plain prioritized replay does not notice that.
+  if (refresh && i) for (let k = 0; k < K; k++) pr[(i - 1) * K + k] = Math.abs(td((i - 1) * K + k)) + FLOOR;
+}
+const rms = (V, T) => Math.sqrt(V.reduce((s, v, i) => s + (v - T[i]) ** 2, 0) / V.length);
 
 function PrioritizedReplayDemo() {
-  const cvRef = _useRef(null);
+  const canvasRef = _useRef(null), run = _useRef(null);
   const [N, setN] = _useState(15);
   const [alpha, setAlpha] = _useState(0.8);
   const [beta, setBeta] = _useState(0);
-  const [refresh, setRefresh] = _useState(false);
   const [lr, setLr] = _useState(0.6);
-  const [speed, setSpeed] = _useState(40);
+  const [refresh, setRefresh] = _useState(false);
+  const [lucky, setLucky] = _useState(false);
   const [running, setRunning] = _useState(false);
-  const [updates, setUpdates] = _useState(0);
-  const [eP, setEP] = _useState(0);
-  const [eU, setEU] = _useState(0);
-
-  const aRef = _useRef(alpha), bRef = _useRef(beta), lRef = _useRef(lr), spRef = _useRef(speed), reRef = _useRef(refresh);
-  _useEffect(() => { reRef.current = refresh; }, [refresh]);
-  _useEffect(() => { aRef.current = alpha; }, [alpha]);
-  _useEffect(() => { bRef.current = beta; }, [beta]);
-  _useEffect(() => { lRef.current = lr; }, [lr]);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  const GAMMA = 0.95;
-  const stRef = _useRef(null);
-  function vtrue(i) { return Math.pow(GAMMA, (N - 1) - i); }
-  function init() {
-    const mk = () => ({ V: new Array(N).fill(0), pr: new Array(N).fill(1), last: -1 });
-    stRef.current = { pri: mk(), uni: mk(), rand: rng(2024), updates: 0, histP: [], histU: [] };
-    setUpdates(0); setEP(0); setEU(0);
-  }
-  function rms(V) { let s = 0; for (let i = 0; i < N; i++) { const d = V[i] - vtrue(i); s += d * d; } return Math.sqrt(s / N); }
-
-  // transition i: from state i. i<N-1: r=0,next=i+1; i=N-1: r=1, terminal.
-  function tdError(V, i) { const r = i === N - 1 ? 1 : 0; const vn = i === N - 1 ? 0 : V[i + 1]; return r + GAMMA * vn - V[i]; }
-
-  function updateAgent(ag, prioritized) {
-    const rand = stRef.current.rand;
-    let i, isw = 1;
-    if (prioritized) {
-      const a = aRef.current; let tot = 0; const w = new Array(N);
-      for (let k = 0; k < N; k++) { w[k] = Math.pow(ag.pr[k], a); tot += w[k]; }
-      let x = rand() * tot, acc = 0; i = N - 1;
-      for (let k = 0; k < N; k++) { acc += w[k]; if (x <= acc) { i = k; break; } }
-      const P = w[i] / tot; isw = Math.pow(N * P, -bRef.current);
-      // normalize by max possible weight (min P) for stability
-      let minP = 1; for (let k = 0; k < N; k++) minP = Math.min(minP, w[k] / tot);
-      const wmax = Math.pow(N * minP, -bRef.current); isw /= wmax;
-    } else { i = Math.floor(rand() * N); }
-    const d = tdError(ag.V, i);
-    ag.V[i] += lRef.current * isw * d;
-    ag.pr[i] = Math.abs(tdError(ag.V, i)) + PEPS; // refresh this transition's priority
-    // Changing V[i] also changed the error of the transition that leads INTO i, but plain
-    // PER does not know that until it happens to sample it. Refreshing it here is what
-    // prioritized sweeping adds.
-    if (prioritized && reRef.current && i > 0) ag.pr[i - 1] = Math.abs(tdError(ag.V, i - 1)) + PEPS;
-    ag.last = i;
-  }
-
-  function tick() {
-    const st = stRef.current;
-    updateAgent(st.pri, true);
-    updateAgent(st.uni, false);
-    st.updates++;
-    if (st.histP.length < MAXU) { st.histP.push(rms(st.pri.V)); st.histU.push(rms(st.uni.V)); }
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
-    ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const st = stRef.current; if (!st) return;
-    const padL = 8, padR = 8, w = CW - padL - padR;
-    const cw = w / N;
-    // chain values (prioritized agent)
-    const vy0 = 18, vy1 = 70;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("value V along chain (violet) vs true (line): prioritized learner", padL, vy0 - 5);
-    for (let i = 0; i < N; i++) {
-      const x = padL + i * cw, h = Math.max(0, Math.min(1, st.pri.V[i])) * (vy1 - vy0);
-      ctx.fillStyle = i === N - 1 ? "rgba(52,211,153,0.5)" : "rgba(168,85,247,0.7)";
-      ctx.fillRect(x + 0.5, vy1 - h, cw - 1, h);
-    }
-    ctx.strokeStyle = "rgba(203,213,225,0.7)"; ctx.lineWidth = 1.2; ctx.beginPath();
-    for (let i = 0; i < N; i++) { const x = padL + i * cw + cw / 2, y = vy1 - vtrue(i) * (vy1 - vy0); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke();
-    ctx.fillStyle = "#34d399"; ctx.textAlign = "center"; ctx.fillText("goal", padL + (N - 0.5) * cw - cw / 2, vy1 + 9);
-
-    // priority bars
-    const py0 = 96, py1 = 138;
-    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.fillText("buffer priority |TD error|^α  (last sampled = gold)", padL, py0 - 5);
-    let pmax = 1e-6; for (let i = 0; i < N; i++) pmax = Math.max(pmax, st.pri.pr[i]);
-    for (let i = 0; i < N; i++) {
-      const x = padL + i * cw, h = (st.pri.pr[i] / pmax) * (py1 - py0);
-      ctx.fillStyle = i === st.pri.last ? "#fbbf24" : "#60a5fa"; ctx.fillRect(x + 0.5, py1 - h, cw - 1, h);
-    }
-
-    // RMS curve
-    const ry0 = 162, ry1 = CH - 16, rx0 = 30, rx1 = CW - 8;
-    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.beginPath(); ctx.moveTo(rx0, ry0); ctx.lineTo(rx0, ry1); ctx.lineTo(rx1, ry1); ctx.stroke();
-    let emax = 0.001; for (const v of st.histU) emax = Math.max(emax, v); for (const v of st.histP) emax = Math.max(emax, v); emax *= 1.05;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("RMS value error vs replay updates", rx0 + 2, ry0 - 4);
-    ctx.textAlign = "right"; ctx.fillText(emax.toFixed(2), rx0 - 3, ry0 + 4); ctx.fillText("0", rx0 - 3, ry1);
-    const plot = (h, col) => { if (h.length < 2) return; ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.beginPath(); h.forEach((v, i) => { const x = rx0 + (i / (MAXU - 1)) * (rx1 - rx0); const y = ry1 - (v / emax) * (ry1 - ry0); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }); ctx.stroke(); };
-    plot(st.histU, "#94a3b8");
-    plot(st.histP, "#a855f7");
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, [N]);
+  const [seed, setSeed] = _useState(1);
+  const [, setTick] = _useState(0);
+  const key = [N, alpha, beta, lr, refresh, lucky, seed].join("/"); if (!run.current || run.current.key !== key) run.current = { key, n: 0, hist: [[], []], sets: [0, 1].map((m) => Array.from({ length: CROWD }, (_, k) => newRun(N, lucky, seed * 1000 + 2 * k + m))) };
+  const s = run.current, T = _useMemo(() => exact(N, lucky), [N, lucky]), P = { N, lucky, alpha, beta, lr, refresh };
+  const go = (n) => { const s = run.current; for (let i = 0; i < n; i++) { s.sets.forEach((set, m) => set.forEach((q) => update(q, m === 0, P))); s.n++; if (s.n % 5 === 0) s.sets.forEach((set, m) => s.hist[m].push(set.reduce((a, q) => a + rms(q.V, T), 0) / CROWD)); } };
+  const err = [0, 1].map((m) => s.sets[m].reduce((a, q) => a + rms(q.V, T), 0) / CROWD), hit = [0, 1].map((m) => { const i = s.hist[m].findIndex((v) => v < 0.1); return i < 0 ? "not yet" : ((i + 1) * 5).toLocaleString(); });
 
   _useEffect(() => {
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const PW = 344, K = lucky ? COPIES : 1, top = Math.max(1.2, ...T, ...s.sets.map((q) => Math.max(...q[0].V))) * 1.05;
+    s.sets.forEach((set, m) => {
+      const q = set[0], ox = m ? W - PW : 0, bw = PW / N, base = 138, c = m ? GRAY : VIO, Y = (v) => base - Math.max(0, v) / top * 112; write(m ? "UNIFORM: ANY STEP WITH EQUAL CHANCE" : "PRIORITIZED: SURPRISING STEPS FIRST", ox, 11, c);
+      q.V.forEach((v, i) => { ctx.fillStyle = q.last === i ? "#fbbf24" : c; ctx.globalAlpha = 0.85; ctx.fillRect(ox + i * bw + 1, Y(v), bw - 2, base - Y(v)); ctx.globalAlpha = 1; ctx.fillStyle = "#34d399"; ctx.fillRect(ox + i * bw + 1, Y(T[i]) - 1, bw - 2, 2); }); ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ox, base); ctx.lineTo(ox + PW, base); ctx.stroke(); write("start", ox, base + 11); write("reward", ox + PW, base + 11, "#34d399", undefined, "right");
+      const p = m ? q.pr.map(() => 1) : q.pr.map((v) => v ** alpha), sum = p.reduce((a, b) => a + b, 0), share = Array.from({ length: N }, (_, i) => p.slice(i * K, i * K + K).reduce((a, b) => a + b, 0) / sum), mx = Math.max(0.2, ...share); write("CHANCE TO BE REPLAYED NEXT", ox, 172); share.forEach((v, i) => { ctx.fillStyle = "#60a5fa"; const h = v / mx * 42; ctx.fillRect(ox + i * bw + 1, 224 - h, bw - 2, h); });
+    });
+    const n = Math.max(600, s.n), mx = Math.max(0.8, ...s.hist[0], ...s.hist[1]), a = window.drawAxes(ctx, [36, 256, W - 8, H - 26], { x: [0, n], y: [0, mx], xTicks: window.niceTicks(0, n, 6), xFmt: (v) => v.toLocaleString(), yTicks: window.niceTicks(0, mx, 4), xLabel: "updates" }); write("DISTANCE FROM THE EXACT VALUES, AVERAGE OF 40 RUNS EACH", 0, 243); ctx.strokeStyle = "#34d399"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(36, a.sy(0.1)); ctx.lineTo(W - 8, a.sy(0.1)); ctx.stroke(); ctx.setLineDash([]);
+    [1, 0].forEach((m) => { ctx.strokeStyle = m ? GRAY : VIO; ctx.lineWidth = 2.4; ctx.beginPath(); s.hist[m].forEach((v, i) => ctx.lineTo(a.sx((i + 1) * 5), a.sy(v))); ctx.stroke(); });
+  });
+  _useEffect(() => {
     if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => {
-      if (!alive) return;
-      const interval = 1000 / Math.max(1, spRef.current);
-      if (t - last > interval) {
-        last = t; const burst = Math.max(1, Math.round(spRef.current / 8));
-        for (let i = 0; i < burst; i++) if (stRef.current.histP.length < MAXU) tick();
-        const st = stRef.current; setUpdates(st.updates); setEP(st.histP[st.histP.length - 1] || 0); setEU(st.histU[st.histU.length - 1] || 0);
-        draw();
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  // Every state value the loop reads is listed, so a slider moved mid-run takes effect.
-  }, [running, N]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const k = due(t, 60); go(k); if (k) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, key]);
 
-  const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * 1.5, maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "prioritized", color: "#a855f7" },
-        { label: "uniform", color: "#94a3b8" },
-        { label: "priority", color: "#60a5fa" },
-        { label: "last sampled", color: "#fbbf24" },
-      ]} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// PRIORITIZATION α" min={0} max={1} step={0.05} value={alpha} onChange={setAlpha} tone="violet"
-        help="How sharply sampling favors high-TD-error transitions. α=0 is uniform replay; α=1 samples strictly in proportion to error. The higher it is, the more the prioritized learner focuses on the moving 'frontier' of surprise." />
-      <Slider label="// IS CORRECTION β" min={0} max={1} step={0.05} value={beta} onChange={setBeta}
-        help="Importance-sampling exponent that undoes the bias from non-uniform sampling: w=(N·P)^(-β). β=0 leaves the bias in; β=1 fully corrects it. The weights only ever shrink a step, so raising β slows this learner down. Real PER anneals β toward 1 over training." />
-      <Slider label="// CHAIN LENGTH" min={6} max={30} step={1} value={N} onChange={setN} tone="blue"
-        help="States between start and the single rewarding goal transition. Longer chains make reward sparser, so uniform sampling wastes more updates. Rebuilds." />
-      <Slider label="// LEARNING RATE" min={0.1} max={1} step={0.05} value={lr} onChange={setLr} tone="blue"
-        help="TD step size, shared by both learners so sampling is the only difference." />
-      <Toggle label="// REFRESH THE STATE BEFORE" checked={refresh} onChange={setRefresh} tone="violet"
-        help="Plain PER updates a priority only when that transition is sampled, so the state before the one just fixed keeps an out-of-date low priority. On, that one is refreshed too, which is the idea behind prioritized sweeping." />
-      <Slider label="// SPEED" min={4} max={160} value={speed} onChange={setSpeed} suffix=" /s"
-        help="Replay updates per second. Visual pacing only." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet">{running ? "PAUSE" : "REPLAY"}</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "REPLAY"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(600); setTick((v) => v + 1); }}>600 UPDATES</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>
+      <Slider label="// PRIORITIZATION α" min={0} max={1} step={0.05} value={alpha} onChange={setAlpha} tone="violet" help="0: all steps have the same chance. 1: the chance follows the size of the surprise." />
+      <Slider label="// CORRECTION β" min={0} max={1} step={0.05} value={beta} onChange={setBeta} help="Makes the learning step smaller for steps that are replayed often. 1 corrects fully." />
+      <Toggle label="// UPDATE THE STEP BEFORE, TOO" checked={refresh} onChange={setRefresh} help="After a change, also measure again how surprising the step leading there is." />
+      <Toggle label="// SOME STEPS PAID BY LUCK" checked={lucky} onChange={setLucky} help="At every place, one of eight recorded steps also paid a jackpot of 0.4." />
+      <Slider label="// LEARNING RATE" min={0.05} max={1} step={0.05} value={lr} onChange={setLr} help="How far a value moves toward its new estimate." />
+      <Slider label="// LENGTH OF THE PATH" min={6} max={30} step={1} value={N} onChange={setN} tone="violet" help="How many steps lie between the start and the reward." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="UPDATES" value={updates} accent="var(--dim)" />
-        <StatReadout label="CHAIN" value={N} accent="var(--blue-lt)" />
-        <StatReadout label="PRIORITIZED ERROR" value={eP.toFixed(3)} accent="#a855f7" />
-        <StatReadout label="UNIFORM ERROR" value={eU.toFixed(3)} accent="#94a3b8" />
+        <StatReadout label="PRIORITIZED ERROR" value={err[0].toFixed(3)} accent={VIO} />
+        <StatReadout label="UNIFORM ERROR" value={err[1].toFixed(3)} accent={GRAY} />
+        <StatReadout label="BELOW 0.1 AFTER, PRIORITIZED" value={hit[0]} accent={VIO} />
+        <StatReadout label="BELOW 0.1 AFTER, UNIFORM" value={hit[1]} accent={GRAY} />
+        <StatReadout label="UPDATES" value={s.n.toLocaleString()} />
       </div>
+      <Legend items={[{ color: "#34d399", label: "exact value" }, { color: "#fbbf24", label: "replayed last" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Both learners replay the <i>same</i> buffer of transitions and run the same TD
-        update. They differ only in <b>which transition they pick</b>. Uniform replay
-        in gray draws at random, so on a sparse-reward chain it spends almost every
-        update re-confirming transitions it already has right. <b>Prioritized</b>{" "}
-        replay in violet samples in proportion to <b>|TD error|</b>, meaning surprise,
-        and the priority bars show where that surprise currently lives.
+        An agent has recorded a walk of 15 steps. Only the last step brought a reward. Now it
+        replays the recording to learn how good each place is. Which step should it replay
+        next?
       </DemoP>
-      <DemoP>The result is a <b>backward sweep</b>:</DemoP>
       <DemoUL>
         <DemoLI>
-          At first only the goal transition has any error.
+          At first only the <b>last step</b> is surprising. All others say “nothing
+          happened”, which the agent already believes.
         </DemoLI>
         <DemoLI>
-          Fixing it makes the state before it the new surprise, so value marches back
-          from the goal.
+          Once the last place has a value, the step before it becomes surprising. The news
+          moves <b>backward</b>, one place at a time.
         </DemoLI>
         <DemoLI>
-          Over many runs of this chain, prioritized needs about a quarter fewer updates
-          than uniform to get the error under 0.1.
+          Prioritized replay picks the steps with the <b>largest surprise</b>, so it follows
+          the news. Uniform replay hits the right step only by chance.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Why not more? Because stored priorities go <b>stale</b>. Fixing a state changes
-        the error of the one before it, but plain PER only finds out when it samples that
-        one again. Turn on <b>REFRESH THE STATE BEFORE</b> and the saving grows to about
-        half.
-      </DemoP>
-      <DemoP>
-        <b>β</b> costs speed. This chain is deterministic, so there is no sampling bias
-        to correct and the importance weights only shrink the steps: by β = 0.5
-        prioritized is no faster than uniform, and at 1 it is far slower. The correction
-        pays for itself when rewards and transitions are noisy. <b>α = 0</b> turns
-        prioritized back into uniform, so the two learn at the same rate.
+        The stored surprises get <b>out of date</b>, because every change also affects the
+        step before. That costs part of the gain. And lucky rewards look surprising again
+        and again. Without the correction β they are replayed too often, and the values
+        become too high.
       </DemoP>
     </>
   );
@@ -251,12 +143,36 @@ function PrioritizedReplayDemo() {
   );
 
   return (
-    <DemoLayout title="Prioritized Experience Replay"
-      subtitle="Replay surprising transitions first. Sampling by TD error sweeps value back from a sparse reward in fewer updates than uniform replay, until stale priorities get in the way."
+    <DemoLayout
+      guide={GUIDE} title="Prioritized Experience Replay"
+      subtitle="Which memories are worth replaying?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["The bars show the learned value of each place on a path. Green lines mark the exact values.","The blue bars show how likely each step is to be replayed next.","The chart compares both ways, averaged over 40 runs each."],
+  tries: [
+    { ask: "Do surprising steps teach faster?",
+      set: {  }, do: ["RESET", "600 UPDATES"], after: 400, check: ["BELOW 0.1 AFTER, PRIORITIZED < 340", "BELOW 0.1 AFTER, UNIFORM > 340"],
+      see: "The violet line reaches the green mark after about a quarter fewer updates.",
+      why: "The news about the reward moves backward from the end. Prioritized replay looks where something has just changed." },
+    { ask: "Why is the gain not larger?",
+      set: { "// UPDATE THE STEP BEFORE, TOO": true }, do: ["RESET", "600 UPDATES"], after: 400, check: ["BELOW 0.1 AFTER, PRIORITIZED < 230"],
+      see: "Now it needs only about half as many updates as uniform replay.",
+      why: "Each update also makes the step before it surprising, but the stored number does not know that yet. Measuring it again removes the delay." },
+    { ask: "Can surprise mislead?",
+      set: { "// SOME STEPS PAID BY LUCK": true, "// LEARNING RATE": 0.2 }, do: ["RESET", "600 UPDATES", "600 UPDATES", "600 UPDATES", "600 UPDATES", "600 UPDATES"], after: 400, check: ["PRIORITIZED ERROR > 0.25", "UNIFORM ERROR < 0.15"],
+      see: "The violet bars end above the green lines. Set the correction β to 0.7 and press Replay again: they come down.",
+      why: "A lucky jackpot stays surprising forever and is replayed too often. β makes the learning step for such memories smaller." },
+  ],
+  math: [String.raw`P(i) = \frac{|\delta_i|^{\alpha}}{\sum_k |\delta_k|^{\alpha}}, \qquad w_i = \left(\frac{1}{N\,P(i)}\right)^{\beta} \Big/ \max_j w_j`, "Surprising steps are drawn more often. The weight w makes their learning step smaller, so that they do not count too much."],
+  trap: "Leaving out the correction because the first results look faster. With random rewards, the values then settle at the wrong level.",
+  say: "Prioritized replay draws by TD error with a sum tree in O(log N). α sets how strong the preference is. β corrects the bias and is usually raised to 1 by the end of training.",
+};
 
 window.mountDemo(<PrioritizedReplayDemo />);

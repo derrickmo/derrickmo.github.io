@@ -14,230 +14,110 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, SegmentedControl, Toggle,
 } = window;
 
-const CW = 330, CH = 250;
-const NA = 41;                 // atoms
-const VMIN = -1.25, VMAX = 1.25;
-const DZ = (VMAX - VMIN) / (NA - 1);
-const ATOMS = Array.from({ length: NA }, (_, j) => VMIN + j * DZ);
-
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-function zeros() { return new Float64Array(NA); }
-// project a point value v onto the atom support -> categorical mass
-function projDelta(v) {
-  const m = zeros(); const cv = Math.max(VMIN, Math.min(VMAX, v));
-  const b = (cv - VMIN) / DZ, l = Math.floor(b), u = Math.ceil(b);
-  if (l === u) m[l] += 1; else { m[l] += (u - b); m[u] += (b - l); }
-  return m;
+const W = 720, H = 440, LO = 10, HI = 82, NB = 72;   // one box per minute
+const ROADS = [{ name: "HIGHWAY", col: "#60a5fa" }, { name: "CITY ROADS", col: "#fbbf24" }];
+const zeros = () => new Float64Array(NB);
+// Put probability p at x minutes, shared between the two nearest boxes. This is the projection step of C51.
+const drop = (m, x, p) => { const b = Math.max(0, Math.min(NB - 1, x - LO)), l = Math.floor(b), f = b - l; m[l] += p * (1 - f); if (f) m[l + 1] += p * f; };
+const bell = (r) => (r() + r() + r() - 1.5) * 2;   // small spread around 0, never far away
+const firstLeg = (k, r) => (k ? 17 : 10) + bell(r);
+const secondLeg = (k, r, jam) => (k ? 17 + 1.5 * bell(r) : (r() < jam ? 40 + 3 * bell(r) : 10 + bell(r)));
+const newRun = (seed) => ({ r: window.repeatableRandom(seed), n: 0, Z: [0, 1].map(() => [0, 1].map(() => { const z = zeros(); z.fill(1 / NB); return z; })) });
+function trip(s, k, jam, lr) {
+  const [home, half] = s.Z[k], a = zeros(), b = zeros(); drop(b, secondLeg(k, s.r, jam), 1); for (let i = 0; i < NB; i++) half[i] += lr * (b[i] - half[i]);
+  // the distributional Bellman update: the whole curve from halfway, moved by the minutes of the first leg
+  const m = firstLeg(k, s.r); for (let i = 0; i < NB; i++) if (half[i] > 1e-9) drop(a, LO + i + m, half[i]); for (let i = 0; i < NB; i++) home[i] += lr * (a[i] - home[i]);
 }
-// project (scale * src) onto support
-function projScaled(src, scale) {
-  const m = zeros();
-  for (let j = 0; j < NA; j++) {
-    const p = src[j]; if (p < 1e-12) continue;
-    const cv = Math.max(VMIN, Math.min(VMAX, scale * ATOMS[j]));
-    const b = (cv - VMIN) / DZ, l = Math.floor(b), u = Math.ceil(b);
-    if (l === u) m[l] += p; else { m[l] += p * (u - b); m[u] += p * (b - l); }
-  }
-  return m;
-}
-const meanOf = d => { let s = 0; for (let j = 0; j < NA; j++) s += ATOMS[j] * d[j]; return s; };
-const stdOf = d => { const mu = meanOf(d); let s = 0; for (let j = 0; j < NA; j++) s += d[j] * (ATOMS[j] - mu) * (ATOMS[j] - mu); return Math.sqrt(Math.max(0, s)); };
+const mean = (z) => z.reduce((s, p, i) => s + p * (LO + i), 0), late = (z, limit) => z.reduce((s, p, i) => s + (LO + i > limit ? p : 0), 0);
+const worst = (z, q = 0.1) => { let left = q, s = 0; for (let i = NB - 1; i >= 0 && left > 1e-9; i--) { const t = Math.min(left, z[i]); s += t * (LO + i); left -= t; } return s / q; };
 
 function DistributionalRLDemo() {
-  const cvRef = _useRef(null);
-  const [K, setK] = _useState(5);
-  const [gamma, setGamma] = _useState(0.85);
-  const [pWin, setPWin] = _useState(0.5);
-  const [mag, setMag] = _useState(1.0);
-  const [lr, setLr] = _useState(0.05);
-  const [sel, setSel] = _useState(0);
-  const [speed, setSpeed] = _useState(40);
-  const [running, setRunning] = _useState(true);
-  const [eps, setEps] = _useState(0);
-
-  const gRef = _useRef(gamma), pRef = _useRef(pWin), mRef = _useRef(mag), lRef = _useRef(lr), spRef = _useRef(speed);
-  _useEffect(() => { gRef.current = gamma; }, [gamma]);
-  _useEffect(() => { pRef.current = pWin; }, [pWin]);
-  _useEffect(() => { mRef.current = mag; }, [mag]);
-  _useEffect(() => { lRef.current = lr; }, [lr]);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  // exact (true) distributions per state, for the gray overlay
-  const trueZ = _useMemo(() => {
-    const arr = new Array(K);
-    const rewardDist = zeros();
-    const a = projDelta(mag), b = projDelta(-mag);
-    for (let j = 0; j < NA; j++) rewardDist[j] = pWin * a[j] + (1 - pWin) * b[j];
-    arr[K - 1] = rewardDist;
-    for (let k = K - 2; k >= 0; k--) arr[k] = projScaled(arr[k + 1], gamma);
-    return arr;
-  }, [K, gamma, pWin, mag]);
-
-  const stRef = _useRef(null);
-  function init() {
-    const Z = new Array(K); for (let k = 0; k < K; k++) { Z[k] = zeros(); Z[k][Math.floor(NA / 2)] = 1; } // start as δ_0
-    stRef.current = { Z, rand: rng(7), episodes: 0 };
-    setEps(0);
-  }
-
-  function trainStep() {
-    const st = stRef.current, Z = st.Z, al = lRef.current, g = gRef.current;
-    // sample terminal reward, update last state toward proj(delta_r)
-    const r = (st.rand() < pRef.current) ? mRef.current : -mRef.current;
-    const tgt = projDelta(r);
-    const last = K - 1;
-    for (let j = 0; j < NA; j++) Z[last][j] += al * (tgt[j] - Z[last][j]);
-    // bootstrap earlier states from their successor
-    for (let k = K - 2; k >= 0; k--) {
-      const t = projScaled(Z[k + 1], g);
-      for (let j = 0; j < NA; j++) Z[k][j] += al * (t[j] - Z[k][j]);
-    }
-    st.episodes++;
-  }
-
-  function drawHist(ctx, d, x0, y0, w, h, col, overlay) {
-    let mx = 1e-6; for (let j = 0; j < NA; j++) mx = Math.max(mx, d[j], overlay ? overlay[j] : 0);
-    const bw = w / NA;
-    for (let j = 0; j < NA; j++) { const bh = (d[j] / mx) * h; ctx.fillStyle = col; ctx.fillRect(x0 + j * bw, y0 + h - bh, Math.max(1, bw - 0.5), bh); }
-    if (overlay) { ctx.strokeStyle = "rgba(203,213,225,0.8)"; ctx.lineWidth = 1; ctx.beginPath(); for (let j = 0; j < NA; j++) { const yy = y0 + h - (overlay[j] / mx) * h; const xx = x0 + j * bw + bw / 2; if (j === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); } ctx.stroke(); }
-    // zero line
-    const zx = x0 + ((0 - VMIN) / (VMAX - VMIN)) * w; ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.beginPath(); ctx.moveTo(zx, y0); ctx.lineTo(zx, y0 + h); ctx.stroke();
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
-    ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const st = stRef.current; if (!st) return;
-    const Z = st.Z;
-    // sel is clamped back into range by an effect, and effects run AFTER this draw on the
-    // render where K shrank -- so Z[sel] was undefined and drawHist blanked the page the
-    // moment anyone reduced the state count. Index through a clamped copy, exactly as the
-    // Zsel readout below already does.
-    const selK = Math.min(sel, Z.length - 1);
-    // small multiples row
-    const sy0 = 18, sh = 46, pad = 6; const sw = (CW - 12 - (K - 1) * pad) / K;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("return distribution Z(s) per state, shrinking by γ per step back", 6, sy0 - 5);
-    for (let k = 0; k < K; k++) {
-      const x0 = 6 + k * (sw + pad);
-      ctx.fillStyle = k === selK ? "rgba(168,85,247,0.12)" : "transparent"; ctx.fillRect(x0 - 2, sy0 - 2, sw + 4, sh + 14);
-      drawHist(ctx, Z[k], x0, sy0, sw, sh, k === K - 1 ? "#34d399" : "#a855f7", null);
-      ctx.fillStyle = k === selK ? "#fff" : "#64748b"; ctx.textAlign = "center"; ctx.font = "8px monospace";
-      ctx.fillText(k === K - 1 ? "goal" : "s" + k, x0 + sw / 2, sy0 + sh + 10);
-      if (k === selK) { ctx.strokeStyle = "#a855f7"; ctx.strokeRect(x0 - 2, sy0 - 2, sw + 4, sh + 14); }
-    }
-    // big selected histogram
-    const by0 = 96, bh = 110, bx0 = 30, bw = CW - 40;
-    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.fillText("Z(s" + (selK === K - 1 ? "_goal" : selK) + "): learned (violet) vs exact (line)", bx0, by0 - 6);
-    drawHist(ctx, Z[selK], bx0, by0, bw, bh, "rgba(168,85,247,0.8)", trueZ[selK]);
-    // mean marker
-    const mu = meanOf(Z[selK]); const mx = bx0 + ((mu - VMIN) / (VMAX - VMIN)) * bw;
-    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(mx, by0); ctx.lineTo(mx, by0 + bh); ctx.stroke();
-    // Below the axis numbers, not among them: the mean often sits right on the 0 tick.
-    ctx.fillStyle = "#fbbf24"; ctx.textAlign = "center"; ctx.font = "8px monospace"; ctx.fillText("mean = V = " + mu.toFixed(2), Math.max(bx0 + 26, Math.min(bx0 + bw - 26, mx)), by0 + bh + 21);
-    // axis ticks
-    ctx.fillStyle = "#64748b"; ctx.textAlign = "left"; ctx.fillText(VMIN.toFixed(1), bx0, by0 + bh + 11); ctx.textAlign = "right"; ctx.fillText(VMAX.toFixed(1), bx0 + bw, by0 + bh + 11);
-    ctx.textAlign = "center"; ctx.fillText("0", bx0 + ((0 - VMIN) / (VMAX - VMIN)) * bw, by0 + bh + 11);
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, [K]);
-  _useEffect(() => { if (sel > K - 1) setSel(K - 1); }, [K, sel]);
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [jam, setJam] = _useState(0.2);
+  const [limit, setLimit] = _useState(40);
+  const [by, setBy] = _useState("mean");
+  const [lr, setLr] = _useState(0.02);
+  const [running, setRunning] = _useState(false);
+  const [seed, setSeed] = _useState(1);
+  const [, setTick] = _useState(0);
+  if (!run.current || run.current.seed !== seed) { run.current = newRun(seed); run.current.seed = seed; }
+  const s = run.current, go = (n) => { for (let i = 0; i < n; i++) { trip(run.current, 0, jam, lr); trip(run.current, 1, jam, lr); run.current.n++; } };
+  const truth = _useMemo(() => { const r = window.repeatableRandom(99), z = [0, 1].map(() => zeros()); for (let i = 0; i < 20000; i++) for (const k of [0, 1]) drop(z[k], firstLeg(k, r) + secondLeg(k, r, jam), 1 / 20000); return z; }, [jam]);
+  const home = s.Z.map((z) => z[0]), score = { mean, worst, late: (z) => late(z, limit) }[by], pts = home.map(score), pick = pts[0] <= pts[1] ? 0 : 1;
 
   _useEffect(() => {
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    // the map
+    const node = (x, t, c) => { ctx.fillStyle = "#0a1022"; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x - 34, 34, 68, 26, 8); ctx.fill(); ctx.stroke(); write(t, x, 51, "#e2e8f0", "600 11px JetBrains Mono, monospace", "center"); };
+    ROADS.forEach((o, k) => { const on = pick === k && s.n; ctx.strokeStyle = o.col; ctx.globalAlpha = on ? 1 : 0.3; ctx.lineWidth = on ? 4 : 2; ctx.beginPath(); ctx.moveTo(60, 47); ctx.quadraticCurveTo(W / 2, k ? 104 : -10, W - 60, 47); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillStyle = "#0a1022"; ctx.strokeStyle = o.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(W / 2, k ? 75.5 : 18.5, 5, 0, 7); ctx.fill(); ctx.stroke(); write(o.name + (on ? ": CHOSEN" : ""), W / 2, k ? 95 : 8, on ? o.col : "#94a3b8", on ? "600 10px JetBrains Mono, monospace" : undefined, "center"); }); node(36, "home", "#94a3b8"); node(W - 36, "airport", "#94a3b8");
+    // the learned curves
+    const PW = 340; ROADS.forEach((o, k) => [0, 1].forEach((half) => {
+      const ox = half ? W - PW : 0, y0 = 122 + k * 160, z = s.Z[k][half], top = Math.max(0.12, ...z, ...(half ? [] : truth[k])), a = window.drawAxes(ctx, [ox + 6, y0 + 8, ox + PW - 6, y0 + 122], { x: [LO, HI], y: [0, top], xTicks: [10, 20, 30, 40, 50, 60, 70, 80], yTicks: [], xLabel: k ? "minutes" : "" }); write(o.name + (half ? ", FROM HALFWAY" : ", FROM HOME"), ox + 6, y0, o.col);
+      const bw = a.sx(1) - a.sx(0); for (let i = 0; i < NB; i++) { const m = LO + i, bad = !half && m > limit; ctx.fillStyle = bad ? "#f87171" : o.col; ctx.globalAlpha = 0.85; ctx.fillRect(a.sx(m) - bw / 2, a.sy(z[i]), bw - 0.6, y0 + 122 - a.sy(z[i])); ctx.globalAlpha = 1; }
+      if (!half) { ctx.strokeStyle = "rgba(203,213,225,0.7)"; ctx.lineWidth = 1.2; ctx.beginPath(); truth[k].forEach((p, i) => ctx.lineTo(a.sx(LO + i), a.sy(p))); ctx.stroke(); ctx.strokeStyle = "#f87171"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(a.sx(limit + 0.5), y0 + 8); ctx.lineTo(a.sx(limit + 0.5), y0 + 122); ctx.stroke(); ctx.setLineDash([]); const right = limit < 60; write("too late", a.sx(limit + 0.5) + (right ? 5 : -5), y0 + 17, "#f87171", undefined, right ? "left" : "right"); }
+      const mu = mean(z); if (s.n) { ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.moveTo(a.sx(mu), y0 + 110); ctx.lineTo(a.sx(mu) - 5, y0 + 122); ctx.lineTo(a.sx(mu) + 5, y0 + 122); ctx.fill(); }
+    }));
+  });
+  _useEffect(() => {
     if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => {
-      if (!alive) return;
-      const interval = 1000 / Math.max(1, spRef.current);
-      if (t - last > interval) { last = t; const burst = Math.max(1, Math.round(spRef.current / 10)); for (let i = 0; i < burst; i++) trainStep(); setEps(stRef.current.episodes); draw(); }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  // Every state value the loop reads is listed, so a slider moved mid-run takes effect.
-  }, [running, K, sel, trueZ]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const k = due(t, 60); go(k); if (k) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, jam, lr, seed]);
 
-  // redraw when overlay/selection changes while paused
-  _useEffect(() => { if (!running) draw(); /* eslint-disable-next-line */ }, [sel, trueZ, running]);
-
-  const reset = () => { init(); setTimeout(draw, 0); };
-  // Clamp against the array's OWN length, not K. init() rebuilds Z in an effect, so on the
-  // render where K has just grown, K - 1 still points past the end of the previous Z and
-  // meanOf() below read undefined[0]. The array is the authority on its own size.
-  const Zsel = stRef.current ? (stRef.current.Z[Math.min(sel, stRef.current.Z.length - 1)] || zeros()) : zeros();
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * 1.5, maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "learned Z", color: "#a855f7" },
-        { label: "goal (reward dist)", color: "#34d399" },
-        { label: "exact", color: "#cbd5e1" },
-        { label: "mean = V", color: "#fbbf24" },
-      ]} />
-    </div>
-  );
-
+  const pct = (v) => (s.n ? Math.round(100 * v) + "%" : "—");
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// VIEW STATE" min={0} max={K - 1} step={1} value={Math.min(sel, K - 1)} onChange={setSel} tone="violet"
-        help="Which state's return distribution to show enlarged. The goal-adjacent state mirrors the reward distribution; earlier states show it contracted toward 0 by γ for each step of distance." />
-      <Slider label="// WIN PROBABILITY" min={0} max={1} step={0.05} value={pWin} onChange={setPWin}
-        help="Probability the terminal payoff is +magnitude (vs -magnitude). Around 0.5 the return distribution is strongly bimodal: two outcomes with the same mean, which a scalar value would blur into one." />
-      <Slider label="// PAYOFF MAGNITUDE" min={0.3} max={1.1} step={0.05} value={mag} onChange={setMag}
-        help="Size of the two outcomes (±magnitude). Wider payoffs spread the two modes apart, making the shape of the distribution, and the risk it encodes, more pronounced." />
-      <Slider label="// DISCOUNT γ" min={0.6} max={0.97} step={0.01} value={gamma} onChange={setGamma} tone="blue"
-        help="Each step back from the goal, the distributional Bellman backup scales the return distribution by γ, pulling both modes toward 0 and shrinking the spread." />
-      <Slider label="// CHAIN LENGTH" min={2} max={7} step={1} value={K} onChange={setK} tone="blue"
-        help="States from start to goal. More steps means more γ-contractions, so the start state's distribution is squeezed tighter around 0. Rebuilds." />
-      <Slider label="// LEARNING RATE" min={0.01} max={0.2} step={0.01} value={lr} onChange={setLr} tone="blue"
-        help="How fast each categorical distribution moves toward its projected Bellman target. Lower is smoother; the learned bars converge to the gray exact curve either way." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet">{running ? "PAUSE" : "TRAIN"}</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "DRIVE"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(500); setTick((v) => v + 1); }}>500 TRIPS</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>
+      <SegmentedControl label="// CHOOSE THE ROAD WITH" value={by} onChange={setBy} options={[{ value: "mean", label: "Best average" }, { value: "late", label: "Least risk to be late" }, { value: "worst", label: "Best bad day" }]} help="Best bad day compares the average of the slowest 10% of trips." />
+      <Slider label="// CHANCE OF A TRAFFIC JAM" min={0} max={0.6} step={0.05} value={jam} onChange={setJam} help="Only the highway has jams. They cost about 30 minutes." />
+      <Slider label="// MINUTES YOU HAVE" min={25} max={75} step={1} value={limit} onChange={setLimit} tone="violet" help="Everything to the right of the line is too late." />
+      <Slider label="// LEARNING RATE" min={0.005} max={0.2} step={0.005} value={lr} onChange={setLr} help="How much each new trip counts. Large values follow the last few trips." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EPISODES" value={eps} accent="var(--dim)" />
-        <StatReadout label="MEAN (V)" value={meanOf(Zsel).toFixed(2)} accent="#fbbf24" />
-        <StatReadout label="STD (RISK)" value={stdOf(Zsel).toFixed(2)} accent="#a855f7" />
-        <StatReadout label="ATOMS" value={NA} accent="var(--dim)" />
+        <StatReadout label="HIGHWAY AVERAGE" value={s.n ? mean(home[0]).toFixed(1) + " min" : "—"} accent={ROADS[0].col} />
+        <StatReadout label="CITY AVERAGE" value={s.n ? mean(home[1]).toFixed(1) + " min" : "—"} accent={ROADS[1].col} />
+        <StatReadout label="HIGHWAY TOO LATE" value={pct(late(home[0], limit))} accent="#f87171" />
+        <StatReadout label="CITY TOO LATE" value={pct(late(home[1], limit))} accent="#f87171" />
+        <StatReadout label="CHOSEN ROAD" value={s.n ? (pick ? "City roads" : "Highway") : "—"} accent={ROADS[pick].col} />
+        <StatReadout label="TRIPS" value={s.n.toLocaleString()} />
       </div>
+      <Legend items={[{ color: "#cbd5e1", label: "line: exact, triangle: average" }, { color: "#f87171", label: "too late" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Ordinary value learning tracks a single number, the <i>expected</i> return.
-        Distributional RL learns the entire <b>distribution of returns</b> as
-        probabilities over a fixed grid of <b>atoms</b>. Here the only reward is a
-        coin-flip payoff at the goal, so the return distribution of the goal state is
-        genuinely <b>bimodal</b>, in green, and the <b>distributional Bellman
-        backup</b> carries that shape back through the chain, scaling it by γ each
-        step so both modes drift toward 0 and the spread tightens.
+        Two roads lead to the airport. The highway usually takes 20 minutes, but with a jam it
+        takes 50. The city roads always take about 34. Ordinary value learning keeps only{" "}
+        <b>one number</b> per road, the average.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The gold line is the <b>mean</b>, the scalar value a normal agent would
-          learn.
+          The average of the highway is a time that <b>almost never happens</b>. It lies
+          between the good days and the bad days.
         </DemoLI>
         <DemoLI>
-          Set the win probability near 0.5 and it sits at about 0, halfway between
-          two outcomes it never actually produces. The average hides the risk
-          entirely.
+          Distributional learning keeps the <b>whole curve</b>. Then you can also ask how
+          likely it is that you miss your flight.
         </DemoLI>
         <DemoLI>
-          That extra shape is what distributional agents exploit, for more stable
-          learning and for genuinely <b>risk-aware</b> decisions.
+          The curves are learned step by step. The curve from home is the curve from
+          halfway, <b>moved</b> by the minutes of the first part.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The learned violet bars converge to the exact gray curve as it trains.
+        Which road is better depends on the question. For a normal day the average is a good
+        guide. For a flight, the risk counts. Game-playing agents such as C51 still choose by
+        the average, but learn better because the curve gives them more to learn from.
       </DemoP>
     </>
   );
@@ -269,12 +149,36 @@ function DistributionalRLDemo() {
   );
 
   return (
-    <DemoLayout title="Distributional RL (C51)"
-      subtitle="Learn the whole distribution of returns, not just its mean. The distributional Bellman backup carries a bimodal payoff back through the chain, and the scalar value hides it."
+    <DemoLayout
+      guide={GUIDE} title="Distributional RL (C51)"
+      subtitle="Learn all possible outcomes, not only the average"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Two roads lead to the airport. The curves show how long each trip may take.","Red parts are too late. The white triangle marks the average.","The gray line is the exact curve, and the bars are what the agent has learned."],
+  tries: [
+    { ask: "Which road is better on average?",
+      set: {  }, do: ["RESET", "500 TRIPS"], after: 400, check: ["CHOSEN ROAD = Highway", "HIGHWAY TOO LATE > 10"],
+      see: "The highway wins with about 27 minutes. But hardly any trip takes 27 minutes.",
+      why: "Most trips take 20 minutes and some take 50. The average lies between the two hills." },
+    { ask: "Which road would you take to a flight?",
+      set: { "// CHOOSE THE ROAD WITH": "Least risk to be late" }, do: ["RESET", "500 TRIPS"], after: 400, check: ["CHOSEN ROAD = City roads", "CITY TOO LATE < 5"],
+      see: "Now the city roads win. They are slower on average but almost never late.",
+      why: "This question needs the whole curve. An agent that stores only averages cannot answer it." },
+    { ask: "How does time pressure change the choice?",
+      set: { "// CHOOSE THE ROAD WITH": "Least risk to be late", "// MINUTES YOU HAVE": 30 }, do: ["RESET", "500 TRIPS"], after: 400, check: ["CHOSEN ROAD = Highway", "CITY TOO LATE > 80"],
+      see: "With only 30 minutes the highway is the better choice again.",
+      why: "The city roads are now always too slow. A gamble with a good chance beats a safe failure." },
+  ],
+  math: [String.raw`Z(s) \overset{D}{=} R + \gamma\, Z(S'), \qquad V(s) = \mathbb{E}[Z(s)]`, "The random total Z from here equals the next reward plus the random total from the next state. The equal sign means the same distribution. In this demo the total is time, and γ is 1."],
+  trap: "Thinking the curve shows how unsure the agent is. It shows the luck in the world, which remains even after endless training. Missing knowledge is something else.",
+  say: "C51 learns probabilities on fixed values, QR-DQN learns quantiles. Both usually still act on the mean. The gain comes mostly from better learning signals, and the curve also allows risk-aware choices such as CVaR.",
+};
 
 window.mountDemo(<DistributionalRLDemo />);

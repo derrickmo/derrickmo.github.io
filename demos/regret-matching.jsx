@@ -6,201 +6,107 @@
 // poker). Several games incl. zero-sum (RPS, matching pennies, biased RPS) and
 // general-sum (prisoner's dilemma).
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
 } = window;
 
-const W = 540, H = 380;
-
+const W = 720, H = 430, MAXN = 5000;
 const GAMES = {
-  rps: { label: "Rock-Paper-Scissors", acts: ["R", "P", "S"], A: [[0, -1, 1], [1, 0, -1], [-1, 1, 0]], zsum: true, note: "Nash = uniform (1/3 each)" },
-  pennies: { label: "Matching Pennies", acts: ["H", "T"], A: [[1, -1], [-1, 1]], zsum: true, note: "Nash = 50/50" },
-  biased: { label: "Biased RPS", acts: ["R", "P", "S"], A: [[0, -1, 2], [1, 0, -1], [-2, 1, 0]], zsum: true, note: "Nash is non-uniform" },
-  pd: { label: "Prisoner's Dilemma", acts: ["Coop", "Defect"], A: [[3, 0], [5, 1]], B: [[3, 5], [0, 1]], zsum: false, note: "Nash = (Defect, Defect)" },
+  rps: { label: "Rock, paper, scissors", acts: ["rock", "paper", "scissors"], A: [[0, -1, 1], [1, 0, -1], [-1, 1, 0]], nash: [1 / 3, 1 / 3, 1 / 3] },
+  biased: { label: "Rock pays double", acts: ["rock", "paper", "scissors"], A: [[0, -1, 2], [1, 0, -1], [-2, 1, 0]], nash: [1 / 4, 1 / 2, 1 / 4] },
+  pd: { label: "Prisoner's dilemma", acts: ["cooperate", "defect"], A: [[3, 0], [5, 1]], B: [[3, 5], [0, 1]], nash: [0, 1] },
 };
-const max0 = x => x > 0 ? x : 0;
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0), norm = (v) => { const s = v.reduce((a, b) => a + b, 0); return s > 1e-12 ? v.map((x) => x / s) : v.map(() => 1 / v.length); }, fromRegret = (R) => norm(R.map((v) => Math.max(0, v)));
+// what each action of the two players pays against the other one's mix
+const pay = (g, p, q) => { const B = g.B || g.A.map((r) => r.map((v) => -v)); return [g.A.map((r) => dot(r, q)), q.map((_, j) => p.reduce((s, v, i) => s + v * B[i][j], 0))]; };
+function newRun(g) { const n = g.acts.length; return { R: [g.acts.map((_, i) => (i === 0 ? 1 : 0)), g.acts.map((_, i) => (i === 1 ? 0.5 : 0))], sum: [new Array(n).fill(0), new Array(n).fill(0)], n: 0, hist: [] }; }
+function round(s, g, stubborn) {
+  const p = fromRegret(s.R[0]), q = stubborn ? g.acts.map((_, i) => (i === 0 ? 0.5 : 0.5 / (g.acts.length - 1))) : fromRegret(s.R[1]), [u, v] = pay(g, p, q), a = dot(p, u), b = dot(q, v);
+  for (let i = 0; i < p.length; i++) { s.sum[0][i] += p[i]; s.sum[1][i] += q[i]; s.R[0][i] += u[i] - a; s.R[1][i] += v[i] - b; }
+  s.now = [p, q]; s.n++; const P = norm(s.sum[0]), Q = norm(s.sum[1]), [U, V] = pay(g, P, Q); s.gap = Math.max(...U) - dot(P, U) + Math.max(...V) - dot(Q, V); s.hist.push([p[0], P[0], s.gap]);
+}
 
 function RegretMatchingDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const R1Ref = _useRef([]), R2Ref = _useRef([]);
-  const avg1Ref = _useRef([]), avg2Ref = _useRef([]);
-  const histRef = _useRef([]);
-  const itRef = _useRef(0);
-  const rafRef = _useRef(null);
-
+  const canvasRef = _useRef(null), run = _useRef(null);
   const [game, setGame] = _useState("rps");
-  const [speed, setSpeed] = _useState(8);
+  const [stubborn, setStubborn] = _useState(false);
+  const [speed, setSpeed] = _useState(20);
   const [running, setRunning] = _useState(false);
+  const [reset, setReset] = _useState(0);
   const [, setTick] = _useState(0);
-
-  const gRef = _useRef(game), spRef = _useRef(speed);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  function Amat() { return GAMES[gRef.current].A; }
-  function Bmat() { const g = GAMES[gRef.current]; return g.zsum ? g.A.map(r => r.map(v => -v)) : g.B; } // B indexed [a1][a2] = P2 payoff
-  function n1() { return GAMES[gRef.current].A.length; }
-  function n2() { return GAMES[gRef.current].A[0].length; }
-
-  function reset() {
-    // Start from uneven regrets. With all zeros both players open uniform, which already IS
-    // the equilibrium of Rock-Paper-Scissors and Matching Pennies: exploitability read 0 on
-    // the first step and nothing on the page ever moved.
-    R1Ref.current = Array.from({ length: n1() }, (_, i) => (i === 0 ? 1 : 0));
-    R2Ref.current = Array.from({ length: n2() }, (_, i) => (i === 1 ? 0.5 : 0));
-    avg1Ref.current = new Array(n1()).fill(0); avg2Ref.current = new Array(n2()).fill(0);
-    histRef.current = []; itRef.current = 0; setTick(v => v + 1); draw();
-  }
-
-  function strat(R) { const pos = R.map(max0), s = pos.reduce((a, b) => a + b, 0); return s > 1e-12 ? pos.map(v => v / s) : R.map(() => 1 / R.length); }
-  function norm(v) { const s = v.reduce((a, b) => a + b, 0); return s > 0 ? v.map(x => x / s) : v.map(() => 1 / v.length); }
-
-  function step() {
-    const A = Amat(), B = Bmat(), R1 = R1Ref.current, R2 = R2Ref.current, a1 = avg1Ref.current, a2 = avg2Ref.current;
-    const s1 = strat(R1), s2 = strat(R2);
-    for (let i = 0; i < s1.length; i++) a1[i] += s1[i];
-    for (let j = 0; j < s2.length; j++) a2[j] += s2[j];
-    // P1 action values vs s2
-    const v1 = s1.map((_, i) => s2.reduce((acc, sj, j) => acc + A[i][j] * sj, 0));
-    const u1 = s1.reduce((acc, si, i) => acc + si * v1[i], 0);
-    for (let i = 0; i < R1.length; i++) R1[i] += v1[i] - u1;
-    // P2 action values vs s1  (B[a1][a2])
-    const v2 = s2.map((_, j) => s1.reduce((acc, si, i) => acc + B[i][j] * si, 0));
-    const u2 = s2.reduce((acc, sj, j) => acc + sj * v2[j], 0);
-    for (let j = 0; j < R2.length; j++) R2[j] += v2[j] - u2;
-    itRef.current++;
-    // exploitability vs average strategies
-    const A1 = norm(a1), A2 = norm(a2);
-    const br1 = Math.max(...A1.map((_, i) => A2.reduce((acc, aj, j) => acc + A[i][j] * aj, 0)));
-    const val1 = A1.reduce((acc, ai, i) => acc + ai * A2.reduce((s, aj, j) => s + A[i][j] * aj, 0), 0);
-    const br2 = Math.max(...A2.map((_, j) => A1.reduce((acc, ai, i) => acc + B[i][j] * ai, 0)));
-    const val2 = A2.reduce((acc, aj, j) => acc + aj * A1.reduce((s, ai, i) => s + B[i][j] * ai, 0), 0);
-    histRef.current.push(Math.max(0, (br1 - val1) + (br2 - val2)));
-    // Keep the whole run by halving the resolution when it gets long. Dropping the oldest
-    // points instead left only the tail, so the fall towards zero was never on screen.
-    if (histRef.current.length > 800) histRef.current = histRef.current.filter((_, i) => i % 2 === 1);
-  }
-
-  function bars(ctx, x, y, w, labels, cur, avg, title) {
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText(title, x, y - 8);
-    const n = labels.length, bw = w / n, maxH = 92, base = y + maxH;
-    for (let i = 0; i < n; i++) {
-      const bx = x + i * bw;
-      // average (violet, behind)
-      ctx.fillStyle = "rgba(168,85,247,0.85)"; ctx.fillRect(bx + bw * 0.12, base - avg[i] * maxH, bw * 0.38, avg[i] * maxH);
-      // current (blue)
-      ctx.fillStyle = "rgba(96,165,250,0.85)"; ctx.fillRect(bx + bw * 0.5, base - cur[i] * maxH, bw * 0.38, cur[i] * maxH);
-      ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
-      ctx.fillText(labels[i], bx + bw / 2, base + 14);
-      ctx.fillStyle = "rgba(168,85,247,0.9)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText((avg[i] * 100).toFixed(0), bx + bw * 0.31, base - avg[i] * maxH - 4);
-    }
-    ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x + w, base); ctx.stroke();
-    ctx.textAlign = "left";
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const g = GAMES[gRef.current];
-    const s1 = strat(R1Ref.current), s2 = strat(R2Ref.current), A1 = norm(avg1Ref.current), A2 = norm(avg2Ref.current);
-    bars(ctx, 30, 50, 220, g.acts, s1, A1, "PLAYER 1 strategy");
-    bars(ctx, 290, 50, 220, g.acts, s2, A2, "PLAYER 2 strategy");
-    // convergence curve (exploitability)
-    const ox = 30, oy = 220, ow = 480, oh = 110, hist = histRef.current;
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("EXPLOITABILITY of the average strategy (-> 0 at Nash)", ox, oy - 6);
-    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ox, oy, ow, oh);
-    if (hist.length > 1) {
-      const hi = Math.max(...hist, 1e-6);
-      ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
-      hist.forEach((v, i) => { const px = ox + (i / (hist.length - 1)) * ow, py = oy + oh - (v / hi) * (oh - 8) - 4; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
-      ctx.stroke();
-      ctx.fillStyle = "rgba(52,211,153,0.85)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "right";
-      ctx.fillText(hist[hist.length - 1].toFixed(4), ox + ow - 6, oy + 14);
-    }
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText(g.note, ox, oy + oh + 18);
-  }
-
-  function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
+  const g = GAMES[game], key = game + stubborn + reset; if (!run.current || run.current.key !== key) { run.current = newRun(g); run.current.key = key; }
+  const s = run.current, go = (n) => { for (let i = 0; i < n && run.current.n < MAXN; i++) round(run.current, g, stubborn); };
+  const avg = s.sum.map(norm), now = s.now || [fromRegret(s.R[0]), stubborn ? g.acts.map((_, i) => (i === 0 ? 0.5 : 0.5 / (g.acts.length - 1))) : fromRegret(s.R[1])];
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    reset();
-  }, []);
-  _useEffect(() => { gRef.current = game; setRunning(false); reset(); }, [game]);
-
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const n = g.acts.length, PW = 236; [0, 1].forEach((k) => {
+      const ox = k * 252, bw = PW / n, base = 160, Y = (v) => base - v * 128; write(k ? (stubborn ? "PLAYER 2 NEVER CHANGES" : "PLAYER 2") : "PLAYER 1", ox, 11, "#cbd5e1"); ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ox, base); ctx.lineTo(ox + PW, base); ctx.stroke();
+      g.acts.forEach((t, i) => { const x = ox + i * bw + 8, w = (bw - 16) / 2; ctx.fillStyle = "#60a5fa"; ctx.fillRect(x, Y(now[k][i]), w - 2, base - Y(now[k][i])); ctx.fillStyle = "#c084fc"; if (s.n) ctx.fillRect(x + w, Y(avg[k][i]), w - 2, base - Y(avg[k][i])); if (!stubborn) { ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 3, Y(g.nash[i])); ctx.lineTo(x + 2 * w + 1, Y(g.nash[i])); ctx.stroke(); } if (s.n) write(Math.round(avg[k][i] * 100) + "%", x + 1.5 * w - 1, Y(avg[k][i]) - 6, "#e2e8f0", "10px JetBrains Mono, monospace", "center"); write(t, x + w, base + 13, "#cbd5e1", "10px JetBrains Mono, monospace", "center"); });
+    });
+    // regrets
+    const X = 512; write("REGRET OF PLAYER 1 SO FAR", X, 11); const mx = Math.max(1, ...s.R[0].map(Math.abs)), mid = X + 118; s.R[0].forEach((v, i) => { const y = 26 + i * 44, w = Math.abs(v) / mx * 84; write(g.acts[i], X, y + 8, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = v > 0 ? "#fbbf24" : "rgba(148,163,184,0.35)"; ctx.fillRect(v > 0 ? mid : mid - w, y + 14, w, 14); write((v < 0 ? "−" : "") + Math.abs(v).toFixed(1), v > 0 ? mid - 6 : mid + 6, y + 25, "#e2e8f0", "10px JetBrains Mono, monospace", v > 0 ? "right" : "left"); }); ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(mid, 34); ctx.lineTo(mid, 30 + n * 44 - 14); ctx.stroke();
+    // over time
+    const N = Math.max(100, s.n), st = Math.max(1, Math.floor(s.n / 600)), a = window.drawAxes(ctx, [36, 212, 356, H - 26], { x: [0, N], y: [0, 1], xTicks: window.niceTicks(0, N, 4), xFmt: (v) => v.toLocaleString(), yTicks: [0, 0.5, 1], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "rounds" }); write(`HOW OFTEN PLAYER 1 PLAYS ${g.acts[0].toUpperCase()}`, 0, 199);
+    if (!stubborn) { ctx.strokeStyle = "#34d399"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(36, a.sy(g.nash[0])); ctx.lineTo(356, a.sy(g.nash[0])); ctx.stroke(); ctx.setLineDash([]); } [["#60a5fa", 0, 1.2], ["#c084fc", 1, 2.6]].forEach(([c, k, w]) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); for (let i = 0; i < s.n; i += st) ctx.lineTo(a.sx(i + 1), a.sy(s.hist[i][k])); ctx.stroke(); });
+    const b = window.drawAxes(ctx, [432, 212, W - 8, H - 26], { x: [0, N], y: [-3, 1], xTicks: window.niceTicks(0, N, 4), xFmt: (v) => v.toLocaleString(), yTicks: [-3, -2, -1, 0, 1], yFmt: (v) => String(+(10 ** v).toFixed(3)), xLabel: "rounds" }); write("WHAT A PERFECT OPPONENT COULD STILL GAIN PER ROUND", 396, 199); ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); for (let i = 0; i < s.n; i += st) ctx.lineTo(b.sx(i + 1), b.sy(Math.max(-3, Math.min(1, Math.log10(Math.max(1e-9, s.hist[i][2])))))); ctx.stroke();
+  });
   _useEffect(() => {
     if (!running) return;
-    let alive = true;
-    const loop = () => { if (!alive) return; for (let i = 0; i < spRef.current; i++) step(); setTick(v => v + 1); draw(); rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(rafRef.current); };
-  }, [running]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const k = due(t, speed); go(k); if (k) setTick((v) => v + 1); if (run.current.n >= MAXN) { setRunning(false); return; } raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, speed, key]);
 
-  const A1 = norm(avg1Ref.current);
-  const g = GAMES[game];
-  const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// GAME" value={game} onChange={setGame}
-        options={Object.entries(GAMES).map(([k, v]) => ({ value: k, label: v.label }))}
-        help="The normal-form game both players learn in. Rock-Paper-Scissors, Matching Pennies and Biased RPS are zero-sum (a mixed Nash); Prisoner's Dilemma is general-sum with a pure Nash (both defect)." />
-      <Slider label="// SPEED" min={1} max={60} value={speed} onChange={setSpeed} suffix=" iters/frame"
-        help="Self-play iterations per animation frame. Visual pacing only." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
-        <DemoButton onClick={() => { for (let i = 0; i < 20; i++) step(); setTick(v => v + 1); draw(); }} disabled={running}>+20</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "PLAY"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(1); setTick((v) => v + 1); }}>ONE ROUND</DemoButton>
       </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { setRunning(false); go(1000); setTick((v) => v + 1); }}>1000 ROUNDS</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setReset((v) => v + 1); }} tone="violet">RESET</DemoButton>
+      </div>
+      <SegmentedControl label="// GAME" value={game} onChange={(v) => { setRunning(false); setGame(v); }} options={Object.entries(GAMES).map(([value, o]) => ({ value, label: o.label }))} help="Rock pays double: a win with rock counts 2, so paper becomes more important." />
+      <Toggle label="// PLAYER 2 NEVER CHANGES" checked={stubborn} onChange={(v) => { setRunning(false); setStubborn(v); }} help="Player 2 uses the first move half of the time, whatever happens." />
+      <Slider label="// ROUNDS PER SECOND" min={1} max={200} step={1} value={speed} onChange={setSpeed} tone="violet" help="Speed of the animation only." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="ITERATIONS" value={itRef.current} />
-        <StatReadout label="EXPLOITABILITY" value={histRef.current.length ? histRef.current[histRef.current.length - 1].toFixed(4) : "-"} accent="#34d399" />
+        <StatReadout label="ROUNDS" value={s.n.toLocaleString()} />
+        <StatReadout label="STILL TO GAIN" value={s.n ? s.gap.toFixed(3) : "—"} accent="#34d399" />
+        <StatReadout label="AVERAGE OF PLAYER 1" value={s.n ? avg[0].map((v) => Math.round(v * 100) + "%").join(" / ") : "—"} accent="#c084fc" />
+        <StatReadout label="PLAYER 1 NOW" value={now[0].map((v) => Math.round(v * 100) + "%").join(" / ")} accent="#60a5fa" />
       </div>
-      <StatReadout label="P1 AVERAGE STRATEGY" value={g.acts.map((a, i) => `${a} ${(A1[i] * 100).toFixed(0)}%`).join("  ")} accent="var(--violet-lt)" />
-      <Legend items={[
-        { color: "#a855f7", label: "AVERAGE strategy (-> Nash)" },
-        { color: "#60a5fa", label: "current strategy" },
-        { color: "#34d399", label: "exploitability" },
-      ]} />
+      <Legend items={[{ color: "#60a5fa", label: "now" }, { color: "#c084fc", label: "average so far" }, { color: "#34d399", label: "equilibrium" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Two players repeatedly play the same game, and after each round each one
-        tallies its <b>regret</b>: for every action, how much better it <i>would</i>{" "}
-        have done had it always played that action instead. <b>Regret matching</b> then
-        sets the next strategy proportional to the <i>positive</i> regrets, so you play
-        the things you wish you had played more. No knowledge of the opponent, no
-        equilibrium solver, just local online learning.
-      </DemoP>
-      <DemoP>
-        Both players start with a habit, one always opening with the first action and the
-        other with the second, so there is something to unlearn. The remarkable result is that while the moment-to-moment strategies in blue
-        keep cycling, the <b>average</b> strategy in violet provably converges to a{" "}
-        <b>Nash equilibrium</b>, and the{" "}
-        <span style={{ color: "#34d399" }}>exploitability</span> of that average drives
-        to zero.
+        After every round each player asks: how much better off would I be if I had always
+        played rock? The answer is the <b>regret</b> of rock. The next move is then chosen in
+        proportion to the positive regrets.
       </DemoP>
       <DemoUL>
-        <DemoLI>Rock-Paper-Scissors settles to uniform 1/3.</DemoLI>
-        <DemoLI>Biased RPS settles to the skewed Nash.</DemoLI>
         <DemoLI>
-          The Prisoner's Dilemma collapses to the pure equilibrium, where both defect.
+          The <b>current</b> mix keeps running in circles. When one player likes rock, the
+          other one learns paper, and so on.
+        </DemoLI>
+        <DemoLI>
+          The <b>average</b> over all rounds settles. In these games it reaches the{" "}
+          <b>Nash equilibrium</b>, where nobody gains by changing alone.
+        </DemoLI>
+        <DemoLI>
+          Against a stubborn player the method finds the <b>best answer</b> instead.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        No-regret dynamics find the equilibrium that solving the game directly would
-        give you.
+        No player knows the other one's payoffs or solves the game. This simple rule, applied
+        at every decision point of a card game, is the core of the poker programs that beat
+        professionals.
       </DemoP>
     </>
   );
@@ -227,8 +133,9 @@ function RegretMatchingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Regret Matching to Nash"
-      subtitle="Two no-regret learners play a game and their average strategy converges to a Nash equilibrium."
+      subtitle="Two learners reach a balance without looking for one"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -236,5 +143,28 @@ function RegretMatchingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Blue bars show how each player plays now, violet bars the average so far.","Green lines mark the equilibrium.","The chart on the right shows how much could still be gained against the average strategies."],
+  tries: [
+    { ask: "Do two learners settle down?",
+      set: {  }, do: ["RESET", "1000 ROUNDS"], after: 400, check: ["STILL TO GAIN < 0.15"],
+      see: "The blue line keeps jumping between 0% and 100%. The violet average settles at a third.",
+      why: "Each player reacts to the other, so the current play runs in circles. Over a full circle everything evens out." },
+    { ask: "What if a win with rock counts double?",
+      set: { "// GAME": "Rock pays double" }, do: ["RESET", "1000 ROUNDS"], after: 400, check: ["STILL TO GAIN < 0.15"],
+      see: "Now paper is played half of the time, and rock only a quarter.",
+      why: "Rock is more tempting, so the other player protects against it with paper. In balance rock is not played more often." },
+    { ask: "What if the opponent never learns?",
+      set: { "// PLAYER 2 NEVER CHANGES": true }, do: ["RESET", "1000 ROUNDS"], after: 400, check: ["STILL TO GAIN > 0.5"],
+      see: "Player 1 plays only paper. It wins, but it could now be beaten easily.",
+      why: "Against someone who prefers rock, paper is the best answer. Playing the equilibrium would be safe, but would win nothing." },
+  ],
+  math: [String.raw`R_T(a) = \sum_{t=1}^{T} \big[u(a, \sigma_t^{-i}) - u(\sigma_t)\big], \qquad \sigma_{T+1}(a) = \frac{\max(R_T(a), 0)}{\sum_{a'} \max(R_T(a'), 0)}`, "The regret of an action is what it would have brought more than the actual play. The next mix is proportional to the positive regrets."],
+  trap: "Using the last strategy as the solution. Only the average converges. The current strategy can be easy to beat at any time.",
+  say: "If both players have no regret on average, their average strategies form a Nash equilibrium in two-player zero-sum games. In other games one gets a coarse correlated equilibrium. CFR applies this at each information set.",
+};
 
 window.mountDemo(<RegretMatchingDemo />);

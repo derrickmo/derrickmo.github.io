@@ -333,7 +333,7 @@ window.drawAxes = function drawAxes(ctx, box, { x, y, xLabel, yLabel, xTicks, yT
   ctx.save();
   ctx.font = "9px JetBrains Mono, monospace"; ctx.lineWidth = 1;
   if (y) { ctx.textAlign = "right"; ctx.textBaseline = "middle"; for (const v of yTicks || window.niceTicks(y[0], y[1])) { const Y = sy(v); if (grid) { ctx.strokeStyle = "rgba(148,163,184,0.10)"; ctx.beginPath(); ctx.moveTo(x0, Y); ctx.lineTo(x1, Y); ctx.stroke(); } ctx.fillStyle = "#94a3b8"; ctx.fillText(yFmt(v), x0 - 6, Y); } }
-  if (x) { ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = "#94a3b8"; for (const v of xTicks || window.niceTicks(x[0], x[1], 5)) ctx.fillText(xFmt(v), sx(v), y1 + 6); }
+  if (x) { ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = "#94a3b8"; const edge = ctx.canvas.width / ctx.getTransform().a; for (const v of xTicks || window.niceTicks(x[0], x[1], 5)) { const t = xFmt(v); ctx.fillText(t, Math.min(sx(v), edge - ctx.measureText(t).width / 2 - 1), y1 + 6); } }   // the last number stays inside the picture
   ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); ctx.lineTo(x1, y1); ctx.stroke();
   ctx.fillStyle = "#cbd5e1";
   if (yLabel) { ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillText(yLabel, x0, y0 - 7); }

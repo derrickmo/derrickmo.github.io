@@ -16,180 +16,85 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, SegmentedControl, Toggle,
 } = window;
 
-const COLS = 8, ROWS = 6, CELL = 30;
-const GW = COLS * CELL, GH = ROWS * CELL;
-const CW = GW + 2, CH = GH + 2;
-const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const START = { x: 0, y: 3 };
-const GOALS = { [8 - 1 + ",0"]: 1.0, [(8 - 1) + ",5"]: 0.85 };
-const goalReward = (x, y) => GOALS[x + "," + y];
-const WALLS = new Set(["4,1", "4,2", "4,3", "4,4"]);
-const isWall = (x, y) => WALLS.has(x + "," + y);
-const isGoal = (x, y) => (x + "," + y) in GOALS;
-const idx = (x, y) => y * COLS + x;
+const COLS = 8, ROWS = 7, CELL = 54, W = 720, H = ROWS * CELL + 22, TOP = 20, COST = 0.1, RUNS = 400, LIMIT = 80;
+const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]], START = [0, 3], WALLS = new Set(["4,1", "4,2", "4,3", "4,4", "4,5"]), GAP = "4,0";
+const at = (x, y) => y * COLS + x, goalOf = (x, y, low) => (x !== 7 ? null : y === 0 ? 1 : y === ROWS - 1 ? low : null);
+const step = (walls, x, y, a) => { const nx = x + DIRS[a][0], ny = y + DIRS[a][1]; return nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || walls.has(nx + "," + ny) ? [x, y] : [nx, ny]; };
+// Soft value iteration: the best move counts most, but every good alternative adds a bonus.
+function solve(alpha, low) {
+  const V = new Float64Array(COLS * ROWS), Q = (x, y) => DIRS.map((_, a) => { const [nx, ny] = step(WALLS, x, y, a), g = goalOf(nx, ny, low); return -COST + (g !== null ? g : V[at(nx, ny)]); });
+  const cells = []; for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (!WALLS.has(x + "," + y) && goalOf(x, y, low) === null) cells.push([x, y]);
+  for (let k = 0; k < 500; k++) { let d = 0; for (const [x, y] of cells) { const q = Q(x, y), m = Math.max(...q), v = alpha ? m + alpha * Math.log(q.reduce((s, u) => s + Math.exp((u - m) / alpha), 0)) : m; d = Math.max(d, Math.abs(v - V[at(x, y)])); V[at(x, y)] = v; } if (d < 1e-9) break; }
+  const P = {}; for (const [x, y] of cells) { const q = Q(x, y), m = Math.max(...q); if (!alpha) { const b = q.findIndex((v) => v > m - 1e-9); P[at(x, y)] = q.map((_, a) => (a === b ? 1 : 0)); } else { const e = q.map((v) => Math.exp((v - m) / alpha)), s = e.reduce((a, b) => a + b, 0); P[at(x, y)] = e.map((v) => v / s); } }
+  return { V, P };
+}
+function send(P, low, blocked) {
+  const r = window.repeatableRandom(5), walls = blocked ? new Set([...WALLS, GAP]) : WALLS, out = { top: 0, low: 0, steps: 0, paths: [] };
+  for (let k = 0; k < RUNS; k++) { let [x, y] = START; const path = [[x, y]]; for (let t = 1; t <= LIMIT; t++) { const p = P[at(x, y)]; let u = r(), a = 0; while (a < 3 && u >= p[a]) u -= p[a++]; [x, y] = step(walls, x, y, a); path.push([x, y]); const g = goalOf(x, y, low); if (g !== null) { if (y) out.low++; else out.top++; out.steps += t; break; } } if (k < 60) out.paths.push(path); } return out;
+}
 
 function MaxEntropyRLDemo() {
-  const cvRef = _useRef(null);
-  const [alpha, setAlpha] = _useState(0.3);
-  const [gamma, setGamma] = _useState(0.95);
-  const [speed, setSpeed] = _useState(30);
-  const [running, setRunning] = _useState(true);
+  const canvasRef = _useRef(null);
+  const [alpha, setAlpha] = _useState(0.03);
+  const [low, setLow] = _useState(0.95);
+  const [blocked, setBlocked] = _useState(false);
+  const sol = _useMemo(() => solve(alpha, low), [alpha, low]), out = _useMemo(() => send(sol.P, low, blocked), [sol, blocked]), got = out.top + out.low, H0 = -sol.P[at(...START)].reduce((s, p) => s + (p > 1e-12 ? p * Math.log2(p) : 0), 0);
 
-  // soft value iteration -> { V, P } (exact, recomputed on alpha/gamma)
-  const sol = _useMemo(() => {
-    const V = new Float64Array(COLS * ROWS);
-    const step = (x, y, a) => { let nx = x + DIRS[a][0], ny = y + DIRS[a][1]; if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || isWall(nx, ny)) { nx = x; ny = y; } return [nx, ny]; };
-    for (let it = 0; it < 400; it++) {
-      let delta = 0;
-      for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-        if (isWall(x, y) || isGoal(x, y)) continue;
-        const q = new Array(4);
-        for (let a = 0; a < 4; a++) { const [nx, ny] = step(x, y, a); const r = isGoal(nx, ny) ? goalReward(nx, ny) : 0; const vn = isGoal(nx, ny) ? 0 : V[idx(nx, ny)]; q[a] = r + gamma * vn; }
-        const qa = q.map(v => v / alpha); const m = Math.max(...qa);
-        let s = 0; for (const z of qa) s += Math.exp(z - m);
-        const nv = alpha * (m + Math.log(s));
-        delta = Math.max(delta, Math.abs(nv - V[idx(x, y)])); V[idx(x, y)] = nv;
-      }
-      if (delta < 1e-7) break;
-    }
-    // policies + entropy
-    const P = {}; let Hsum = 0, Hn = 0;
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      if (isWall(x, y) || isGoal(x, y)) continue;
-      const q = new Array(4);
-      for (let a = 0; a < 4; a++) { const [nx, ny] = step(x, y, a); const r = isGoal(nx, ny) ? goalReward(nx, ny) : 0; const vn = isGoal(nx, ny) ? 0 : V[idx(nx, ny)]; q[a] = (r + gamma * vn) / alpha; }
-      const m = Math.max(...q); const e = q.map(z => Math.exp(z - m)); const Z = e.reduce((a, b) => a + b, 0);
-      const p = e.map(v => v / Z); P[idx(x, y)] = p;
-      let H = 0; for (const pi of p) if (pi > 1e-9) H -= pi * Math.log(pi);
-      Hsum += H / Math.log(4); Hn++;
-    }
-    return { V, P, step, avgH: Hn ? Hsum / Hn : 0 };
-  }, [alpha, gamma]);
-
-  const solRef = _useRef(sol); _useEffect(() => { solRef.current = sol; }, [sol]);
-  const agRef = _useRef({ x: START.x, y: START.y, trail: [] });
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
-    const { V, P } = solRef.current;
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < COLS * ROWS; i++) { const [x, y] = [i % COLS, Math.floor(i / COLS)]; if (isWall(x, y) || isGoal(x, y)) continue; lo = Math.min(lo, V[i]); hi = Math.max(hi, V[i]); }
-    const span = (hi - lo) || 1;
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const px = x * CELL, py = y * CELL;
-      let fill;
-      if (isWall(x, y)) fill = "#334155";
-      else if (isGoal(x, y)) fill = goalReward(x, y) >= 1 ? "rgba(52,211,153,0.7)" : "rgba(52,211,153,0.4)";
-      else { const t = (V[idx(x, y)] - lo) / span; fill = `rgba(168,85,247,${0.06 + 0.7 * t})`; }
-      ctx.fillStyle = fill; ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
-      if (isGoal(x, y)) { ctx.fillStyle = "#06281c"; ctx.font = "bold 9px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("+" + goalReward(x, y), px + CELL / 2, py + CELL / 2); }
-      // policy arrows weighted by probability
-      const p = P[idx(x, y)];
-      if (p) { const cx = px + CELL / 2, cy = py + CELL / 2; for (let a = 0; a < 4; a++) { if (p[a] < 0.04) continue; const d = DIRS[a], len = 5 + p[a] * 8; ctx.strokeStyle = `rgba(224,231,255,${0.15 + 0.8 * p[a]})`; ctx.lineWidth = 1 + p[a] * 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + d[0] * len, cy + d[1] * len); ctx.stroke(); } }
-    }
-    // start label
-    ctx.fillStyle = "#fbbf24"; ctx.font = "bold 9px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("S", START.x * CELL + CELL / 2, START.y * CELL + CELL / 2);
-    // trail
-    const ag = agRef.current;
-    for (let i = 0; i < ag.trail.length; i++) { const t = ag.trail[i]; const a = 0.06 + 0.4 * (i / ag.trail.length); ctx.fillStyle = `rgba(251,191,36,${a})`; ctx.beginPath(); ctx.arc(t.x * CELL + CELL / 2, t.y * CELL + CELL / 2, 3, 0, Math.PI * 2); ctx.fill(); }
-    // agent
-    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(ag.x * CELL + CELL / 2, ag.y * CELL + CELL / 2, 6, 0, Math.PI * 2); ctx.fill();
-  }
-
-  function agentStep() {
-    const { P, step } = solRef.current, ag = agRef.current;
-    const p = P[idx(ag.x, ag.y)];
-    if (!p) { ag.x = START.x; ag.y = START.y; return; }
-    let r = Math.random(), a = 0, acc = 0; for (let k = 0; k < 4; k++) { acc += p[k]; if (r <= acc) { a = k; break; } }
-    const [nx, ny] = step(ag.x, ag.y, a);
-    ag.trail.push({ x: ag.x, y: ag.y }); if (ag.trail.length > 40) ag.trail.shift();
-    ag.x = nx; ag.y = ny;
-    if (isGoal(nx, ny)) { ag.trail.push({ x: nx, y: ny }); ag.x = START.x; ag.y = START.y; }
-  }
-
-  _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [sol]);
   _useEffect(() => {
-    if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => {
-      if (!alive) return;
-      const interval = 1000 / Math.max(1, speed);
-      if (t - last > interval) { const n = Math.max(1, Math.min(8, Math.floor((t - last) / interval))); last = t; for (let i = 0; i < n; i++) agentStep(); draw(); }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  }, [running, speed]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("THE PATHS OF 60 ROBOTS WITH THE SAME LEARNED PLAN", 0, 11); const mid = (x, y) => [(x + 0.5) * CELL, TOP + (y + 0.5) * CELL];
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const g = goalOf(x, y, low), shut = blocked && x + "," + y === GAP; ctx.fillStyle = shut ? "#b45309" : WALLS.has(x + "," + y) ? "#475569" : g !== null ? "#34d399" : "rgba(148,163,184,0.07)"; ctx.fillRect(x * CELL + 1, TOP + y * CELL + 1, CELL - 2, CELL - 2); if (g !== null) write("+" + g.toFixed(2), ...mid(x, y + 0.08), "#052e1f", "600 13px JetBrains Mono, monospace", "center"); if (shut) write("closed", ...mid(x, y + 0.06), "#fff", "600 10px JetBrains Mono, monospace", "center"); }
+    const r = window.repeatableRandom(9); out.paths.forEach((p) => { const dx = (r() - 0.5) * 26, dy = (r() - 0.5) * 26; ctx.strokeStyle = "rgba(251,191,36,0.22)"; ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.beginPath(); p.forEach(([x, y]) => { const [a, b] = mid(x, y); ctx.lineTo(a + dx, b + dy); }); ctx.stroke(); });
+    for (const k of Object.keys(sol.P)) { const [cx, cy] = mid(k % COLS, (k / COLS) | 0); sol.P[k].forEach((p, a) => { if (p < 0.02) return; const [dx, dy] = DIRS[a], L = 4 + 15 * p; ctx.globalAlpha = 0.3 + 0.7 * p; ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1 + 3 * p; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + dx * L, cy + dy * L); ctx.stroke(); ctx.globalAlpha = 1; }); }
+    const [sx, sy] = mid(...START); ctx.fillStyle = "#60a5fa"; ctx.strokeStyle = "#0a1022"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 9, 0, 7); ctx.fill(); ctx.stroke(); write("start", sx, sy + 23, "#93c5fd", undefined, "center");
+    // where they end
+    const X = 456, BW = W - X - 48; write("WHERE 400 ROBOTS END UP", X, 11); [["upper goal", out.top, "#34d399"], ["lower goal", out.low, "#2dd4bf"], ["never arrive", RUNS - got, "#f87171"]].forEach(([t, v, c], i) => { const y = 30 + i * 46; write(t, X, y + 4, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(X, y + 10, BW, 18); ctx.fillStyle = c; ctx.fillRect(X, y + 10, BW * v / RUNS, 18); write(Math.round(100 * v / RUNS) + "%", X + BW + 8, y + 24, "#e2e8f0", "600 12px JetBrains Mono, monospace"); });
+    write("THE FIRST MOVE", X, 192); ["up", "right", "down", "left"].forEach((t, a) => { const y = 204 + a * 34, p = sol.P[at(...START)][a]; write(t, X, y + 13, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(X + 42, y, BW - 42, 18); ctx.fillStyle = "#c084fc"; ctx.fillRect(X + 42, y, (BW - 42) * p, 18); write(Math.round(100 * p) + "%", X + BW + 8, y + 13, "#e2e8f0", "600 12px JetBrains Mono, monospace"); });
+  }, [sol, out, blocked]);
 
-  const reset = () => { agRef.current = { x: START.x, y: START.y, trail: [] }; draw(); };
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * 1.5, maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "soft value", color: "#a855f7" },
-        { label: "goal (+reward)", color: "#34d399" },
-        { label: "policy arrows", color: "#e0e7ff" },
-        { label: "agent / trail", color: "#fbbf24" },
-      ]} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// TEMPERATURE α" min={0.02} max={1.2} step={0.02} value={alpha} onChange={setAlpha} tone="violet"
-        help="The weight on policy entropy. High α makes the policy stochastic. It keeps probability on every decent action and visits both goals, exploring widely. As α→0 it sharpens to a single greedy path and the soft value becomes the ordinary (hard-max) value." />
-      <Slider label="// DISCOUNT γ" min={0.8} max={0.99} step={0.01} value={gamma} onChange={setGamma} tone="blue"
-        help="How far-sighted the agent is. Higher γ lets the value of the distant goals reach back across the grid." />
-      <Slider label="// SPEED" min={2} max={80} value={speed} onChange={setSpeed} suffix=" /s"
-        help="How fast the sampled agent moves under the soft policy. Visual only: the policy and values are solved exactly regardless." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet">{running ? "PAUSE" : "RUN"}</DemoButton>
-        <DemoButton onClick={reset}>CLEAR TRAIL</DemoButton>
-      </div>
+      <Slider label="// TEMPERATURE α" min={0} max={0.07} step={0.005} value={alpha} onChange={setAlpha} help="How much variety is worth. 0 is ordinary RL. A step costs 0.1 in comparison." />
+      <Slider label="// REWARD OF THE LOWER GOAL" min={0.5} max={1} step={0.01} value={low} onChange={setLow} tone="violet" help="The upper goal pays 1.00. Both are equally far away." />
+      <Toggle label="// CLOSE THE UPPER GAP" checked={blocked} onChange={setBlocked} help="The wall is closed after training. The robots keep their old plan." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="TEMPERATURE α" value={alpha.toFixed(2)} accent="var(--violet-lt)" />
-        <StatReadout label="POLICY ENTROPY" value={(sol.avgH * 100).toFixed(0) + "%"} accent={sol.avgH > 0.5 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="V(start)" value={sol.V[idx(START.x, START.y)].toFixed(2)} accent="#a855f7" />
-        <StatReadout label="REGIME" value={alpha < 0.08 ? "GREEDY" : alpha > 0.6 ? "EXPLORATORY" : "SOFT"} accent="var(--blue-lt)" />
+        <StatReadout label="ARRIVE" value={Math.round(100 * got / RUNS) + "%"} accent="#34d399" />
+        <StatReadout label="USE THE LOWER GOAL" value={Math.round(100 * out.low / RUNS) + "%"} accent="#2dd4bf" />
+        <StatReadout label="STEPS ON AVERAGE" value={got ? (out.steps / got).toFixed(1) : "—"} accent="#fbbf24" />
+        <StatReadout label="VARIETY OF THE FIRST MOVE" value={H0.toFixed(2) + " bits"} accent="#c084fc" />
       </div>
+      <Legend items={[{ color: "#fbbf24", label: "paths" }, { color: "#e2e8f0", label: "how likely each move is" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Two goals sit on the right, a better one (+1.0) and a slightly worse one
-        (+0.85), reachable only through the top or bottom gap. Standard RL would
-        always sprint to the +1.0 goal by the single best route.
+        Ordinary RL looks for the one best plan. Here that is the upper goal, because it pays
+        a tiny bit more. <b>Maximum entropy</b> RL also rewards variety: a robot gets a bonus
+        for keeping its options open.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          <b>Max-entropy</b> RL instead maximizes reward <i>plus</i> policy entropy,
-          weighted by the temperature <b>α</b>.
+          The temperature <b>α</b> sets how much variety is worth compared with the reward.
         </DemoLI>
         <DemoLI>
-          That turns the Bellman max into a soft log-sum-exp and makes the policy a
-          softmax over Q, so the arrows show its full probability rather than just
-          the best move.
+          Good alternatives stay in use, bad ones hardly ever. A move that costs 0.1 more is
+          rare if α is much smaller than 0.1.
         </DemoLI>
         <DemoLI>
-          Crank <b>α</b> up and the policy fans out. The agent keeps real probability
-          on both gaps and both goals, wanders varied routes, and the entropy readout
-          climbs.
+          If something changes later, robots with several plans can <b>still arrive</b>. A
+          robot with one plan runs into the wall forever.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Turn α toward 0 and it collapses onto the one greedy path to the +1.0 goal,
-        and the soft values become ordinary value iteration. The temperature is the
-        single dial between <b>exploration and exploitation</b>, set automatically in
-        practice rather than by hand.
+        Too much variety has a price. If the bonus gets close to the cost of a step, walking
+        around pays almost as much as arriving. Soft Actor-Critic therefore adjusts α during
+        training to reach a chosen amount of variety.
       </DemoP>
     </>
   );
@@ -220,12 +125,36 @@ function MaxEntropyRLDemo() {
   );
 
   return (
-    <DemoLayout title="Maximum-Entropy RL (Soft Value Iteration)"
-      subtitle="Maximize reward plus entropy. The temperature α slides from a single greedy path to a stochastic policy that keeps its options open. That is the idea behind Soft Actor-Critic."
+    <DemoLayout
+      guide={GUIDE} title="Maximum-Entropy RL (Soft Value Iteration)"
+      subtitle="Why it can pay to keep several plans"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Yellow lines are the paths of 60 robots that all use the same plan.","The white strokes in each cell show how likely each move is.","The bars on the right show where 400 robots end up."],
+  tries: [
+    { ask: "What does ordinary RL do?",
+      set: { "// TEMPERATURE α": 0 }, do: [], after: 400, check: ["USE THE LOWER GOAL = 0", "ARRIVE = 100"],
+      see: "All robots take exactly the same path to the upper goal.",
+      why: "It pays 1.00 instead of 0.95. Without a bonus for variety, even a tiny advantage decides everything." },
+    { ask: "What if its path is closed afterward?",
+      set: { "// TEMPERATURE α": 0, "// CLOSE THE UPPER GAP": true }, do: [], after: 400, check: ["ARRIVE = 0"],
+      see: "No robot arrives. They all stand at the closed gap.",
+      why: "The plan was learned for the old map and contains no second choice." },
+    { ask: "Does variety help here?",
+      set: { "// TEMPERATURE α": 0.05, "// CLOSE THE UPPER GAP": true }, do: [], after: 400, check: ["ARRIVE > 12", "USE THE LOWER GOAL > 12"],
+      see: "About a quarter of the robots still arrive, because they use the lower gap.",
+      why: "The robots learned to use both ways, although one was a bit worse. Open the gap again to see the price: slightly longer paths." },
+  ],
+  math: [String.raw`J(\pi) = \mathbb{E}\Big[\sum_t r_t + \alpha\, \mathcal{H}\big(\pi(\cdot \mid s_t)\big)\Big], \qquad \pi(a \mid s) = \frac{e^{Q(s,a)/\alpha}}{\sum_{a'} e^{Q(s,a')/\alpha}}`, "The agent collects reward plus α times the variety H of its choices. The best plan is then a softmax over the values."],
+  trap: "Thinking α is only noise for exploration. It changes the goal itself: with α > 0 the best policy stays random, even after training is finished.",
+  say: "SAC learns a soft Q function and tunes α to reach a target entropy. The benefits are better exploration, robustness and less sensitive training.",
+};
 
 window.mountDemo(<MaxEntropyRLDemo />);
