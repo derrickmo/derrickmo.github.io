@@ -69,7 +69,7 @@ function ConjugateUpdatingDemo() {
   const [fam, setFam] = _useState("beta");
   const [strength, setStrength] = _useState(2);
   const [trueVal, setTrueVal] = _useState(FAMILIES.beta.trueDefault);
-  const [speed, setSpeed] = _useState(2);
+  const [speed, setSpeed] = _useState(10);
   const [running, setRunning] = _useState(false);
   const [n, setN] = _useState(0);
   const [, setTick] = _useState(0);
@@ -151,7 +151,8 @@ function ConjugateUpdatingDemo() {
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => { if (!alive) return; observe(speedRef.current); draw(); rafRef.current = requestAnimationFrame(loop); };
+    const due = window.makePacer();
+    const loop = (t) => { if (!alive) return; const k = due(t, speedRef.current); if (k) { observe(k); draw(); } rafRef.current = requestAnimationFrame(loop); };
     rafRef.current = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(rafRef.current); };
   }, [running]);
@@ -172,8 +173,8 @@ function ConjugateUpdatingDemo() {
         help="How informative (stubborn) the prior is, in pseudo-observations. A weak prior is quickly overwhelmed by data; a strong one needs much more evidence to move." />
       <Slider label="// TRUE PARAMETER" min={F.trueDomain[0]} max={F.trueDomain[1]} step={0.05} value={trueVal} onChange={setTrueVal}
         help="The hidden value that generates the observations (green line). The posterior should concentrate around it as data accumulates." />
-      <Slider label="// SPEED" min={1} max={20} value={speed} onChange={setSpeed} suffix=" obs/frame"
-        help="Observations drawn per animation frame. Visual pacing only." />
+      <Slider label="// SPEED" min={1} max={200} value={speed} onChange={setSpeed} suffix=" /s"
+        help="Observations per second. Visual pacing only." />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "STREAM"}</DemoButton>
         <DemoButton onClick={() => { observe(1); draw(); }} disabled={running}>OBSERVE 1</DemoButton>
@@ -259,8 +260,9 @@ function ConjugateUpdatingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Conjugate Prior Updating"
-      subtitle="Watch a prior become a posterior, one observation at a time - the closed-form heart of Bayesian inference."
+      subtitle="Start with a belief, watch data arrive, and see how much evidence it takes to change your mind."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -268,5 +270,28 @@ function ConjugateUpdatingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The dashed curve is your belief before any data, the violet one is your belief now, and green marks the truth. The row at the bottom shows the latest observations.",
+  tries: [
+    { ask: "Watch 10 observations arrive with a weak prior.",
+      set: { "// PRIOR STRENGTH": 2 }, do: ["RESET", "+10"], after: 400, check: ["OBSERVATIONS > 9"],
+      see: "The curve has already left the prior and moved toward the truth. It is still wide.",
+      why: "The prior counts like a few imaginary observations. Ten real ones easily outvote it." },
+    { ask: "Now start stubborn, with prior strength 30, and show the same 10 observations.",
+      set: { "// PRIOR STRENGTH": 30 }, do: ["RESET", "+10"], after: 400, check: ["OBSERVATIONS > 9"],
+      see: "The belief hardly moves. It stays close to 0.5.",
+      why: "This prior is worth 60 imaginary flips. Ten real ones are a small minority." },
+    { ask: "Same stubborn prior, but let 500 observations stream in.",
+      set: { "// PRIOR STRENGTH": 30, "// SPEED": 200 }, do: ["RESET", "STREAM"], after: 3200, check: ["OBSERVATIONS > 400", "POSTERIOR MEAN > 0.6"],
+      see: "It ends up near the truth anyway, and the curve is sharp.",
+      why: "The prior is a fixed number of votes while the data keeps coming. With enough data, people who start with different priors end up agreeing." },
+  ],
+  math: [String.raw`\text{Beta}(a,b)\ \xrightarrow{\ h\ \text{heads},\ t\ \text{tails}\ }\ \text{Beta}(a+h,\ b+t)`, "Updating is counting. The prior a and b act as heads and tails you saw before you started."],
+  trap: "Setting a prior to exactly 0 or 1 for something possible. No amount of data can move it, because zero times anything is zero.",
+  say: "A prior is conjugate when the posterior stays in the same family, so an update only changes a few counts. Beta goes with coin flips, Gamma with counts, Normal with means. It is fast enough to run for each user or each ad, as in Thompson sampling.",
+};
 
 window.mountDemo(<ConjugateUpdatingDemo />);

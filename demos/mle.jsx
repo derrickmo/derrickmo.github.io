@@ -11,7 +11,7 @@
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, Toggle, DemoButton } = window;
 
-const W = 560, H = 400;
+const W = 640, H = 360;
 
 const mulberry32 = (a) => () => {
   a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -38,9 +38,8 @@ function MLEDemo() {
   })();
 
   const logLik = (m, s) => {
-    let ll = 0;
-    for (const x of data) ll += -Math.log(s) - 0.5 * ((x - m) / s) ** 2;
-    return ll;
+    // the sample mean and spread are all the likelihood needs, so no loop over the data
+    return -n * Math.log(s) - 0.5 * (n * sSdML * sSdML + n * (m - sMean) ** 2) / (s * s);
   };
 
   // the closed-form maximiser, which is just the sample mean and the /n standard deviation
@@ -54,31 +53,21 @@ function MLEDemo() {
     const cv = cvRef.current; if (!cv) return;
     const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
-    const pad = 48, w = W - pad * 2, h = H - pad * 2 - 20;
-    const X = (m) => pad + (m - MU_LO) / (MU_HI - MU_LO) * w;
-    const Y = (s) => pad + h - (s - SG_LO) / (SG_HI - SG_LO) * h;
+    const box = [44, 30, 356, 304], [bx0, by0, bx1, by1] = box, w = bx1 - bx0, h = by1 - by0;
+    // Shaded by how far below the peak a point is. Scaling by the full range instead left most
+    // of the plot equally bright, because the corners are so far below the peak.
+    window.paintSurface(ctx, bx0, by0, w, h, (px, py) => Math.exp((logLik(MU_LO + px / w * (MU_HI - MU_LO), SG_HI - py / h * (SG_HI - SG_LO)) - llBest) / 12), { lines: 8 });
+    const { sx: X, sy: Y } = window.drawAxes(ctx, box, { x: [MU_LO, MU_HI], y: [SG_LO, SG_HI], xTicks: [0, 1, 2, 3, 4, 5, 6], yTicks: [1, 2, 3, 4], xLabel: "mean μ", yLabel: "LIKELIHOOD OF EVERY (μ, σ)     spread σ", grid: false });
 
-    // the log-likelihood surface, coarse enough to stay interactive
-    const CX = 56, CY = 40;
-    let hi = -Infinity; const grid = [];
-    for (let i = 0; i < CX; i++) {
-      grid[i] = [];
-      for (let j = 0; j < CY; j++) {
-        const m = MU_LO + (i + 0.5) / CX * (MU_HI - MU_LO);
-        const s = SG_LO + (j + 0.5) / CY * (SG_HI - SG_LO);
-        const v = logLik(m, s); grid[i][j] = v;
-        if (v > hi) hi = v;
-      }
-    }
-    const cw = w / CX, ch = h / CY;
-    for (let i = 0; i < CX; i++) for (let j = 0; j < CY; j++) {
-      // Shaded by how many nats below the peak a cell is. Scaling by the full range instead
-      // left most of the plot equally bright, because the corners are so far below the peak.
-      const e = Math.exp((grid[i][j] - hi) / 12);
-      ctx.fillStyle = `rgba(${Math.round(30 + 70 * e)},${Math.round(50 + 115 * e)},${Math.round(120 + 130 * e)},1)`;
-      ctx.fillRect(pad + i * cw, pad + h - (j + 1) * ch, cw + 1, ch + 1);
-    }
-    ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, pad, w, h);
+    // The data itself, with your bell curve and the best one on top.
+    const R = [404, 30, 620, 304], lo = -2, hi = 8, B = 20, cnt = new Array(B).fill(0);
+    for (const x of data) { const b = Math.floor((x - lo) / (hi - lo) * B); if (b >= 0 && b < B) cnt[b]++; }
+    const den = cnt.map((q) => q / n / ((hi - lo) / B)), top = 0.6;
+    const ax = window.drawAxes(ctx, R, { x: [lo, hi], y: [0, top], xTicks: [0, 3, 6], yTicks: [], xLabel: "data value", yLabel: "THE DATA AND YOUR CURVE" });
+    ctx.fillStyle = "rgba(96,165,250,0.35)";
+    den.forEach((q, i) => { const xa = ax.sx(lo + i * (hi - lo) / B), xb = ax.sx(lo + (i + 1) * (hi - lo) / B), yy = ax.sy(Math.min(top, q)); ctx.fillRect(xa, yy, xb - xa - 1, R[3] - yy); });
+    const bell = (m, s, col, lw) => { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); for (let i = 0; i <= 120; i++) { const x = lo + i / 120 * (hi - lo), y = Math.min(top, Math.exp(-0.5 * ((x - m) / s) ** 2) / s / 2.5066); i ? ctx.lineTo(ax.sx(x), ax.sy(y)) : ctx.moveTo(ax.sx(x), ax.sy(y)); } ctx.stroke(); };
+    bell(sMean, sSdML, "#34d399", 1.6); bell(mu, sigma, "#fbbf24", 2.4);
 
     const dot = (m, s, col, label) => {
       ctx.beginPath(); ctx.arc(X(m), Y(s), 5, 0, 7);
@@ -90,15 +79,17 @@ function MLEDemo() {
     dot(sMean, sSdML, "#34d399", "MLE");
     dot(mu, sigma, "#fbbf24", "you");
 
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("μ →", pad + w - 20, pad + h + 16);
-    ctx.save(); ctx.translate(16, pad + h / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("σ →", 0, 0); ctx.restore();
-    ctx.fillText("brighter = higher log-likelihood", pad, H - 14);
   }, [n, mu, sigma, seedTick, showTrue]);
 
+  const place = (e) => {
+    const r = cvRef.current.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, py = (e.clientY - r.top) * H / r.height;
+    if (px < 40 || px > 360 || py < 26 || py > 308) return;
+    const snap = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)) * 50) / 50;
+    setMu(snap(MU_LO + (px - 44) / 312 * (MU_HI - MU_LO), MU_LO, MU_HI)); setSigma(snap(SG_HI - (py - 30) / 274 * (SG_HI - SG_LO), SG_LO, SG_HI));
+  };
   const stage = (
-    <canvas ref={cvRef} width={W} height={H}
-      style={{ width: "100%", maxWidth: W * 1.35, borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
+    <canvas ref={cvRef} width={W} height={H} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); place(e); }} onPointerMove={(e) => { if (e.buttons) place(e); }}
+      style={{ width: "100%", maxWidth: W * 1.35, touchAction: "none", cursor: "crosshair", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
   );
 
   const controls = (
@@ -118,7 +109,7 @@ function MLEDemo() {
         <StatReadout label="MLE μ = SAMPLE MEAN" value={sMean.toFixed(4)} accent="#34d399" />
         <StatReadout label="MLE σ (÷n)" value={sSdML.toFixed(4)} accent="#34d399" />
         <StatReadout label="UNBIASED σ (÷n−1)" value={sSdUnb.toFixed(4)} accent="#60a5fa" />
-        <StatReadout label="YOU vs MLE" value={(llBest - llHere).toFixed(2)} accent="#c084fc" />
+        <StatReadout label="YOU BELOW THE PEAK" value={(llBest - llHere).toFixed(2)} accent="#c084fc" />
       </div>
     </>
   );
@@ -185,8 +176,9 @@ function MLEDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Maximum Likelihood"
-      subtitle="Climb the likelihood surface - and find that its summit is the sample mean you already knew, biased sigma and all."
+      subtitle="Slide a bell curve over some data and look for the parameters that make the data most likely."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/probability/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -194,5 +186,28 @@ function MLEDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: how likely the data is for every choice of mean and spread, brighter is more likely. Right: the data itself with your bell curve (amber) and the best one (green). Drag the amber dot on the map, or use the sliders.",
+  tries: [
+    { ask: "Put your curve in the right place but make it far too narrow: σ = 0.5.",
+      set: { "YOUR μ": 2.7, "YOUR σ": 0.5 }, do: [], after: 300, check: ["YOU BELOW THE PEAK > 100"],
+      see: "The likelihood collapses, more than 100 units of log below the peak.",
+      why: "A narrow curve calls the points in the tails almost impossible, and likelihood multiplies over all points. A few impossible points ruin the product." },
+    { ask: "Now far too wide instead: σ = 4. Is that as bad?",
+      set: { "YOUR μ": 2.7, "YOUR σ": 4 }, do: [], after: 300, check: ["YOU BELOW THE PEAK < 60"],
+      see: "Much less bad. The surface falls slowly upward and steeply downward.",
+      why: "A wide curve finds nothing impossible, it is just vague about everything. Being overconfident costs far more than being unsure." },
+    { ask: "Use only 10 data points. How far is the best fit from the truth?",
+      set: { "SAMPLE SIZE n": 10 }, do: [], after: 300, check: [],
+      see: "The bright region gets large, and the green dot sits clearly away from the gray one.",
+      why: "Little data leaves many parameters plausible. The width of the peak is your uncertainty, and it shrinks with √n." },
+  ],
+  math: [String.raw`\hat\theta=\arg\max_\theta\sum_i\log p(x_i\mid\theta)`, "Choose the parameters that make the observed data most probable. For a bell curve the answer is the sample mean and the sample standard deviation."],
+  trap: "Reading the likelihood as the probability of the parameters. It is the probability of the data, given the parameters. To turn it around you need a prior.",
+  say: "Maximum likelihood picks the parameters under which the data is most probable. Squared error is maximum likelihood with Gaussian noise, and cross-entropy is maximum likelihood for labels. It is consistent, but it can be biased and can overfit when data is scarce.",
+};
 
 window.mountDemo(<MLEDemo />);

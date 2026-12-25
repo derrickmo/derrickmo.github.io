@@ -8,9 +8,9 @@
 // reproduces them exactly because the seed is fixed.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
-const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, DemoButton } = window;
+const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, StatReadout, DemoButton } = window;
 
-const W = 560, H = 380;
+const W = 640, H = 400;
 
 const mulberry32 = (a) => () => {
   a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -19,89 +19,71 @@ const mulberry32 = (a) => () => {
   return ((t ^ t >>> 14) >>> 0) / 4294967296;
 };
 const mkN = (r) => () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
-const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
-function zStat(a, b) {
-  const ma = mean(a), mb = mean(b);
-  const va = a.reduce((s, x) => s + (x - ma) ** 2, 0) / (a.length - 1);
-  const vb = b.reduce((s, x) => s + (x - mb) ** 2, 0) / (b.length - 1);
-  return (mb - ma) / Math.sqrt(va / a.length + vb / b.length);
-}
+
+// Limits that keep the total false positive rate at 5% when you look K times (Pocock). They come
+// from the joint distribution of the looks, which are strongly correlated.
+const POCOCK = { 1: 1.96, 2: 2.178, 3: 2.289, 4: 2.361, 5: 2.413, 6: 2.453, 7: 2.485, 8: 2.512, 9: 2.535, 10: 2.555, 11: 2.572, 12: 2.588, 15: 2.626, 20: 2.672 };
+const limitFor = (k) => { if (POCOCK[k]) return POCOCK[k]; const ks = Object.keys(POCOCK).map(Number), hi = ks.find((q) => q > k), lo = ks[ks.indexOf(hi) - 1]; return POCOCK[lo] + (POCOCK[hi] - POCOCK[lo]) * (k - lo) / (hi - lo); };
 
 function HypothesisDemo() {
   const cvRef = _useRef(null);
   const [looks, setLooks] = _useState(5);
   const [effect, setEffect] = _useState(0);
   const [n, setN] = _useState(400);
+  const [rule, setRule] = _useState("plain");
+  const [seed, setSeed] = _useState(778899);
   const [result, setResult] = _useState(null);
   const [busy, setBusy] = _useState(false);
 
   const run = () => {
-    setBusy(true);
-    setTimeout(() => {
-      const r = mulberry32(778899);
-      const N = mkN(r);
-      const T = 1200;
-      let hits = 0; const stopAt = new Array(looks).fill(0);
-      for (let t = 0; t < T; t++) {
-        const A = [], B = [];
-        for (let k = 1; k <= looks; k++) {
-          const upto = Math.round(n * k / looks);
-          while (A.length < upto) { A.push(N()); B.push(N() + effect); }
-          if (Math.abs(zStat(A, B)) > 1.96) { hits++; stopAt[k - 1]++; break; }
-        }
+    const r = mulberry32(seed), N = mkN(r), T = 1200, limit = rule === "plain" ? 1.96 : limitFor(looks);
+    let hits = 0; const stopAt = new Array(looks).fill(0), paths = [];
+    for (let t = 0; t < T; t++) {
+      let m = 0, sa = 0, sb = 0, qa = 0, qb = 0; const path = []; let hit = false;
+      for (let k = 1; k <= looks && !hit; k++) {
+        const upto = Math.round(n * k / looks);
+        for (; m < upto; m++) { const a = N(), b = N() + effect; sa += a; sb += b; qa += a * a; qb += b * b; }
+        const va = (qa - sa * sa / m) / (m - 1), vb = (qb - sb * sb / m) / (m - 1), z = (sb - sa) / m / Math.sqrt((va + vb) / m);
+        path.push([upto, z]);
+        if (Math.abs(z) > limit) { hits++; stopAt[k - 1]++; hit = true; }
       }
-      setResult({ rate: hits / T * 100, stopAt, trials: T, effect, looks, n });
-      setBusy(false);
-    }, 30);
+      if (t < 60) paths.push({ path, hit });
+    }
+    setResult({ rate: hits / T * 100, stopAt, paths, limit, trials: T, effect, looks, n });
+    setBusy(false);
   };
-  _useEffect(() => { run(); }, []);
-  _useEffect(() => { setResult(null); }, [looks, effect, n]);
+  // Runs by itself after a change. The short wait keeps a slider drag smooth.
+  _useEffect(() => { setBusy(true); const id = setTimeout(run, 60); return () => clearTimeout(id); }, [looks, effect, n, rule, seed]);
 
   _useEffect(() => {
     const cv = cvRef.current; if (!cv) return;
     const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
-    const pad = 50, w = W - pad * 2, h = H - pad * 2 - 16;
-    ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, pad, w, h);
-
-    if (!result) {
-      ctx.font = "12px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-      ctx.fillText(busy ? "simulating 1200 experiments..." : "press RUN", pad + 16, pad + h / 2);
-      return;
+    if (!result) return;
+    const { paths, limit, stopAt, trials, rate } = result, red = result.effect === 0 ? "#f87171" : "#34d399", nn = result.n;
+    // 60 of the experiments: the test statistic at each look, until it crosses the line
+    const top = [46, 32, 612, 208], zm = 5, { sx, sy } = window.drawAxes(ctx, top, { x: [0, nn], y: [-zm, zm], yTicks: [-4, -2, 0, 2, 4], xLabel: "people per arm so far", yLabel: "TEST STATISTIC z IN 60 OF THE EXPERIMENTS" });
+    ctx.fillStyle = "rgba(251,191,36,0.06)"; ctx.fillRect(top[0], top[1], top[2] - top[0], sy(limit) - top[1]); ctx.fillRect(top[0], sy(-limit), top[2] - top[0], top[3] - sy(-limit));
+    const zy = (z) => sy(Math.max(-zm, Math.min(zm, z)));
+    for (const pass of [false, true]) for (const { path, hit } of paths) if (hit === pass) {
+      ctx.strokeStyle = hit ? red : "rgba(148,163,184,0.28)"; ctx.lineWidth = hit ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(sx(0), sy(0));
+      path.forEach(([m, z]) => ctx.lineTo(sx(m), zy(z))); ctx.stroke();
+      if (hit) { const [m, z] = path[path.length - 1]; ctx.fillStyle = red; ctx.beginPath(); ctx.arc(sx(m), zy(z), 3, 0, 7); ctx.fill(); }
     }
-    const nominal = 5;
-    const maxY = Math.max(result.rate, 30);
-    const Y = (v) => pad + h - (v / maxY) * h;
+    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]);
+    for (const s of [limit, -limit]) { ctx.beginPath(); ctx.moveTo(top[0], sy(s)); ctx.lineTo(top[2], sy(s)); ctx.stroke(); }
+    ctx.setLineDash([]); ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#fbbf24"; ctx.textAlign = "right"; ctx.fillText("call it significant beyond " + limit.toFixed(2), top[2] - 4, top[1] + 12); ctx.textAlign = "left";
 
-    // the 5% line the p-value promises
-    ctx.strokeStyle = "#34d399"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(pad, Y(nominal)); ctx.lineTo(pad + w, Y(nominal)); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#34d399";
-    ctx.fillText("5%: what the test promises", pad + 6, Y(nominal) - 6);
-
-    // bar for the measured rate
-    const bw = 70, bx = pad + w / 2 - bw / 2;
-    const col = result.effect === 0 ? (result.rate > 8 ? "#f87171" : "#34d399") : "#60a5fa";
-    ctx.fillStyle = col + "44"; ctx.fillRect(bx, Y(result.rate), bw, pad + h - Y(result.rate));
-    ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.strokeRect(bx, Y(result.rate), bw, pad + h - Y(result.rate));
-    ctx.font = "600 16px Space Grotesk, sans-serif"; ctx.fillStyle = col; ctx.textAlign = "center";
-    ctx.fillText(result.rate.toFixed(1) + "%", bx + bw / 2, Y(result.rate) - 10);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText(result.effect === 0 ? "FALSE POSITIVES" : "POWER", bx + bw / 2, pad + h + 16);
-    ctx.textAlign = "left";
-
-    // where the run stopped, which shows peeking doing its damage early
-    ctx.fillStyle = "#64748b";
-    ctx.fillText("stopped at look:", pad + 6, pad + 18);
-    result.stopAt.forEach((c, i) => {
-      const x = pad + 6 + i * 34;
-      ctx.fillStyle = "#c084fc";
-      ctx.fillRect(x, pad + 26, 26, Math.max(1, c / result.trials * 60));
-      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText(String(i + 1), x + 9, pad + 26 + 72);
+    // the share of all experiments that have been called significant after each look
+    const cum = []; stopAt.reduce((a, c, i) => (cum[i] = a + c), 0);
+    const ym = Math.max(20, Math.ceil(rate / 10) * 10 + (rate > 90 ? 0 : 5)), bot = [46, 268, 612, 366], b = window.drawAxes(ctx, bot, { x: [0, result.looks], y: [0, ym], yTicks: ym > 60 ? [0, 50, 100] : [0, 5, 10, 20, 30, 40, 50].filter((v) => v <= ym), xTicks: [], yFmt: (v) => v + "%", yLabel: (result.effect === 0 ? "FALSE POSITIVES" : "REAL EFFECTS FOUND") + " AFTER EACH LOOK" });
+    cum.forEach((c, i) => {
+      const v = c / trials * 100, xa = b.sx(i) + 3, xb = b.sx(i + 1) - 3;
+      ctx.fillStyle = red + "66"; ctx.fillRect(xa, b.sy(v), xb - xa, bot[3] - b.sy(v)); ctx.fillStyle = red; ctx.fillRect(xa, b.sy(v), xb - xa, 2);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(result.looks > 12 ? String(i + 1) : "look " + (i + 1), (xa + xb) / 2, bot[3] + 14);
     });
-    ctx.fillText(result.trials + " simulated experiments, true effect = " + result.effect, pad, H - 14);
+    ctx.textAlign = "left";
+    if (result.effect === 0) { ctx.strokeStyle = "#34d399"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(bot[0], b.sy(5)); ctx.lineTo(bot[2], b.sy(5)); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#34d399"; ctx.textAlign = "right"; ctx.fillText("green line: the 5% you were promised", bot[2], bot[1] - 7); ctx.textAlign = "left"; }
   }, [result, busy]);
 
   const stage = (
@@ -117,12 +99,15 @@ function HypothesisDemo() {
         help="Zero means the two arms are genuinely identical, so every 'significant' result is a false positive. Above zero the bar becomes power instead." />
       <Slider label="MAX n PER ARM" min={100} max={1200} step={100} value={n} onChange={setN}
         help="With a real effect, power climbs with n: at effect 0.3 it is 56% at n=100 and 85% at n=200." />
-      <DemoButton onClick={run} disabled={busy}>{busy ? "SIMULATING..." : "RUN 1200 EXPERIMENTS"}</DemoButton>
+      <SegmentedControl label="SIGNIFICANCE LINE" value={rule} onChange={setRule}
+        options={[{ value: "plain", label: "USUAL 1.96" }, { value: "corrected", label: "CORRECTED" }]}
+        help="Usual: the line meant for a single look. Corrected: a stricter line, chosen so that all the looks together stay at 5% (Pocock's method)." />
+      <DemoButton onClick={() => setSeed((s) => s + 1)} disabled={busy}>1200 NEW EXPERIMENTS</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
         <StatReadout label={effect === 0 ? "FALSE POSITIVE RATE" : "POWER"} value={result ? result.rate.toFixed(1) + "%" : "-"}
           accent={effect === 0 ? (result && result.rate > 8 ? "#f87171" : "#34d399") : "#60a5fa"} />
         <StatReadout label="PROMISED" value={effect === 0 ? "5.0%" : "-"} accent="#34d399" />
-        <StatReadout label="LOOKS" value={String(looks)} accent="#c084fc" />
+        <StatReadout label="LINE AT |z|" value={result ? result.limit.toFixed(2) : "-"} accent="#fbbf24" />
         <StatReadout label="INFLATION" value={effect === 0 && result ? (result.rate / 5).toFixed(1) + "x" : "-"} accent="#fbbf24" />
       </div>
     </>
@@ -191,8 +176,9 @@ function HypothesisDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Hypothesis Testing & Peeking"
-      subtitle="A p-value guarantees 5% false positives for ONE pre-planned look - check five times and it is 15%."
+      subtitle="Watch 1200 experiments run. Look too often and you will find effects that do not exist."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/causal-inference/ab-testing/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -200,5 +186,32 @@ function HypothesisDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: 60 of the experiments. Each line follows the test statistic as people join, and stops once it crosses the amber line. Bottom: the share of all 1200 experiments that have been called significant after each look.",
+  tries: [
+    { ask: "There is no real effect. Look once, at the end, as planned.",
+      set: { "LOOKS (PEEKS)": 1 }, do: [], after: 700, check: ["FALSE POSITIVE RATE < 7%", "FALSE POSITIVE RATE > 3%"],
+      see: "About 5% false alarms, exactly what the test promises.",
+      why: "The line at 1.96 is chosen so that chance crosses it 5% of the time, for one look." },
+    { ask: "Still no effect, but now check the dashboard 20 times and stop when it looks good.",
+      set: { "LOOKS (PEEKS)": 20 }, do: [], after: 900, check: ["FALSE POSITIVE RATE > 20%"],
+      see: "About one experiment in four now finds something that is not there.",
+      why: "Each line wanders. Give it 20 chances to touch the limit and many will do so once, even if they would have come back." },
+    { ask: "Keep the 20 looks and use the corrected line.",
+      set: { "LOOKS (PEEKS)": 20, "SIGNIFICANCE LINE": "CORRECTED" }, do: [], after: 900, check: ["FALSE POSITIVE RATE < 7.5%"],
+      see: "Back to about 5%, with as many looks as you like up to 20.",
+      why: "The line moves from 1.96 to 2.67. You pay with a little power for the right to look early." },
+    { ask: "Now a real but small effect of 0.1, one look, 400 people per arm.",
+      set: { "LOOKS (PEEKS)": 1, "TRUE EFFECT": 0.1 }, do: [], after: 700, check: ["POWER < 40%"],
+      see: "You find it only about 3 times in 10.",
+      why: "The effect is smaller than the noise at this size. Not significant does not mean no effect. Work out the sample size before you start." },
+  ],
+  math: [String.raw`z=\frac{\bar x_B-\bar x_A}{\sqrt{s_A^2/n+s_B^2/n}}`, "The difference between the groups, measured in units of how much it wobbles by chance."],
+  trap: "Saying p = 0.03 means a 97% chance that the effect is real. It means: if there were no effect, data this extreme would show up 3% of the time.",
+  say: "A p-value controls the false positive rate for one planned look. If I want to monitor an experiment, I use a sequential test or a corrected limit. Before starting, I fix the metric, the smallest effect worth finding and the sample size that gives 80% power.",
+};
 
 window.mountDemo(<HypothesisDemo />);

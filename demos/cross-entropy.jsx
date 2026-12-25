@@ -234,8 +234,9 @@ function CrossEntropyDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Cross-Entropy Loss"
-      subtitle="Why classifiers are trained with -log p and not squared error - the gradient that does not vanish when the model is confidently wrong."
+      subtitle="Two losses, one very wrong answer. See which one still tells the model to change its mind."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/cross-entropy/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -243,5 +244,28 @@ function CrossEntropyDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: the loss for each probability the model gives to the correct class. Right: the size of the gradient at each logit, on a log scale. That is how hard the model gets pushed. The shaded part is where it is confident and wrong.",
+  tries: [
+    { ask: "Be very wrong: logit −8 when the answer is 1. Which loss teaches the model more?",
+      set: { "// LOGIT z": -8 }, do: [], after: 300, check: ["|dCE / dz| > 0.99", "|dMSE / dz| < 0.01"],
+      see: "Cross-entropy, by about 1,500 times. Squared error has almost no gradient left.",
+      why: "The sigmoid is flat out there, and squared error multiplies by its slope. Cross-entropy cancels that slope exactly." },
+    { ask: "Now be right and confident: logit +4.",
+      set: { "// LOGIT z": 4 }, do: [], after: 300, check: ["CROSS-ENTROPY < 0.02"],
+      see: "Both losses are near zero, and so are both gradients.",
+      why: "A good loss pushes in proportion to the mistake. Here the mistake is 2%, so the push is 0.02." },
+    { ask: "Sit exactly on the fence: logit 0. What is the cross-entropy?",
+      set: { "// LOGIT z": 0 }, do: [], after: 300, check: ["CROSS-ENTROPY > 0.69", "CROSS-ENTROPY < 0.70"],
+      see: "0.693, the natural log of 2.",
+      why: "The model says 50%, and −ln(0.5) is 0.693. It is a handy check: an untrained classifier with K classes should start at ln K. If it does not, look for a bug." },
+  ],
+  math: [String.raw`L=-\log p_y,\qquad \frac{\partial L}{\partial z}=p-y`, "The loss is the surprise at the right answer. Its gradient is simply prediction minus label."],
+  trap: "Applying softmax yourself and then calling a loss that expects logits. The softmax is applied twice, training still runs, and it gets stuck at a mediocre loss.",
+  say: "Cross-entropy is maximum likelihood for classification. Its gradient with respect to the logits is p minus y, so confident mistakes get the strongest correction. Squared error on probabilities loses that signal, because the sigmoid saturates.",
+};
 
 window.mountDemo(<CrossEntropyDemo />);

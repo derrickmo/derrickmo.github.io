@@ -293,8 +293,9 @@ function BayesianOptimizationDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Bayesian Optimization"
-      subtitle="Find the max of an expensive function in a handful of evals - a GP surrogate plus an acquisition function that decides where to look next."
+      subtitle="Each evaluation is expensive. Let a model decide where to look next and find the top in about ten tries."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -302,5 +303,28 @@ function BayesianOptimizationDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The dashed curve is the expensive function, which the method cannot see. White dots are the measurements so far, blue is the model's guess with its uncertainty, and the violet curve scores where to measure next.",
+  tries: [
+    { ask: "How many measurements does it take to get within 0.01 of the top?",
+      set: {  }, do: ["RESET", "RUN"], after: 6500, check: ["GAP TO MAX < 0.05"],
+      see: "About ten. An even grid of ten points would usually miss a narrow peak.",
+      why: "Every measurement also teaches the model where not to look." },
+    { ask: "Set exploration to 0 and ask only for the probability of improvement.",
+      set: { "// ACQUISITION": "Prob. Improve", "// EXPLORATION": 0 }, do: ["RESET", "RUN"], after: 6500, check: [],
+      see: "It creeps along next to the best point it has, in tiny steps.",
+      why: "A tiny gain is almost certain right next to the best point, and this rule does not care how small the gain is." },
+    { ask: "Tell the model the function is very smooth: length scale 0.4.",
+      set: { "// GP LENGTHSCALE": 0.4 }, do: ["RESET", "RUN"], after: 6500, check: [],
+      see: "The band is thin and wrong. The true curve leaves it in many places.",
+      why: "The model believes far-apart points tell it about each other. When its assumption is wrong, its confidence is wrong too." },
+  ],
+  math: [String.raw`\text{EI}(x)=\mathbb{E}\big[\max(0,\ f(x)-f_{\text{best}}-\xi)\big]`, "The average amount by which a point would beat the best so far. It is high where the guess is high, or where we know little."],
+  trap: "Using it with 50 parameters. The model needs too much data there. Up to about 20 it works well. Beyond that, random search is hard to beat.",
+  say: "Bayesian optimization is for functions that are expensive to evaluate. A Gaussian process models the function with uncertainty, and an acquisition function trades exploring against exploiting. For tuning on a cluster, I would compare it with random search plus early stopping, such as Hyperband.",
+};
 
 window.mountDemo(<BayesianOptimizationDemo />);

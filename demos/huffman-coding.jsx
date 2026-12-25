@@ -11,7 +11,7 @@ const {
   Slider, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 380;
+const W = 540, H = 330;
 const log2 = z => Math.log(z) / Math.LN2;
 const LETTERS = "ABCDEFGH";
 
@@ -98,11 +98,11 @@ function HuffmanCodingDemo() {
     });
     // readouts
     const yy = 44 + n * 22 + 16;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("ENTROPY H (limit)", rx, yy);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("ENTROPY H", rx, yy);
     ctx.fillStyle = "#34d399"; ctx.font = "20px Space Grotesk, sans-serif"; ctx.fillText(Hh.toFixed(3), rx, yy + 22);
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("AVG LENGTH L", rx + 100, yy);
     ctx.fillStyle = "#fbbf24"; ctx.font = "20px Space Grotesk, sans-serif"; ctx.fillText(L.toFixed(3), rx + 100, yy + 22);
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(`bits/symbol - H <= L < H+1`, rx, yy + 40);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(`bits per symbol. H <= L < H+1`, rx, yy + 40);
     metricRef.current = { H: Hh, L, eff: L > 0 ? Hh / L : 0 };
   }
   const metricRef = _useRef({ H: 0, L: 0, eff: 0 });
@@ -196,8 +196,9 @@ function HuffmanCodingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Huffman Coding & Entropy"
-      subtitle="Build the optimal compression code and watch its length hug the entropy limit H <= L < H+1."
+      subtitle="Give common symbols short codes and rare ones long codes, and see how close you get to the entropy limit."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -205,5 +206,28 @@ function HuffmanCodingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: the code as a tree. Follow the branches from the top to a letter and read off its bits. Right: each symbol with its probability and code. Below: the average code length next to the entropy, the limit.",
+  tries: [
+    { ask: "Make all 8 symbols equally likely. How much can you compress?",
+      set: { "// SYMBOLS": 8, "// SKEW": 1 }, do: [], after: 300, check: ["ENTROPY H has 3.000", "OVERHEAD L-H < 0.001"],
+      see: "Not at all. Every code is 3 bits long, and the entropy is 3 bits too.",
+      why: "Compression works by giving common symbols short codes. If nothing is more common than anything else, there is nothing to gain." },
+    { ask: "Skew it heavily with 4 symbols at 0.25. How close to the limit is the code now?",
+      set: { "// SYMBOLS": 4, "// SKEW": 0.25 }, do: [], after: 300, check: ["OVERHEAD L-H > 0.1"],
+      see: "The average length drops, yet it stays clearly above the entropy.",
+      why: "The top symbol carries less than half a bit of information, but its code cannot be shorter than 1 bit. Arithmetic coding avoids this by coding many symbols as one number." },
+    { ask: "Set the skew to 0.5. Why does the code hit the limit almost exactly?",
+      set: { "// SYMBOLS": 6, "// SKEW": 0.5 }, do: [], after: 300, check: ["OVERHEAD L-H < 0.03"],
+      see: "The overhead is close to zero.",
+      why: "The probabilities are nearly 1/2, 1/4, 1/8 and so on. Their ideal lengths are 1, 2, 3 bits, whole numbers, which is all Huffman can offer." },
+  ],
+  math: [String.raw`H=-\sum_i p_i\log_2 p_i\ \le\ L\ <\ H+1`, "The ideal length of a symbol is −log₂ of its probability. Huffman rounds these to whole bits, so it loses less than one bit per symbol."],
+  trap: "Forgetting why no code may be the beginning of another. That rule is what lets you decode a stream without separators.",
+  say: "Huffman coding repeatedly merges the two least likely nodes, using a priority queue, in n log n time. It is the best possible prefix code for single symbols. Entropy is the lower bound, and cross-entropy is the length you pay when you code with the wrong probabilities.",
+};
 
 window.mountDemo(<HuffmanCodingDemo />);

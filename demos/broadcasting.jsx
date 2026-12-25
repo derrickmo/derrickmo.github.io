@@ -11,7 +11,7 @@ const {
   Slider, StatReadout, ControlGroup, SegmentedControl,
 } = window;
 
-const W = 560, H = 380;
+const W = 680, H = 300;
 
 // The rule: align from the RIGHT; dims are compatible if equal or one is 1; result takes the max.
 function broadcast2(a, b) {
@@ -53,64 +53,42 @@ function BroadcastingDemo() {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
 
-    const CELL = 20, GAP = 3;
-    const gridW = (s) => s[1] * (CELL + GAP) - GAP;
-    const gridH = (s) => s[0] * (CELL + GAP) - GAP;
+    const CELL = 30, GAP = 3, P = CELL + GAP;
+    const blue = "#60a5fa", violet = "#c084fc", green = "#34d399";
+    const aVal = (i, j) => i * A[1] + j + 1, bVal = (i, j) => (i * B[1] + j + 1) * 10;
 
-    // draw one array; `stretch` marks axes that are being stretched from length 1
-    const draw = (s, x0, y0, colour, stretchRow, stretchCol, label) => {
-      ctx.font = "10px JetBrains Mono, monospace";
-      ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left";
-      ctx.fillText(label + "  (" + s[0] + ", " + s[1] + ")", x0, y0 - 8);
-      for (let i = 0; i < s[0]; i++) {
-        for (let j = 0; j < s[1]; j++) {
-          const x = x0 + j * (CELL + GAP), y = y0 + i * (CELL + GAP);
-          ctx.fillStyle = colour + "22";
-          ctx.fillRect(x, y, CELL, CELL);
-          ctx.strokeStyle = colour; ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
-        }
+    // One array with its numbers. Cells past its own shape are the stretched copies: dashed,
+    // same number, no memory of their own.
+    const grid = (s, full, x0, y0, col, label, val) => {
+      ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#cbd5e1"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      ctx.fillText(label + "  (" + s[0] + ", " + s[1] + ")", x0, y0 - 9);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (let i = 0; i < full[0]; i++) for (let j = 0; j < full[1]; j++) {
+        const real = i < s[0] && j < s[1], x = x0 + j * P, y = y0 + i * P;
+        ctx.globalAlpha = real ? 1 : 0.5; ctx.setLineDash(real ? [] : [3, 3]);
+        if (real) { ctx.fillStyle = col + "33"; ctx.fillRect(x, y, CELL, CELL); }
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
+        ctx.fillStyle = real ? "#f1f5f9" : col; ctx.font = (real ? "700 " : "") + "11px JetBrains Mono, monospace";
+        ctx.fillText(String(val(Math.min(i, s[0] - 1), Math.min(j, s[1] - 1))), x + CELL / 2, y + CELL / 2 + 1);
       }
-      // arrows showing the stretched axis
-      ctx.strokeStyle = colour; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
-      if (stretchRow) {
-        ctx.beginPath();
-        ctx.moveTo(x0 - 8, y0 + gridH(s) / 2); ctx.lineTo(x0 - 8, y0 + gridH(s) / 2 + 34);
-        ctx.stroke();
-      }
-      if (stretchCol) {
-        ctx.beginPath();
-        ctx.moveTo(x0 + gridW(s), y0 - 6); ctx.lineTo(x0 + gridW(s) + 34, y0 - 6);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
+      ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     };
 
-    const blue = "#60a5fa", violet = "#c084fc", green = "#34d399";
-
     if (!r.ok) {
-      draw(A, 40, 60, blue, false, false, "A");
-      draw(B, 40, 200, violet, false, false, "B");
-      ctx.font = "600 15px Space Grotesk, sans-serif";
-      ctx.fillStyle = "#f87171"; ctx.textAlign = "left";
-      ctx.fillText("Incompatible", 300, 150);
-      ctx.font = "11px JetBrains Mono, monospace";
-      ctx.fillStyle = "#94a3b8";
-      const axisName = r.axis === 0 ? "rows" : "cols";
-      ctx.fillText(axisName + ": " + r.x + " vs " + r.y, 300, 172);
-      ctx.fillText("neither is 1, so neither", 300, 190);
-      ctx.fillText("can stretch to meet the other.", 300, 206);
+      grid(A, A, 24, 40, blue, "A", aVal); grid(B, B, 240, 40, violet, "B", bVal);
+      ctx.font = "600 16px Space Grotesk, sans-serif"; ctx.fillStyle = "#f87171"; ctx.fillText("ERROR: these shapes do not line up", 24, 290);
+      ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
+      ctx.fillText((r.axis === 0 ? "rows: " : "cols: ") + r.x + " against " + r.y + ". Neither is 1, so neither can stretch.", 24, 312);
       return;
     }
-
-    draw(A, 40, 60, blue, A[0] === 1 && r.shape[0] > 1, A[1] === 1 && r.shape[1] > 1, "A");
-    draw(B, 40, 220, violet, B[0] === 1 && r.shape[0] > 1, B[1] === 1 && r.shape[1] > 1, "B");
-    draw(r.shape, 300, 60, green, false, false, "RESULT");
-
-    ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillStyle = "#64748b"; ctx.textAlign = "left";
-    ctx.fillText("rows: " + r.why[0], 300, 60 + gridH(r.shape) + 22);
-    ctx.fillText("cols: " + r.why[1], 300, 60 + gridH(r.shape) + 38);
+    const full = r.shape, w = full[1] * P, gap = Math.max(26, (W - 48 - 3 * w) / 2);
+    grid(A, full, 24, 40, blue, "A", aVal); grid(B, full, 24 + w + gap, 40, violet, "B", bVal);
+    grid(full, full, 24 + 2 * (w + gap), 40, green, "A + B", (i, j) => aVal(Math.min(i, A[0] - 1), Math.min(j, A[1] - 1)) + bVal(Math.min(i, B[0] - 1), Math.min(j, B[1] - 1)));
+    ctx.font = "16px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8"; ctx.textAlign = "center";
+    ctx.fillText("+", 24 + w + gap / 2 - 2, 40 + full[0] * P / 2 + 5); ctx.fillText("=", 24 + 2 * w + 1.5 * gap - 2, 40 + full[0] * P / 2 + 5);
+    ctx.textAlign = "left"; ctx.font = "11px JetBrains Mono, monospace";
+    const say = { equal: "same length, nothing to do", "stretch A": "A has length 1, so A is repeated", "stretch B": "B has length 1, so B is repeated" };
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("last axis, cols:  " + say[r.why[1]], 24, H - 38); ctx.fillText("first axis, rows: " + say[r.why[0]], 24, H - 20);
   }, [ar, ac, br, bc, r.ok, r.shape && r.shape[0], r.shape && r.shape[1]]);
 
   const stored = numel(A) + numel(B);
@@ -147,7 +125,7 @@ function BroadcastingDemo() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
         <StatReadout label="RESULT SHAPE" value={r.ok ? "(" + r.shape.join(", ") + ")" : "error"} accent={r.ok ? "#34d399" : "#f87171"} />
         <StatReadout label="ELEMENTS STORED" value={String(stored)} accent="var(--blue-lt)" />
-        <StatReadout label="IF MATERIALISED" value={r.ok ? String(materialised) : "-"} accent="#fbbf24" />
+        <StatReadout label="IF COPIED IN FULL" value={r.ok ? String(materialised) : "-"} accent="#fbbf24" />
         <StatReadout label="MEMORY SAVED" value={r.ok ? ratio.toFixed(1) + "x" : "-"} accent="#60a5fa" />
       </div>
     </>
@@ -211,8 +189,9 @@ function BroadcastingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Broadcasting"
-      subtitle="One rule, applied right to left - what stretches, what it saves, and the silent shape bug it lets through."
+      subtitle="Two arrays with different shapes, one rule for combining them, and the silent bug that rule allows."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/advanced-numpy-pytorch/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -220,5 +199,28 @@ function BroadcastingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Solid cells are stored in memory. Dashed cells are the stretched copies: the same numbers read again, using no memory of their own. The green array is the sum.",
+  tries: [
+    { ask: "You have 4 predictions shaped (4, 1) and 4 labels shaped (1, 4). What does adding or subtracting them give?",
+      set: { "// JUMP TO": "THE TRAP" }, do: [], after: 300, check: ["RESULT SHAPE has 4, 4"],
+      see: "A 4 by 4 table with every combination: 16 numbers instead of 4. There is no error message.",
+      why: "Both arrays have an axis of length 1, so both get stretched. Averaging the result gives a loss that looks plausible and never goes down." },
+    { ask: "Subtract a row of column means from a (5, 3) table. Which array stretches?",
+      set: { "// JUMP TO": "ROW VEC" }, do: [], after: 300, check: ["RESULT SHAPE has 5, 3"],
+      see: "B is repeated down the rows, so each column gets its own number.",
+      why: "The last axes match, 3 and 3. The first axis of B is 1, so it stretches to 5. This is how you standardize features in one line." },
+    { ask: "Try (4, 3) with (2, 3). Could it repeat the two rows twice?",
+      set: { "// JUMP TO": "INCOMPATIBLE" }, do: [], after: 300, check: [],
+      see: "No, it is an error, even though 2 divides 4.",
+      why: "Only an axis of length exactly 1 can stretch. Guessing any other pattern would hide real mistakes." },
+  ],
+  math: [String.raw`(5,1,4)\ \text{and}\ (3,1)\ \to\ (5,3,4)`, "Line the shapes up on the right. Two lengths fit if they are equal or one of them is 1. Missing axes on the left count as 1."],
+  trap: "Subtracting a (n,) label vector from a (n, 1) prediction. The result is (n, n). Print both shapes, or assert that they are equal, before computing a loss.",
+  say: "Broadcasting aligns shapes from the right and stretches axes of length 1 without copying, by using a stride of zero. It makes code fast and short. It also hides shape bugs, so I assert shapes in the loss function.",
+};
 
 window.mountDemo(<BroadcastingDemo />);

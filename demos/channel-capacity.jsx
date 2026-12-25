@@ -11,7 +11,7 @@ const {
   Slider, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 380;
+const W = 540, H = 330;
 const log2 = z => Math.log(z) / Math.LN2;
 const Hb = x => { if (x <= 0 || x >= 1) return 0; return -x * log2(x) - (1 - x) * log2(1 - x); };
 // I(X;Y) for a BSC with input P(X=1)=q and crossover p
@@ -30,7 +30,7 @@ function ChannelCapacityDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
     // ---- channel diagram (left) ----
-    const ix = 70, oy0 = 70, oy1 = 180, ox = 250;
+    const ix = 70, oy0 = 86, oy1 = 206, ox = 250;
     const inR0 = 10 + (1 - q) * 26, inR1 = 10 + q * 26;
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText("BINARY SYMMETRIC CHANNEL", 30, 28);
@@ -39,7 +39,8 @@ function ChannelCapacityDemo() {
       ctx.strokeStyle = flip ? `rgba(248,113,113,${0.25 + prob})` : `rgba(96,165,250,${0.25 + prob})`;
       ctx.lineWidth = 1 + prob * 5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       ctx.fillStyle = flip ? "rgba(248,113,113,0.9)" : "rgba(96,165,250,0.8)"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText(prob.toFixed(2), (x1 + x2) / 2 - 8, (y1 + y2) / 2 - 4 + (flip ? 12 : -4));
+      const u = flip ? 0.27 : 0.5;   // label a flip near its sender, away from where the lines cross
+      ctx.textAlign = "center"; ctx.fillText(prob.toFixed(2), x1 + (x2 - x1) * u + (flip ? (y2 > y1 ? -2 : -2) : 0), y1 + (y2 - y1) * u + (flip ? (y2 > y1 ? 18 : -12) : -9)); ctx.textAlign = "left";
     };
     edge(ix, oy0, ox, oy0, 1 - p, false); edge(ix, oy0, ox, oy1, p, true);
     edge(ix, oy1, ox, oy1, 1 - p, false); edge(ix, oy1, ox, oy0, p, true);
@@ -48,7 +49,7 @@ function ChannelCapacityDemo() {
     node(ox, oy0, 16, "0", "#94a3b8"); node(ox, oy1, 16, "1", "#94a3b8");
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
     ctx.fillText("X (input)", ix, oy1 + 44); ctx.fillText("Y (output)", ox, oy1 + 44);
-    ctx.fillText(`P(X=1) = ${q.toFixed(2)}`, ix, oy0 - 30);
+    ctx.fillText(`P(X=1) = ${q.toFixed(2)}`, ix + 12, oy1 + 62);
 
     // ---- I vs input-distribution curve (right top) ----
     const c = 1 - Hb(p); // capacity
@@ -74,7 +75,7 @@ function ChannelCapacityDemo() {
     ctx.stroke();
     const xx = cx + p * cw, yy = cyB + chh - c * (chh - 6) - 3;
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(xx, yy, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("p=0", cx, cyB + chh + 12); ctx.fillText("0.5 (useless)", cx + cw / 2 - 18, cyB + chh + 12);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("p=0", cx - 6, cyB + chh + 12); ctx.fillText("0.5: useless", cx + cw / 2 - 32, cyB + chh + 12); ctx.fillText("p=1", cx + cw - 16, cyB + chh + 12);
   }
 
   _useEffect(() => {
@@ -89,7 +90,7 @@ function ChannelCapacityDemo() {
 
   const controls = (
     <ControlGroup>
-      <Slider label="// FLIP PROBABILITY p" min={0} max={0.5} step={0.01} value={p} onChange={setP}
+      <Slider label="// FLIP PROBABILITY p" min={0} max={1} step={0.01} value={p} onChange={setP}
         help="Noise: the chance each transmitted bit arrives flipped. p=0 is a perfect channel (capacity 1 bit); p=0.5 is useless (output is independent of input, capacity 0) - the channel is symmetric so p and 1-p behave the same." />
       <Slider label="// INPUT P(X=1) q" min={0} max={1} step={0.02} value={q} onChange={setQ}
         help="How you use the channel: the fraction of 1s you send. Mutual information is maximized by a uniform input (q=0.5); skew it and you transmit less than the channel could carry." />
@@ -162,8 +163,9 @@ function ChannelCapacityDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Channel Capacity"
-      subtitle="How much information survives a noisy channel - Shannon's C = 1 - H(p), the limit no code can beat."
+      subtitle="How much information survives a noisy wire? Find the limit no code can beat, and the case where maximum error is as good as none."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -171,5 +173,28 @@ function ChannelCapacityDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: a wire that sometimes flips the bit you send. Thicker lines are more likely. Top right: how much information gets through for each way of using the wire. Bottom right: the best you can do at each flip probability.",
+  tries: [
+    { ask: "Set the flip probability to 0.5. What can you still send?",
+      set: { "// FLIP PROBABILITY p": 0.5 }, do: [], after: 300, check: ["CAPACITY C < 0.001"],
+      see: "Nothing. Capacity is exactly 0.",
+      why: "The output is a coin toss whatever you put in. No code can fix that, because no trace of the message survives." },
+    { ask: "Now the wire flips every single bit, p = 1. Better or worse?",
+      set: { "// FLIP PROBABILITY p": 1 }, do: [], after: 300, check: ["CAPACITY C > 0.99"],
+      see: "Perfect. Capacity is 1 bit, the same as a clean wire.",
+      why: "A wire that always lies is completely predictable. Flip the answer back. What costs you is uncertainty, not error." },
+    { ask: "Keep the noise at 0.1 but send almost only zeros, P(X=1) = 0.1.",
+      set: { "// INPUT P(X=1) q": 0.1 }, do: [], after: 300, check: ["% OF CAPACITY < 70%"],
+      see: "You use only about half of what the wire can carry.",
+      why: "A message that is mostly zeros says little to begin with. For this symmetric wire, equal use of 0 and 1 is best." },
+  ],
+  math: [String.raw`C=1-H(p),\qquad H(p)=-p\log_2 p-(1-p)\log_2(1-p)`, "One bit sent, minus the uncertainty the noise adds. At p = 0.11 half of every bit is lost."],
+  trap: "Thinking that noise makes error-free communication impossible. Below capacity, long enough codes make errors as rare as you like. Above it, no code can.",
+  say: "Capacity is the largest mutual information between input and output over all input distributions. For a binary symmetric channel it is one minus the entropy of the flip probability. Shannon proved it is a sharp limit: reliable below it, impossible above it.",
+};
 
 window.mountDemo(<ChannelCapacityDemo />);

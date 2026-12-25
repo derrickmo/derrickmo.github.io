@@ -11,7 +11,7 @@ const {
   Slider, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 380, N = 800;
+const W = 540, H = 340, N = 800;
 function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const CLS_COL = ["#60a5fa", "#a855f7", "#34d399", "#fbbf24"];
 
@@ -78,8 +78,8 @@ function ClassificationMetricsDemo() {
     // confusion matrix (left)
     const gx = 70, gy = 56, cell = Math.min(46, 176 / K);
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("CONFUSION MATRIX", 20, 18);
-    ctx.fillText("pred -->", gx, gy - 8); ctx.save(); ctx.translate(gx - 30, gy + K * cell / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("true -->", 0, 0); ctx.restore();
+    
+    ctx.fillText("predicted class -->", gx, gy - 24); ctx.save(); ctx.translate(gx - 30, gy + K * cell / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("true -->", 0, 0); ctx.restore();
     let mx = 0; for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) mx = Math.max(mx, C[i][j]);
     for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) {
       const t = mx > 0 ? C[i][j] / mx : 0, diag = i === j;
@@ -89,10 +89,10 @@ function ClassificationMetricsDemo() {
       ctx.fillText(C[i][j], gx + j * cell + cell / 2, gy + i * cell + cell / 2 + 3);
     }
     // class labels
-    for (let i = 0; i < K; i++) { ctx.fillStyle = CLS_COL[i]; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText("C" + i, gx + i * cell + cell / 2, gy - 18); ctx.textAlign = "right"; ctx.fillText("C" + i, gx - 6, gy + i * cell + cell / 2 + 3); }
+    for (let i = 0; i < K; i++) { ctx.fillStyle = CLS_COL[i]; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText("C" + i, gx + i * cell + cell / 2, gy - 8); ctx.textAlign = "right"; ctx.fillText("C" + i, gx - 6, gy + i * cell + cell / 2 + 3); }
     // per-class P/R/F1 (left bottom)
     const by = gy + K * cell + 40; ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("      prec   rec    F1     (n)   per class", 20, by - 18);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("prec   rec    F1     size", 60, by - 18);
     m.per.forEach((p, i) => {
       const y = by + i * 18;
       ctx.fillStyle = CLS_COL[i]; ctx.fillText("C" + i, 20, y);
@@ -224,8 +224,9 @@ function ClassificationMetricsDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Classification Metrics"
-      subtitle="Read the confusion matrix - accuracy, precision, recall, F1, and the macro / micro / weighted / F-beta averagings that disagree on imbalanced data."
+      subtitle="One table of right and wrong answers, many ways to summarize it. See when they disagree and which one to report."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -233,5 +234,28 @@ function ClassificationMetricsDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Rows are the true classes and columns are the predictions. Green cells are correct. Below the matrix is each class by itself. On the right are four ways of turning it all into one number.",
+  tries: [
+    { ask: "Raise the imbalance to 0.9. Which number stays high?",
+      set: { "// CLASS IMBALANCE": 0.9 }, do: [], after: 400, check: ["ACCURACY > 80%", "MACRO-F1 < 0.75"],
+      see: "Accuracy. Macro-F1 drops far below it.",
+      why: "The largest class has most of the rows, so it decides the accuracy. Macro-F1 gives every class one vote, and the rare classes are doing badly." },
+    { ask: "Balance the classes. How far apart are accuracy and macro-F1 now?",
+      set: { "// CLASS IMBALANCE": 0 }, do: [], after: 400, check: [],
+      see: "They are almost the same.",
+      why: "With equal class sizes, counting rows and counting classes amount to the same thing. The choice of average only matters when sizes differ." },
+    { ask: "Use a weak classifier on imbalanced data: skill 0.3, imbalance 0.9.",
+      set: { "// CLASSIFIER SKILL": 0.3, "// CLASS IMBALANCE": 0.9 }, do: [], after: 400, check: ["MACRO-F1 < 0.5"],
+      see: "Accuracy can still look decent, while macro-F1 shows that the rare classes are hardly found at all.",
+      why: "Predicting the common class most of the time is right most of the time. Look at recall for each class before you believe a single number." },
+  ],
+  math: [String.raw`F_1=\frac{2PR}{P+R},\qquad P=\frac{TP}{TP+FP},\quad R=\frac{TP}{TP+FN}`, "Precision: of those flagged, how many were right. Recall: of those that exist, how many were found. F1 is low if either one is low."],
+  trap: "Quoting an F1 score without saying which average. Micro, macro and weighted can differ by 30 points on the same predictions.",
+  say: "I start from the confusion matrix. Precision matters when false alarms are expensive, recall when misses are. For several classes I report macro-F1 plus recall per class, because accuracy and micro-F1 are dominated by the largest class.",
+};
 
 window.mountDemo(<ClassificationMetricsDemo />);

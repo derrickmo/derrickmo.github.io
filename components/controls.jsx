@@ -238,6 +238,13 @@ window.sizeCanvas = function sizeCanvas(cv, W, H) {
 window.fitCanvas = function fitCanvas(cv, W, H) {
   if (!cv) return null;
   const dpr = window.devicePixelRatio || 1;
+  // A lone figure grows to fill the stage, up to most of the window's height. The demos that size
+  // themselves through CSS used to stop at their drawing width, about half the space they had.
+  const stage = cv.closest("[data-dm-stage]");
+  if (stage && stage.querySelectorAll("canvas").length === 1) {
+    const cap = Math.round(Math.min(W * 1.75, Math.max(W, window.innerHeight * 0.78 * W / H))) + "px";
+    if (cv.style.maxWidth !== cap) { cv.style.width = "100%"; cv.style.maxWidth = cap; }
+  }
   const cssW = cv.getBoundingClientRect().width || W;
   const s = Math.min(4, Math.max(1, cssW / W) * dpr);
   const bw = Math.round(W * s), bh = Math.round(H * s);
@@ -251,6 +258,27 @@ window.fitCanvas = function fitCanvas(cv, W, H) {
   const ctx = cv.getContext("2d");
   ctx.setTransform(s, 0, 0, s, 0, 0);
   return ctx;
+};
+
+// ─── Smooth color fields ──────────────────────────────────────
+// Class regions and heat maps, sampled every `step` pixels and interpolated on the way up, so the
+// boundary is a line and not a staircase. f(px, py) gets a position inside the box.
+// paintRGB: f returns [r, g, b]. paintField: f returns -1 (sure of class A, blue) to 1 (sure of
+// class B, violet), and the color fades out toward 0, where the model cannot decide.
+window.paintRGB = function paintRGB(ctx, x, y, w, h, f, step = 5) {
+  const n = Math.max(2, Math.round(w / step)), m = Math.max(2, Math.round(h / step)), off = document.createElement("canvas");
+  off.width = n; off.height = m;
+  const o = off.getContext("2d"), img = o.createImageData(n, m);
+  for (let j = 0, k = 0; j < m; j++) for (let i = 0; i < n; i++, k += 4) {
+    const c = f((i + 0.5) / n * w, (j + 0.5) / m * h);
+    img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
+  }
+  o.putImageData(img, 0, 0);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(off, x, y, w, h); ctx.restore();
+};
+const FIELD_A = [28, 60, 124], FIELD_B = [80, 40, 126], FIELD_0 = [8, 12, 28];
+window.paintField = function paintField(ctx, x, y, w, h, f, { step = 5, a = FIELD_A, b = FIELD_B } = {}) {
+  window.paintRGB(ctx, x, y, w, h, (px, py) => { const v = Math.max(-1, Math.min(1, f(px, py))), c = v < 0 ? a : b, t = v ? 0.22 + 0.78 * Math.abs(v) : 0; return [0, 1, 2].map((q) => FIELD_0[q] + (c[q] - FIELD_0[q]) * t); }, step);
 };
 
 // ─── A smooth surface with contour lines ──────────────────────
@@ -327,8 +355,10 @@ window.drawEdgeLabels = function drawEdgeLabels(ctx, items, nodes = [], bg = "#0
 
 // ─── Stat readout ─────────────────────────────────────────────
 // Control and readout names are set in capitals. A CSS transform would also turn σ into Σ, β into
-// B and n into N, which are different symbols, so only whole ASCII words are raised here.
-const __caps = (s) => (typeof s === "string" ? s.replace(/(^|[^\p{L}\p{N}_'])([a-z][a-z']+)(?![\p{L}\p{N}_])/gu, (_, a, w) => a + w.toUpperCase()) : s);
+// B and n into N, which are different symbols, so only whole ASCII words are raised here. Pairs of
+// letters are left alone too unless they are ordinary words, because dz and pA are not.
+const __SHORT = new Set(["am", "an", "as", "at", "by", "in", "is", "it", "no", "of", "on", "or", "to", "up", "vs"]);
+const __caps = (s) => (typeof s === "string" ? s.replace(/(^|[^\p{L}\p{N}_'])([a-z][a-z']+)(?![\p{L}\p{N}_])/gu, (_, a, w) => a + (w.length > 2 || __SHORT.has(w) ? w.toUpperCase() : w)) : s);
 const __asIs = { textTransform: "none" };
 
 function StatReadout({ label, value, accent = "var(--blue-lt)" }) {

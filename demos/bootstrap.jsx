@@ -98,7 +98,7 @@ function BootstrapDemo() {
     const cv = cvRef.current; if (!cv) return;
     const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
-    const pad = 46, w = W - pad * 2, h = H - pad * 2 - 30;
+    const pad = 46, w = W - pad * 2, h = H - pad * 2 - 44;
 
     const min = Math.min(...boots.current, truth), max = Math.max(...boots.current, truth);
     const span = (max - min) || 1;
@@ -128,9 +128,16 @@ function BootstrapDemo() {
     ctx.beginPath(); ctx.moveTo(X(truth), pad - 2); ctx.lineTo(X(truth), pad + h + 8); ctx.stroke();
     ctx.setLineDash([]);
     ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = covers ? "#e0e7ff" : "#f87171";
-    ctx.fillText("truth " + truth.toFixed(2) + (covers ? "" : "  MISSED"), X(truth) + 6, pad + h + 22);
-    ctx.fillStyle = "#64748b";
-    ctx.fillText(B + " resampled " + statName + "s from one sample of " + n, pad, H - 14);
+    ctx.fillText("truth " + truth.toFixed(2) + (covers ? "" : "  MISSED"), X(truth) + 6, pad + 12);
+    // axis, and the one real sample everything above was made from
+    ctx.textAlign = "center"; ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
+    for (const v of window.niceTicks(min, max, 5)) ctx.fillText(+v.toFixed(3), X(v), pad + h + 13);
+    ctx.textAlign = "left";
+    const inside = sample.current.filter((v) => v >= min && v <= max);
+    ctx.fillStyle = "rgba(251,191,36,0.75)"; for (const v of inside) ctx.fillRect(X(v), pad + h + 34, 1.4, 9);
+    ctx.fillText("your sample" + (inside.length < n ? " (" + (n - inside.length) + " values are off the chart)" : ""), pad, pad + h + 56);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
+    ctx.fillText(B + " resampled " + statName + "s from one sample of " + n, pad, 18);
   }, [n, B, dist, statName, seedTick]);
 
   const stage = (
@@ -217,8 +224,9 @@ function BootstrapDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="The Bootstrap"
-      subtitle="Resample your own sample to get an interval for any statistic - and watch that interval quietly fail on skewed data."
+      subtitle="One sample, no formula. Resample it to see how much your result would have wobbled, and find out when that fails."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/cross-validation/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -226,5 +234,28 @@ function BootstrapDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The histogram shows the statistic, recomputed on many resamples of your one sample. The green lines mark the middle 95%. The dashed line is the true value, which you would not know in practice. The amber ticks are your sample.",
+  tries: [
+    { ask: "On normal data, does a 95% interval really catch the truth 95% of the time?",
+      set: { "// POPULATION": "NORMAL" }, do: ["MEASURE COVERAGE (300 TRIALS)"], after: 2500, check: ["MEASURED COVERAGE > 90%"],
+      see: "Almost: about 94%.",
+      why: "The spread of the resamples copies the spread you would see with new samples. It is slightly too narrow at small n." },
+    { ask: "Use skewed data and only 15 points.",
+      set: { "// POPULATION": "SKEWED", "SAMPLE SIZE n": 15 }, do: ["MEASURE COVERAGE (300 TRIALS)"], after: 2500, check: ["MEASURED COVERAGE < 88%"],
+      see: "It catches the truth only about 83% of the time.",
+      why: "The rare large values that pull up the true mean are often missing from a small sample. Resampling cannot invent what you never saw." },
+    { ask: "Same setup, but use 1200 resamples instead of 400.",
+      set: { "// POPULATION": "SKEWED", "SAMPLE SIZE n": 15, "RESAMPLES B": 1200 }, do: [], after: 800, check: [],
+      see: "The histogram gets smoother. The interval hardly moves.",
+      why: "More resamples describe your sample better, not the world. Only more data makes the interval better." },
+  ],
+  math: [String.raw`\big[\,q_{2.5\%}(\hat\theta^{*}),\ q_{97.5\%}(\hat\theta^{*})\,\big]`, "Resample n values with replacement, recompute the statistic, repeat. Take the middle 95% of the results."],
+  trap: "Resampling rows that belong together, such as several visits by one user. Resample whole users, or the interval comes out far too narrow.",
+  say: "The bootstrap estimates uncertainty by resampling the data with replacement. I use it when a statistic has no simple formula, such as a median, an AUC or a difference between two models. It assumes independent rows and is unreliable for extremes and very small samples.",
+};
 
 window.mountDemo(<BootstrapDemo />);

@@ -12,7 +12,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 380, B = 18, N = 600;
+const W = 540, H = 330, B = 18, N = 600;
 
 function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function gauss(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -64,7 +64,11 @@ function MutualInformationDemo() {
   const [seed, setSeed] = _us(3);
   const [, setTick] = _us(0);
 
-  function recompute() { ptsRef.current = sampleData(kind, noise, seed); resRef.current = analyze(ptsRef.current); setTick(v => v + 1); draw(); }
+  function recompute() { ptsRef.current = sampleData(kind, noise, seed); resRef.current = analyze(ptsRef.current);
+    // The same points with Y shuffled: whatever MI is left is what chance alone produces.
+    const ys = ptsRef.current.map((p) => p[1]), rng = mulberry32(99); let tot = 0;
+    for (let k = 0; k < 5; k++) { for (let i = ys.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [ys[i], ys[j]] = [ys[j], ys[i]]; } tot += analyze(ptsRef.current.map((p, i) => [p[0], ys[i]])).MI; }
+    resRef.current.base = tot / 5; setTick(v => v + 1); draw(); }
 
   function draw() {
     const cv = canvasRef.current; if (!cv || !resRef.current) return;
@@ -94,16 +98,14 @@ function MutualInformationDemo() {
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText("JOINT p(x,y)  +  marginals", gx, gy + gh + 22);
     ctx.fillText("X", gx + gw / 2, gy + gh + 38); ctx.save(); ctx.translate(gx - 16, gy + gh / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("Y", 0, 0); ctx.restore();
-    // big readouts on the right
-    const { MI, r, Hx, Hy } = resRef.current, rx = 340;
+    // Entropy bars: how much of the uncertainty in Y does X remove?
+    const { MI, r, Hx, Hy } = resRef.current, rx = 348, bw = 170, k = bw / Math.max(Hx, Hy, 0.1);
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("MUTUAL INFORMATION", rx, 60);
-    ctx.fillStyle = "#34d399"; ctx.font = "30px Space Grotesk, sans-serif"; ctx.fillText(MI.toFixed(3), rx, 92); ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fillText("bits", rx + 78, 90);
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("|CORRELATION| (linear only)", rx, 140);
-    ctx.fillStyle = Math.abs(r) < 0.15 && MI > 0.15 ? "#fb923c" : "#60a5fa"; ctx.font = "30px Space Grotesk, sans-serif"; ctx.fillText(Math.abs(r).toFixed(3), rx, 172);
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText(`H(X)=${Hx.toFixed(2)}  H(Y)=${Hy.toFixed(2)} bits`, rx, 200);
-    if (Math.abs(r) < 0.15 && MI > 0.2) { ctx.fillStyle = "#fb923c"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("correlation blind here,", rx, 230); ctx.fillText("but MI sees the dependence", rx, 246); }
+    const bar = (y, label, v, col, scale) => { ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8"; ctx.fillText(label, rx, y); ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fillRect(rx, y + 7, bw, 13); ctx.fillStyle = col; ctx.fillRect(rx, y + 7, Math.max(1, v * scale), 13); };
+    bar(48, "uncertainty in Y, H(Y) = " + Hy.toFixed(2), Hy, "rgba(168,85,247,0.6)", k);
+    bar(92, "removed by knowing X = " + MI.toFixed(2), MI, "#34d399", k);
+    bar(152, "|correlation|, 0 to 1", Math.abs(r), Math.abs(r) < 0.15 && MI > 0.15 ? "#fb923c" : "#60a5fa", bw);
+    if (Math.abs(r) < 0.15 && MI > 0.2) { ctx.fillStyle = "#fb923c"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("correlation blind here,", rx, 206); ctx.fillText("but MI sees the dependence", rx, 222); }
   }
 
   _ue(() => {
@@ -129,6 +131,7 @@ function MutualInformationDemo() {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="MUTUAL INFO" value={res ? res.MI.toFixed(3) + " bits" : "-"} accent="#34d399" />
+        <StatReadout label="SHUFFLED DATA" value={res ? res.base.toFixed(3) + " bits" : "-"} accent="#94a3b8" />
         <StatReadout label="|CORRELATION|" value={res ? Math.abs(res.r).toFixed(3) : "-"} accent="#60a5fa" />
       </div>
       <Legend items={[
@@ -198,8 +201,9 @@ function MutualInformationDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Mutual Information vs Correlation"
-      subtitle="Correlation only sees straight lines - mutual information detects any dependence, including the parabola and the ring."
+      subtitle="Correlation only sees straight lines. Mutual information sees any pattern. Compare the two on a line, a parabola and a ring."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -207,5 +211,28 @@ function MutualInformationDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: the points, with a heat map of how often each cell occurs and the two histograms on the edges. Right: how many bits you learn about Y when someone tells you X, next to the ordinary correlation.",
+  tries: [
+    { ask: "On the parabola, correlation is about 0. Are X and Y independent?",
+      set: { "// RELATIONSHIP": "Parabola" }, do: [], after: 400, check: ["MUTUAL INFO > 1", "|CORRELATION| < 0.15"],
+      see: "Far from it. Knowing X gives you more than 1 bit about Y.",
+      why: "Y falls on the left side and rises on the right. The two halves cancel in the correlation, which only measures a straight-line trend." },
+    { ask: "Take data with no relationship at all. Does MI read exactly 0?",
+      set: { "// RELATIONSHIP": "None" }, do: [], after: 400, check: ["MUTUAL INFO < 0.4"],
+      see: "Not quite: about 0.25 bits remain. Shuffling the data gives nearly the same number, so it is all chance.",
+      why: "With finite data some cells are fuller than others by chance, and that looks like information. Compare against shuffled data before you call a small MI real." },
+    { ask: "Pick Linear and raise the noise to 0.9. What happens to the two numbers?",
+      set: { "// RELATIONSHIP": "Linear", "// NOISE": 0.9 }, do: [], after: 400, check: [],
+      see: "Both fall. MI drops to the level of shuffled data, which means there is nothing left to see.",
+      why: "For Gaussian data MI is a direct function of the correlation. The difference only shows when the relationship bends." },
+  ],
+  math: [String.raw`I(X;Y)=\sum_{x,y}p(x,y)\log_2\frac{p(x,y)}{p(x)\,p(y)}`, "Compare what really happens with what would happen if X and Y had nothing to do with each other. Zero only if they are independent."],
+  trap: "Saying zero correlation means independence. It only means no linear trend. The reverse is true: independence does give zero correlation.",
+  say: "Mutual information measures how much knowing one variable reduces uncertainty about another, for any kind of relationship. I use it to screen features that correlation would miss. It is hard to estimate in high dimensions, and estimates from small samples are biased upward.",
+};
 
 window.mountDemo(<MutualInformationDemo />);

@@ -35,12 +35,12 @@ function makeArms(k) { return Array.from({ length: k }, () => 0.12 + Math.random
 
 // The first race uses fixed arms with a clear winner. Random ones sometimes put two nearly
 // equal arms on top, and then the first run shows neither method finding the best.
-const FIRST_ARMS = [0.45, 0.74, 0.2, 0.85, 0.35, 0.6];
+const FIRST_ARMS = [0.45, 0.74, 0.2, 0.85, 0.35, 0.6, 0.5, 0.3];
 
 function ThompsonVsUcbDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
-  const armsRef = _useRef(FIRST_ARMS.slice());
+  const armsRef = _useRef(FIRST_ARMS.slice(0, 6));
   const tsRef = _useRef([]);   // per-arm {a,b}
   const ucbRef = _useRef([]);  // per-arm {n,q}
   const tRef = _useRef(0);
@@ -52,7 +52,7 @@ function ThompsonVsUcbDemo() {
 
   const [k, setK] = _useState(6);
   const [c, setC] = _useState(1.0);
-  const [speed, setSpeed] = _useState(6);
+  const [speed, setSpeed] = _useState(100);
   const [running, setRunning] = _useState(false);
   const [, setTick] = _useState(0);
 
@@ -164,12 +164,13 @@ function ThompsonVsUcbDemo() {
     dprRef.current = window.sizeCanvas(cv, W, H);
     resetAgents();
   }, []);
-  _useEffect(() => { if (armsRef.current.length !== k) newArms(); else resetAgents(); }, [k]);
+  _useEffect(() => { if (armsRef.current.length !== k) armsRef.current = FIRST_ARMS.slice(0, k); resetAgents(); }, [k]);
 
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => { if (!alive) return; for (let i = 0; i < spRef.current; i++) stepOnce(); setTick(v => v + 1); draw(); rafRef.current = requestAnimationFrame(loop); };
+    const due = window.makePacer();
+    const loop = (now) => { if (!alive) return; for (let i = due(now, spRef.current); i > 0; i--) stepOnce(); setTick(v => v + 1); draw(); rafRef.current = requestAnimationFrame(loop); };
     rafRef.current = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(rafRef.current); };
   }, [running]);
@@ -184,8 +185,8 @@ function ThompsonVsUcbDemo() {
         help="Number of slot-machine arms, each with a hidden Bernoulli reward probability. More arms = harder exploration problem." />
       <Slider label="// UCB EXPLORATION c" min={0.2} max={2.5} step={0.1} value={c} onChange={setC}
         help="Width of UCB's optimism bonus c*sqrt(ln t / n). Higher c explores more (taller gold bars); too low and UCB can lock onto a wrong arm early. Thompson has no such knob - its exploration comes from the posterior." />
-      <Slider label="// SPEED" min={1} max={40} value={speed} onChange={setSpeed} suffix=" pulls/frame"
-        help="Pulls per animation frame for each agent. Visual pacing only." />
+      <Slider label="// SPEED" min={2} max={1000} step={2} value={speed} onChange={setSpeed} suffix=" pulls/s"
+        help="Pulls per second for each agent. Visual pacing only." />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
@@ -266,8 +267,9 @@ function ThompsonVsUcbDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Thompson Sampling vs UCB"
-      subtitle="Two principled ways to explore - a Bayesian posterior vs frequentist optimism - racing on the same bandit."
+      subtitle="Six slot machines, two ways to decide which one to try next. Watch what each strategy loses while it learns."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -275,5 +277,28 @@ function ThompsonVsUcbDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each column is a slot machine and green is its true win rate. The cyan shape is what Thompson sampling believes. The gold bar is UCB's estimate plus its bonus for the unknown. Below: how much each has lost compared with always playing the best machine.",
+  tries: [
+    { ask: "Let both play for a few thousand rounds. Who loses less?",
+      set: { "// SPEED": 1000 }, do: ["RESET", "RUN"], after: 3500, check: ["PULLS (EACH) > 1500", "THOMPSON REGRET < 120"],
+      see: "Usually Thompson. Its shapes for the bad machines stay wide, because it stops caring about them.",
+      why: "It plays a machine as often as it believes that machine is best. UCB with this bonus keeps checking the bad ones longer than needed." },
+    { ask: "Cut UCB's bonus to 0.2.",
+      set: { "// UCB EXPLORATION c": 0.2, "// SPEED": 1000 }, do: ["RESET", "RUN"], after: 3500, check: ["PULLS (EACH) > 1500"],
+      see: "UCB's loss is now small in most runs, and large in some. Press RESET and RUN a few times.",
+      why: "A small bonus commits early. If the best machine starts with bad luck, UCB may never return to it." },
+    { ask: "Raise the bonus to 2.5.",
+      set: { "// UCB EXPLORATION c": 2.5, "// SPEED": 1000 }, do: ["RESET", "RUN"], after: 3500, check: ["UCB REGRET > 200"],
+      see: "UCB's loss grows in an almost straight line.",
+      why: "The bonus is larger than the differences between machines, so it plays almost at random. Thompson has no such knob to get wrong." },
+  ],
+  math: [String.raw`\text{UCB: }\hat\mu_a+c\sqrt{\tfrac{\ln t}{n_a}}\qquad \text{Thompson: play }\arg\max_a\theta_a,\ \theta_a\sim\text{Beta}(1+w_a,1+l_a)`, "UCB adds a bonus that shrinks with practice. Thompson draws a plausible win rate for each machine and plays the highest."],
+  trap: "Using either one when rewards change over time. Both become confident and stop looking. Forget old data, or use a sliding window.",
+  say: "UCB is optimism: act as if each option were as good as it plausibly could be. Thompson sampling draws from the posterior and acts on the draw. Both have logarithmic regret. I often prefer Thompson in production, because it copes with delayed feedback and batches.",
+};
 
 window.mountDemo(<ThompsonVsUcbDemo />);

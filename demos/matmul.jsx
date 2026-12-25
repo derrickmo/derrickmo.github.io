@@ -16,8 +16,8 @@ const det = (M) => M[0][0] * M[1][1] - M[0][1] * M[1][0];
 
 function MatmulDemo() {
   const cvRef = _useRef(null);
-  const [a, setA] = _useState(0), [b, setB] = _useState(-1);
-  const [c, setC] = _useState(1), [d, setD] = _useState(0);
+  const [a, setA] = _useState(0.9), [b, setB] = _useState(-0.5);
+  const [c, setC] = _useState(0.5), [d, setD] = _useState(0.9);
   const [order, setOrder] = _useState("AB");
   const [showGrid, setShowGrid] = _useState(true);
   const [n, setN] = _useState(512);
@@ -175,8 +175,9 @@ function MatmulDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Matrix Multiplication"
-      subtitle="A matrix is a function on space and multiplying two composes them - which is why order matters and why matmul is compute-bound."
+      subtitle="See what a matrix does to the plane, what happens when you apply two of them, and why the order matters."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/linear-algebra/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -184,5 +185,28 @@ function MatmulDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The bright grid is what the matrix does to the plane, and the faint one is the plane before. The two arrows are where the x and y unit vectors land: they are the two columns of the matrix. The shaded shape is where the unit square went.",
+  tries: [
+    { ask: "Apply the two matrices in the other order. Do you get the same grid?",
+      set: { "// ORDER": "B @ A" }, do: [], after: 400, check: ["A@B = B@A ? has NO"],
+      see: "No. The shape changes, although its area, the determinant, stays the same.",
+      why: "Stretching and then rotating is not rotating and then stretching. The area agrees because determinants multiply, and plain multiplication does not care about order." },
+    { ask: "Make the second column half of the first.",
+      set: { "A · [0][1]": 0.4, "A · [1][1]": 0.2, "A · [0][0]": 0.8, "A · [1][0]": 0.4 }, do: [], after: 400, check: ["DETERMINANT < 0.05"],
+      see: "The whole plane collapses onto one line and the determinant is 0.",
+      why: "Both unit vectors land on the same line, so nothing can leave it. Different inputs now give the same output, and the matrix has no inverse." },
+    { ask: "Raise the matrix size to 4096. How does the work grow compared with the memory?",
+      set: { "// COST: n x n": 4096 }, do: [], after: 400, check: ["FLOP / BYTE > 600"],
+      see: "The work jumps to 137 GFLOP, and every byte loaded is now used 683 times.",
+      why: "Arithmetic grows with n³ and data with n². Large matrix products keep the chip busy instead of waiting for memory, which is what GPUs are built for." },
+  ],
+  math: [String.raw`(AB)x=A(Bx),\qquad (AB)_{ij}=\sum_k A_{ik}B_{kj}`, "AB means apply B first, then A. Each entry is a row of A times a column of B."],
+  trap: "Reading AB from left to right. The matrix next to the vector acts first, so B comes before A.",
+  say: "A matrix is a linear map and its columns are the images of the basis vectors. Multiplying composes maps, so it is associative but not commutative. Associativity is useful: computing A(Bx) costs two matrix-vector products instead of a full matrix product.",
+};
 
 window.mountDemo(<MatmulDemo />);

@@ -86,6 +86,9 @@ function BayesianLinearRegressionDemo() {
   _useEffect(() => { widthRef.current = width; draw(); }, [width]);
   _useEffect(() => { nSampRef.current = nSamp; ensureZ(); draw(); }, [nSamp]);
 
+  const bandRef = _useRef(null), [band, setBand] = _useState({ lo: 0, hi: 0 });
+  _useEffect(() => { const b = bandRef.current; if (b && (b.lo !== band.lo || b.hi !== band.hi)) setBand(b); });
+
   function ensureZ() {
     while (sampleZRef.current.length < nSampRef.current) sampleZRef.current.push(Array.from({ length: D }, () => gauss(rngRef.current)));
   }
@@ -115,6 +118,7 @@ function BayesianLinearRegressionDemo() {
       const v = 1 / be + dot(f, matVec(SN, f));
       xs.push(x); mean.push(mu); sd.push(Math.sqrt(Math.max(v, 0)));
     }
+    bandRef.current = { lo: Math.min(...sd) * 2, hi: Math.max(...sd) * 2 };
     // predictive +/-2sigma band
     ctx.fillStyle = "rgba(96,165,250,0.16)"; ctx.beginPath();
     for (let i = 0; i <= G; i++) { const [px, py] = toPx(xs[i], mean[i] + 2 * sd[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
@@ -185,7 +189,11 @@ function BayesianLinearRegressionDemo() {
         <DemoButton onClick={addRandom} primary>ADD POINT</DemoButton>
         <DemoButton onClick={clearData}>CLEAR</DemoButton>
       </div>
-      <StatReadout label="DATA POINTS" value={n} accent="var(--blue-lt)" />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="DATA POINTS" value={n} accent="var(--blue-lt)" />
+        <StatReadout label="BAND, NARROWEST" value={"± " + band.lo.toFixed(2)} accent="#34d399" />
+        <StatReadout label="BAND, WIDEST" value={"± " + band.hi.toFixed(2)} accent="#fbbf24" />
+      </div>
       <Legend items={[
         { color: "#60a5fa", label: "POSTERIOR MEAN" },
         { color: "rgba(96,165,250,0.5)", label: "PREDICTIVE +/-2 sigma" },
@@ -255,8 +263,9 @@ function BayesianLinearRegressionDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Bayesian Linear Regression"
-      subtitle="Fit a distribution over functions, not a single line - and watch uncertainty shrink where the data is."
+      subtitle="Fit many curves instead of one, and see exactly where the model knows something and where it is guessing."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -264,5 +273,28 @@ function BayesianLinearRegressionDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The blue line is the best guess and the band is where new points should fall 95% of the time. Violet curves are other functions that also fit the data. Click the plot to add a point.",
+  tries: [
+    { ask: "Remove all the data. What does the model believe before seeing anything?",
+      set: {  }, do: ["CLEAR"], after: 400, check: ["DATA POINTS < 1", "BAND, NARROWEST > 1"],
+      see: "A wide band everywhere, and curves that go in all directions.",
+      why: "This is the prior: many smooth functions, none preferred. Every point you add removes the curves that do not fit it." },
+    { ask: "Add 8 points. Where does the band stay wide?",
+      set: {  }, do: ["ADD POINT", "ADD POINT", "ADD POINT", "ADD POINT", "ADD POINT", "ADD POINT", "ADD POINT", "ADD POINT"], after: 500, check: ["DATA POINTS > 11"],
+      see: "It closes around the data and stays open in the gaps and at the edges.",
+      why: "A point only tells you about its surroundings, as far as the basis functions reach. That makes the band a map of where to measure next." },
+    { ask: "Tell the model that the data is very noisy: β = 2.",
+      set: { "// NOISE PRECISION beta": 2 }, do: [], after: 400, check: ["BAND, NARROWEST > 1.2"],
+      see: "The band widens even right at the points, and the line stops chasing them.",
+      why: "The band has two parts: noise in the data and doubt about the function. More data removes only the second one." },
+  ],
+  math: [String.raw`S_N^{-1}=\alpha I+\beta\Phi^{\top}\Phi,\qquad m_N=\beta S_N\Phi^{\top}y`, "The precision starts at the prior and grows with each point. The mean m equals ridge regression with λ = α/β."],
+  trap: "Trusting the band when the model is wrong. It is honest only within its assumptions: these basis functions and this noise level.",
+  say: "Bayesian linear regression returns a distribution over the weights instead of one answer. With Gaussian prior and noise it has a closed form, and its mean is ridge regression. The benefit is an uncertainty for each prediction, split into noise and lack of data.",
+};
 
 window.mountDemo(<BayesianLinearRegressionDemo />);

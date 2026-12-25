@@ -369,7 +369,7 @@ async function __applySetup({ set = {}, steps = [] }, root, fresh = true) {
 // Only the sweep's --guides pass calls this; it is what keeps the prose honest when a demo changes.
 window.__dmCheck = (check, stats) => {
   for (const c of [].concat(check || [])) {
-    const m = /^(.+?) (<=|>=|<|>|=|has) (.+)$/.exec(c); if (!m) return { ok: false, why: "cannot read check: " + c };
+    const m = /^(.+) (<=|>=|<|>|=|has) (.+)$/.exec(c); if (!m) return { ok: false, why: "cannot read check: " + c };
     const row = stats.find((s) => __norm(s.slice(0, s.indexOf(": "))) === __norm(m[1]));
     if (!row) return { ok: false, why: "no readout " + m[1] };
     const text = row.slice(row.indexOf(": ") + 2), num = parseFloat((text.replace(/,/g, "").match(/-?\d*\.?\d+(e[-+]?\d+)?/i) || [])[0]), v = parseFloat(m[3]);

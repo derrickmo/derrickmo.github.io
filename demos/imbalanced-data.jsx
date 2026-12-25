@@ -102,12 +102,14 @@ function ImbalancedDemo() {
     const pad = 50, w = W - pad - 22;
 
     // ── panel 1: the two score distributions, on a log count axis ──
-    const h1 = 130, y0 = 26, BINS = 60;
+    const h1 = 130, y0 = 40, BINS = 60;
     const neg = new Array(BINS).fill(0), pos = new Array(BINS).fill(0);
-    for (let i = 0; i < N_SAMPLES; i++) { const b = Math.min(BINS - 1, Math.floor(sc[i] * BINS)); (y[i] ? pos : neg)[b]++; }
+    for (let i = 0; i < N_SAMPLES; i++) { const s = Math.min(1 - 1e-9, Math.max(1e-9, sc[i])), b = Math.max(0, Math.min(BINS - 1, Math.floor((Math.log(s / (1 - s)) + 7) / 12 * BINS))); (y[i] ? pos : neg)[b]++; }
     const mx = Math.max(...neg, ...pos, 1);
     const Ylog = (c) => y0 + h1 - (c > 0 ? Math.log10(1 + c) / Math.log10(1 + mx) : 0) * h1;
-    const X = (t) => pad + t * w;
+    // Scores bunch up near zero when the class is rare, so both panels use the log-odds of the
+    // score. On a linear axis the best threshold sits on top of the frame.
+    const LO = -7, HI = 5, X = (t) => pad + (Math.max(LO, Math.min(HI, Math.log(t / (1 - t)))) - LO) / (HI - LO) * w, at = (u) => 1 / (1 + Math.exp(-(LO + u * (HI - LO))));
     for (let b = 0; b < BINS; b++) {
       const x = pad + (b / BINS) * w, bw = w / BINS;
       ctx.fillStyle = "rgba(96,165,250,0.45)"; ctx.fillRect(x, Ylog(neg[b]), bw - 1, y0 + h1 - Ylog(neg[b]));
@@ -115,38 +117,40 @@ function ImbalancedDemo() {
     }
     ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, y0, w, h1);
     ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillStyle = "#60a5fa"; ctx.fillText("negatives", pad + 6, y0 + 13);
-    ctx.fillStyle = "#f87171"; ctx.fillText("positives", pad + 6, y0 + 26);
-    ctx.fillStyle = "#64748b"; ctx.fillText("count (log)", 6, y0 + h1 / 2);
-    const mark = (t, col, lab, top) => {
+    ctx.fillStyle = "#60a5fa"; ctx.textAlign = "right"; ctx.fillText("negatives", pad + w - 8, y0 + 15);
+    ctx.fillStyle = "#f87171"; ctx.fillText("positives", pad + w - 8, y0 + 29); ctx.textAlign = "left";
+    ctx.fillStyle = "#64748b"; ctx.textAlign = "right"; ctx.fillText("count, log scale", pad + w, y0 - 7); ctx.textAlign = "left";
+    const mark = (t, col, lab, top, left) => {
       ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash(top ? [] : [4, 3]);
       ctx.beginPath(); ctx.moveTo(X(t), y0); ctx.lineTo(X(t), y0 + h1); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText(lab, Math.min(W - 60, X(t) + 4), top ? y0 - 4 : y0 + h1 - 6);
+      ctx.textAlign = left ? "right" : "left"; ctx.fillText(lab, X(t) + (left ? -2 : 2), top ? y0 - 4 : y0 + h1 - 6); ctx.textAlign = "left";
     };
-    mark(thr, "#fbbf24", "you " + thr.toFixed(3), true);
-    mark(tStar, "#34d399", "t* " + tStar.toFixed(3), false);
+    mark(thr, "#fbbf24", "you " + thr.toFixed(3), true, thr < tStar);
+    mark(tStar, "#34d399", "t* " + tStar.toFixed(3), true, thr >= tStar);
 
     // ── panel 2: total cost as a function of the threshold ──
     const y1 = y0 + h1 + 46, h2 = H - y1 - 34;
     const pts = [];
-    for (let i = 0; i <= 240; i++) { const t = i / 240; pts.push([t, metrics(t).cost]); }
+    for (let i = 0; i <= 240; i++) { const t = at(i / 240); pts.push([t, metrics(t).cost]); }
     const cmax = Math.max(...pts.map((p) => p[1]), 1);
     const Yc = (c) => y1 + h2 - (c / cmax) * h2;
     ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, y1, w, h2);
     ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 2; ctx.beginPath();
     pts.forEach(([t, c], i) => { const x = X(t), yy = Yc(c); i ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); });
     ctx.stroke();
-    for (const [t, col, lab] of [[bestT, "#e0e7ff", "swept min"], [tStar, "#34d399", "t* = cFP/(cFP+cFN)"], [thr, "#fbbf24", "you"]]) {
+    for (const [t, col, lab] of [[bestT, "#e0e7ff", "best on this data"], [tStar, "#34d399", "t*, from the costs"], [thr, "#fbbf24", "you"]]) {
       ctx.strokeStyle = col; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.moveTo(X(t), y1); ctx.lineTo(X(t), y1 + h2); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText(lab, Math.min(W - 110, X(t) + 4), y1 + 12 + (lab === "you" ? 24 : lab === "swept min" ? 12 : 0));
+      if (lab === "you") { ctx.beginPath(); ctx.arc(X(t), Yc(metrics(t).cost), 5, 0, 7); ctx.fill(); }
+      ctx.fillText(lab, Math.min(W - 60, X(t) + 6), y1 + h2 - (lab === "you" ? 36 : lab === "best on this data" ? 20 : 8));
     }
     ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("total cost", 6, y1 + h2 / 2);
-    ctx.fillText("threshold ->", pad + w - 66, y1 + h2 + 15);
-    ctx.fillText("model score ->", pad + w - 78, y0 + h1 + 15);
+    ctx.fillText("total cost", pad, y1 - 7);
+    ctx.textAlign = "center"; [0.001, 0.01, 0.1, 0.5, 0.9, 0.99].forEach((t) => { ctx.fillText(String(t), X(t), y0 + h1 + 14); ctx.fillText(String(t), X(t), y1 + h2 + 14); }); ctx.textAlign = "left";
+    ctx.fillText("threshold", pad + w - 54, y1 + h2 + 27);
+    ctx.fillText("model score", pad + w - 66, y0 + h1 + 27);
   }, [rate, sep, cFN, cFP, thr, miscal]);
 
   const stage = (
@@ -169,17 +173,13 @@ function ImbalancedDemo() {
       <Toggle label="MISCALIBRATE THE SCORE" checked={miscal} onChange={setMiscal}
         help="Halves the logit. This is strictly increasing, so ROC-AUC and PR-AUC do not move at all - and the analytic t* stops being optimal, because it is a statement about probabilities, not ranks." />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
-        <StatReadout label="POSITIVES" value={P + " / " + N_SAMPLES} accent="#f87171" />
+        <StatReadout label="POSITIVES IN 20,000" value={P} accent="#f87171" />
         <StatReadout label={'ACCURACY OF "FLAG NOTHING"'} value={((N_SAMPLES - P) / N_SAMPLES).toFixed(4)} accent="#f87171" />
         <StatReadout label="ROC-AUC" value={auc.toFixed(4)} accent="#60a5fa" />
         <StatReadout label="PR-AUC" value={ap.toFixed(4)} accent="#c084fc" />
-        <StatReadout label="ANALYTIC t*" value={tStar.toFixed(4)} accent="#34d399" />
-        <StatReadout label="SWEPT ARGMIN" value={bestT.toFixed(4)} accent="#e0e7ff" />
-        <StatReadout label="COST AT 0.5" value={"$" + mHalf.cost.toLocaleString()} accent="#f87171" />
+        <StatReadout label="BEST THRESHOLD t*" value={tStar.toFixed(4)} accent="#34d399" />
+        <StatReadout label="BEST ON THIS DATA" value={bestT.toFixed(4)} accent="#e0e7ff" />
         <StatReadout label="COST AT t*" value={"$" + mStar.cost.toLocaleString()} accent="#34d399" />
-        <StatReadout label="BEST POSSIBLE COST" value={"$" + bestC.toLocaleString()} accent="#e0e7ff" />
-        <StatReadout label="t* PENALTY vs BEST" value={tStarPenalty.toFixed(2) + "x"} accent={tStarPenalty < 1.05 ? "#34d399" : "#f87171"} />
-        <StatReadout label="SAVING vs 0.5" value={(mHalf.cost / Math.max(1, mStar.cost)).toFixed(2) + "x"} accent="#fbbf24" />
         <StatReadout label="YOUR COST" value={"$" + mHere.cost.toLocaleString()} accent="#fbbf24" />
         <StatReadout label="YOUR RECALL" value={mHere.rec.toFixed(3)} accent="#fbbf24" />
         <StatReadout label="YOUR PRECISION" value={mHere.prec.toFixed(3)} accent="#fbbf24" />
@@ -257,8 +257,9 @@ function ImbalancedDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Imbalanced Data & the Threshold"
-      subtitle="98.5% accurate by flagging nothing - and the threshold that actually minimises cost, which is never 0.5."
+      subtitle="A model that flags nothing is 98.5% accurate and useless. Choose the threshold by what mistakes cost."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/imbalanced-data/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -266,5 +267,28 @@ function ImbalancedDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the scores the model gives to normal cases (blue) and rare positive ones (red), on log scales. Bottom: the total cost for every possible threshold. The amber line is yours and the green line is the threshold the formula recommends.",
+  tries: [
+    { ask: "The default threshold is 0.5. How many of the positives does it catch?",
+      set: {  }, do: [], after: 400, check: ["YOUR RECALL < 0.2"],
+      see: "About 9%. The model misses nine out of ten, while its accuracy is above 98%.",
+      why: "When only 1.5% are positive, almost no case ever reaches a probability of 50%. The threshold is wrong, not the model." },
+    { ask: "A miss costs $100 and a false alarm $2. Move the threshold to 0.02.",
+      set: { "YOUR THRESHOLD": 0.02 }, do: [], after: 400, check: ["YOUR RECALL > 0.7"],
+      see: "Recall jumps to about 80% and the total cost falls by almost two thirds.",
+      why: "Flagging a case is worth it when its chance of being positive is above 2 / (2 + 100), about 2%. The costs decide the threshold." },
+    { ask: "Now switch on the miscalibrated score. Do ROC-AUC and PR-AUC warn you?",
+      set: { "YOUR THRESHOLD": 0.02, "MISCALIBRATE THE SCORE": true }, do: [], after: 400, check: ["ROC-AUC > 0.9"],
+      see: "No, both are unchanged. But the green line is no longer near the bottom of the cost curve.",
+      why: "AUC only looks at the order of the scores, which has not changed. The formula needs true probabilities, so calibrate first or find the threshold on validation data." },
+  ],
+  math: [String.raw`t^{*}=\frac{c_{FP}}{c_{FP}+c_{FN}}`, "Flag a case when its probability is above the cost of a false alarm divided by the two costs together."],
+  trap: "Oversampling the rare class and then reading the outputs as probabilities. You changed the base rate, so they are too high. Correct them or recalibrate.",
+  say: "I would not report accuracy. I would use precision, recall and PR-AUC, and choose the threshold from the cost of each error. I try a better threshold and class weights before resampling, and I never resample the test set.",
+};
 
 window.mountDemo(<ImbalancedDemo />);

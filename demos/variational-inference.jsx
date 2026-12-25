@@ -45,6 +45,13 @@ const TARGETS = {
   },
 };
 
+// How wide the target really is, by integrating its density on a grid: what q should match.
+for (const T of Object.values(TARGETS)) {
+  let z = 0, m = 0, s = 0;
+  for (let x = -6; x <= 6; x += 0.1) for (let y = -9; y <= 5; y += 0.1) { const p = Math.exp(T.logp(x, y)); z += p; m += p * x; s += p * x * x; }
+  T.sdx = Math.sqrt(s / z - (m / z) ** 2);
+}
+
 function eigSym(a, b, c) {
   const tr = a + c, disc = Math.sqrt(((a - c) / 2) ** 2 + b * b);
   const l1 = tr / 2 + disc, l2 = tr / 2 - disc;
@@ -67,7 +74,7 @@ function VariationalInferenceDemo() {
   const [fullCov, setFullCov] = _useState(false);
   const [lr, setLr] = _useState(0.04);
   const [samples, setSamples] = _useState(8);
-  const [speed, setSpeed] = _useState(2);
+  const [speed, setSpeed] = _useState(60);
   const [running, setRunning] = _useState(false);
   const [iter, setIter] = _useState(0);
   const [elbo, setElbo] = _useState(0);
@@ -129,7 +136,8 @@ function VariationalInferenceDemo() {
     q.L22 = Math.max(0.03, q.L22 + lr * gL22);
     if (f) q.L21 += lr * gL21; else q.L21 = 0;
     const E = computeElbo();
-    elboHistRef.current.push(E);
+    const h = elboHistRef.current, last = h.length ? h[h.length - 1] : E;
+    h.push(last + (E - last) * 0.08);   // each estimate uses 40 samples and jumps around, so chart a running average
     setIter(v => v + 1); setElbo(+E.toFixed(2));
     if (elboHistRef.current.length > 12) { const h = elboHistRef.current, recent = h.slice(-8); const d = Math.max(...recent) - Math.min(...recent); if (d < 1e-3) { setStatus("CONVERGED"); return true; } }
     setStatus("OPTIMIZING");
@@ -184,7 +192,8 @@ function VariationalInferenceDemo() {
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => { if (!alive) return; let done = false; for (let i = 0; i < speedRef.current && !done; i++) done = stepOnce(); draw(); if (done) { setRunning(false); return; } rafRef.current = requestAnimationFrame(loop); };
+    const due = window.makePacer();
+    const loop = (t) => { if (!alive) return; let done = false; for (let i = due(t, speedRef.current); i > 0 && !done; i--) done = stepOnce(); draw(); if (done) { setRunning(false); return; } rafRef.current = requestAnimationFrame(loop); };
     rafRef.current = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(rafRef.current); };
   }, [running]);
@@ -202,8 +211,8 @@ function VariationalInferenceDemo() {
         help="Step size for gradient ascent on the ELBO over the variational parameters." />
       <Slider label="// MC SAMPLES" min={1} max={32} step={1} value={samples} onChange={setSamples}
         help="Monte-Carlo samples used to estimate the ELBO gradient each step (reparameterization trick). Few samples = noisy, jittery updates; more = smoother but costlier." />
-      <Slider label="// SPEED" min={1} max={12} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="ELBO ascent steps per animation frame. Visual pacing only." />
+      <Slider label="// SPEED" min={5} max={400} step={5} value={speed} onChange={setSpeed} suffix=" steps/s"
+        help="Gradient steps per second. Visual pacing only." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
@@ -213,7 +222,10 @@ function VariationalInferenceDemo() {
         <StatReadout label="ITERATION" value={iter} />
         <StatReadout label="ELBO" value={elbo} accent="#fbbf24" />
       </div>
-      <StatReadout label="STATUS" value={status} accent={status === "CONVERGED" ? "#34d399" : "var(--blue-lt)"} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="SPREAD OF q" value={qRef.current.L11.toFixed(2)} accent="#22d3ee" />
+        <StatReadout label="TRUE SPREAD" value={TARGETS[target].sdx.toFixed(2)} accent="#c084fc" />
+      </div>
       <Legend items={[
         { color: Q_COL, label: "q (approximation)" },
         { color: window.SURFACE.high, label: "TARGET HIGH-DENSITY" },
@@ -276,8 +288,9 @@ function VariationalInferenceDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Variational Inference (ELBO)"
-      subtitle="Approximate a posterior by optimization - and watch mean-field VI underestimate variance and chase a single mode."
+      subtitle="Replace a distribution you cannot compute with a simple one, and see what gets lost."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -285,5 +298,28 @@ function VariationalInferenceDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The background is the distribution we want, brighter is more likely. The cyan ellipses are our simple stand-in, at one and two standard deviations. The chart shows the ELBO, the score that training raises.",
+  tries: [
+    { ask: "Fit a tilted target with a shape that cannot tilt. How wide does it get?",
+      set: { "// TARGET POSTERIOR": "Correlated", "// FULL COVARIANCE q": false, "// SPEED": 400 }, do: ["RESET", "RUN"], after: 3000, check: ["SPREAD OF q < 0.95", "TRUE SPREAD > 1.1"],
+      see: "Too narrow: about 0.75, while the true spread is 1.22.",
+      why: "Reaching along the tilt would also put mass in the empty corners, which is punished hard. Shrinking is the cheaper mistake." },
+    { ask: "Allow it to tilt.",
+      set: { "// TARGET POSTERIOR": "Correlated", "// FULL COVARIANCE q": true, "// SPEED": 400 }, do: ["RESET", "RUN"], after: 4500, check: ["SPREAD OF q > 1"],
+      see: "The ellipse turns and grows until it matches the target.",
+      why: "The target is itself a Gaussian, so now the family contains the right answer. The gap before came from the family, not from the optimizer." },
+    { ask: "Try the target with two peaks. Will one ellipse cover both?",
+      set: { "// TARGET POSTERIOR": "Bimodal", "// FULL COVARIANCE q": false, "// SPEED": 400 }, do: ["RESET", "RUN"], after: 3000, check: ["SPREAD OF q < 0.8", "TRUE SPREAD > 1.3"],
+      see: "No. It picks one peak and ignores the other, and nothing in the ELBO warns you.",
+      why: "Covering both would put mass in the empty space between them. This KL direction prefers to miss a peak rather than cover a gap." },
+  ],
+  math: [String.raw`\log p(x)=\underbrace{\mathbb{E}_q[\log p(x,z)-\log q(z)]}_{\text{ELBO}}+\text{KL}(q\,\|\,p)`, "The left side is fixed, so raising the ELBO lowers the KL distance between the stand-in q and the true posterior p."],
+  trap: "Reporting error bars from mean-field inference. They are systematically too small, because correlations are ignored.",
+  say: "Variational inference turns inference into optimization: pick a simple family and maximize the ELBO. It is much faster than MCMC and works with mini-batches. The price is bias. Mean-field underestimates variance, and it tends to lock onto a single mode.",
+};
 
 window.mountDemo(<VariationalInferenceDemo />);
