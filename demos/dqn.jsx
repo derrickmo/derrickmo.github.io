@@ -17,330 +17,126 @@
 //   - TARGET NET off -> bootstrap off the online net itself (a moving target)
 //     and watch the values chase themselves / diverge.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle, SegmentedControl,
 } = window;
 
-const W = 540, H = 480;
-const PAD = 24;
-const H_HID = 12;                       // hidden units
-const MOVES = [-0.12, 0, 0.12];         // left, stay, right
-const ACT_COLOR = ["#60a5fa", "#94a3b8", "#fbbf24"];
-const GOAL = 0.1, STEP_COST = -0.02, MAX_STEPS = 60;
-const CAP = 400, VIS = 48;              // buffer capacity / cells visualized
+const W = 720, H = 430, HID = 24, GOAL = 0.1, COST = -0.02, CAP = 1000;
+const MOVES = [-0.12, 0, 0.12], NAMES = ["left", "stay", "right"], COLS = ["#60a5fa", "#94a3b8", "#fbbf24"];
 
-const sx = (s) => PAD + ((s + 1) / 2) * (W - 2 * PAD);
+const gauss = (r) => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const makeNet = (r) => ({ W: Array.from({ length: HID }, () => gauss(r) * 3), b: Array.from({ length: HID }, () => gauss(r) * 1.5), V: [0, 1, 2].map(() => Array.from({ length: HID }, () => gauss(r) * 0.1)), c: [0, 0, 0] });
+const copyNet = (n) => ({ W: n.W.slice(), b: n.b.slice(), V: n.V.map((v) => v.slice()), c: n.c.slice() });
+const forward = (n, s) => { const h = n.W.map((w, j) => Math.tanh(w * s + n.b[j])); return { h, q: n.V.map((v, k) => v.reduce((x, w, j) => x + w * h[j], n.c[k])) }; };
+// the exact values, from value iteration on a fine grid
+function exactQ(g) {
+  const V = new Array(201).fill(0), s = (i) => -1 + i / 100, id = (x) => Math.round((x + 1) * 100); let Q;
+  for (let k = 0; k < 500; k++) { Q = V.map((_, i) => MOVES.map((m) => { const t = Math.max(-1, Math.min(1, s(i) + m)); return Math.abs(t) < GOAL - 1e-9 ? 1 : COST + g * V[id(t)]; })); Q.forEach((q, i) => { V[i] = Math.max(...q); }); }
+  return Q;
+}
+function newRun(seed) { const r = window.repeatableRandom(seed), net = makeNet(r); return { r, net, target: copyNet(net), buf: [], used: [], s: r() * 1.8 - 0.9, n: 0, steps: 0, hist: [], eps: [] }; }
 
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-
-// ── tiny MLP: 1 -> H_HID (tanh) -> 3 (linear) ──
-function makeNet() {
-  return {
-    W1: Array.from({ length: H_HID }, () => randn() * 0.8),  // [H]   (input dim 1)
-    b1: new Float64Array(H_HID),
-    W2: Array.from({ length: 3 }, () => Array.from({ length: H_HID }, () => randn() * 0.5)), // [3][H]
-    b2: new Float64Array(3),
-  };
+function stepOnce(m, { gamma, lr, eps, sync, replay, target }) {
+  const { r, net } = m, { q } = forward(net, m.s), a = r() < eps ? (r() * 3) | 0 : q.indexOf(Math.max(...q)), s2 = Math.max(-1, Math.min(1, m.s + MOVES[a])), goal = Math.abs(s2) < GOAL;
+  m.buf.push({ s: m.s, a, r: goal ? 1 : COST, s2, goal }); if (m.buf.length > CAP) m.buf.shift(); m.s = s2; m.n++; m.steps++;
+  if (goal || m.n >= 60) { m.eps.push(goal ? m.n : 60); m.s = r() * 1.8 - 0.9; m.n = 0; }
+  if (m.buf.length <= 32) return;
+  const B = replay ? Array.from({ length: 16 }, () => (r() * m.buf.length) | 0) : [m.buf.length - 1]; m.used = B;
+  const G = { W: new Array(HID).fill(0), b: new Array(HID).fill(0), V: [0, 1, 2].map(() => new Array(HID).fill(0)), c: [0, 0, 0] };
+  for (const i of B) { const x = m.buf[i], { h, q } = forward(net, x.s), y = x.goal ? x.r : x.r + gamma * Math.max(...forward(target ? m.target : net, x.s2).q), d = Math.max(-1, Math.min(1, q[x.a] - y)) / B.length; for (let j = 0; j < HID; j++) { G.V[x.a][j] += d * h[j]; const e = d * net.V[x.a][j] * (1 - h[j] * h[j]); G.W[j] += e * x.s; G.b[j] += e; } G.c[x.a] += d; }
+  for (let j = 0; j < HID; j++) { net.W[j] -= lr * G.W[j]; net.b[j] -= lr * G.b[j]; for (let k = 0; k < 3; k++) net.V[k][j] -= lr * G.V[k][j]; } for (let k = 0; k < 3; k++) net.c[k] -= lr * G.c[k];
+  if (m.steps % sync === 0) m.target = copyNet(net);
 }
-function copyNet(n) {
-  return {
-    W1: n.W1.slice(), b1: n.b1.slice(),
-    W2: n.W2.map(r => r.slice()), b2: n.b2.slice(),
-  };
-}
-function forward(net, s) {
-  const h = new Float64Array(H_HID);
-  for (let j = 0; j < H_HID; j++) h[j] = Math.tanh(net.W1[j] * s + net.b1[j]);
-  const q = new Float64Array(3);
-  for (let k = 0; k < 3; k++) { let acc = net.b2[k]; for (let j = 0; j < H_HID; j++) acc += net.W2[k][j] * h[j]; q[k] = acc; }
-  return { h, q };
-}
-function maxQ(net, s) { const { q } = forward(net, s); return Math.max(q[0], q[1], q[2]); }
+// how far the curves are from the truth, and in how many places the best move is right
+function measure(net, T) { let e = 0, ok = 0, n = 0; for (let i = 0; i <= 200; i += 4) { const { q } = forward(net, -1 + i / 100), b = q.indexOf(Math.max(...q)); q.forEach((v, k) => { e += (v - T[i][k]) ** 2; }); if (Math.max(...T[i]) - T[i][b] < 0.02) ok++; n++; } return { err: Math.sqrt(e / n / 3), ok: ok / n }; }
 
 function DQNDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
-  const makeState = () => ({
-    net: makeNet(), target: null,
-    buf: [], head: 0,            // ring buffer of transitions
-    s: Math.random() * 1.6 - 0.8,
-    ep: 0, epReturn: 0, steps: 0, total: 0, syncIn: 0,
-    loss: 0, returns: [], losses: [], lastSample: [],
-  });
-  const st = _useRef(makeState());
-  // init target
-  if (!st.current.target) st.current.target = copyNet(st.current.net);
-
-  const [gamma, setGamma] = _useState(0.95);
-  const [lr, setLr] = _useState(0.05);
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [replay, setReplay] = _useState(true);
+  const [target, setTarget] = _useState(true);
+  const [gamma, setGamma] = _useState(0.99);
+  const [lr, setLr] = _useState(0.3);
   const [eps, setEps] = _useState(0.2);
-  const [syncC, setSyncC] = _useState(50);
-  const [useReplay, setUseReplay] = _useState(true);
-  const [useTarget, setUseTarget] = _useState(true);
-  const [speed, setSpeed] = _useState(40);
+  const [sync, setSync] = _useState(100);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-
-  function reset() {
-    st.current = makeState();
-    st.current.target = copyNet(st.current.net);
-    force(x => x + 1);
-  }
-
-  function push(tr) {
-    const s = st.current;
-    if (s.buf.length < CAP) s.buf.push(tr);
-    else { s.buf[s.head] = tr; }
-    s.head = (s.head + 1) % CAP;
-  }
-
-  // one SGD step on a minibatch of transitions
-  function learn(batch) {
-    const s = st.current;
-    const net = s.net, tnet = useTarget ? s.target : s.net;
-    // accumulate grads
-    const gW1 = new Float64Array(H_HID), gb1 = new Float64Array(H_HID);
-    const gW2 = Array.from({ length: 3 }, () => new Float64Array(H_HID)), gb2 = new Float64Array(3);
-    let lossSum = 0;
-    for (const tr of batch) {
-      const { h, q } = forward(net, tr.s);
-      const y = tr.done ? tr.r : tr.r + gamma * maxQ(tnet, tr.s2);
-      const a = tr.a;
-      const err = q[a] - y;
-      lossSum += err * err;
-      const dq = 2 * err;                 // dL/dq[a]
-      // output layer (only action a contributes)
-      for (let j = 0; j < H_HID; j++) gW2[a][j] += dq * h[j];
-      gb2[a] += dq;
-      // hidden
-      for (let j = 0; j < H_HID; j++) {
-        const dh = dq * net.W2[a][j] * (1 - h[j] * h[j]); // tanh'
-        gW1[j] += dh * tr.s;
-        gb1[j] += dh;
-      }
-    }
-    const n = batch.length, step = lr / n;
-    for (let j = 0; j < H_HID; j++) { net.W1[j] -= step * gW1[j]; net.b1[j] -= step * gb1[j]; }
-    for (let k = 0; k < 3; k++) { net.b2[k] -= step * gb2[k]; for (let j = 0; j < H_HID; j++) net.W2[k][j] -= step * gW2[k][j]; }
-    s.loss = 0.95 * s.loss + 0.05 * (lossSum / n);
-  }
-
-  function step() {
-    const s = st.current;
-    // epsilon-greedy on the ONLINE net
-    let a;
-    if (Math.random() < eps) a = (Math.random() * 3) | 0;
-    else { const { q } = forward(s.net, s.s); a = q[0] >= q[1] ? (q[0] >= q[2] ? 0 : 2) : (q[1] >= q[2] ? 1 : 2); }
-    let s2 = Math.max(-1, Math.min(1, s.s + MOVES[a]));
-    const reachedGoal = Math.abs(s2) < GOAL;
-    const r = reachedGoal ? 1 : STEP_COST;
-    const done = reachedGoal || s.steps + 1 >= MAX_STEPS;
-    push({ s: s.s, a, r, s2, done });
-    s.epReturn += r; s.steps += 1; s.total += 1; s.s = s2;
-
-    // learn
-    if (s.buf.length >= 8) {
-      let batch, sampledIdx = [];
-      if (useReplay) {
-        const bs = 16;
-        for (let i = 0; i < bs; i++) { const idx = (Math.random() * s.buf.length) | 0; sampledIdx.push(idx); }
-        batch = sampledIdx.map(i => s.buf[i]);
-      } else {
-        // most-recent transition only (correlated, non-stationary)
-        const lastIdx = (s.head - 1 + CAP) % CAP;
-        batch = [s.buf[lastIdx % s.buf.length]];
-        sampledIdx = [lastIdx % s.buf.length];
-      }
-      s.lastSample = sampledIdx;
-      learn(batch);
-      s.losses.push(s.loss); if (s.losses.length > 260) s.losses.shift();
-    }
-
-    // target sync
-    s.syncIn -= 1;
-    if (useTarget && s.syncIn <= 0) { s.target = copyNet(s.net); s.syncIn = syncC; }
-
-    if (done) {
-      const prev = s.returns.length ? s.returns[s.returns.length - 1] : s.epReturn;
-      s.returns.push(0.9 * prev + 0.1 * s.epReturn);
-      if (s.returns.length > 260) s.returns.shift();
-      s.ep += 1; s.epReturn = 0; s.steps = 0;
-      s.s = Math.random() * 1.6 - 0.8;
-    }
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const s = st.current;
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-
-    // ── top: Q(s,a) curves over the state line ──
-    const topY = 34, topH = 158;
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("Q(s, a)  ·  predicted value of each action across the state line", PAD, topY - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(PAD, topY, W - 2 * PAD, topH);
-    // goal band
-    ctx.fillStyle = "rgba(52,211,153,0.12)";
-    ctx.fillRect(sx(-GOAL), topY, sx(GOAL) - sx(-GOAL), topH);
-    ctx.fillStyle = "#34d399"; ctx.fillText("goal", sx(0) - 10, topY + 12);
-
-    // sample Q over grid
-    const N = 80, grid = [];
-    let qMin = Infinity, qMax = -Infinity;
-    for (let i = 0; i <= N; i++) {
-      const sv = -1 + (2 * i) / N;
-      const { q } = forward(s.net, sv);
-      grid.push(q);
-      for (let k = 0; k < 3; k++) { if (q[k] < qMin) qMin = q[k]; if (q[k] > qMax) qMax = q[k]; }
-    }
-    if (qMax - qMin < 1e-6) qMax = qMin + 1e-6;
-    const qy = (v) => topY + topH - ((v - qMin) / (qMax - qMin)) * (topH - 10) - 5;
-    for (let k = 0; k < 3; k++) {
-      ctx.strokeStyle = ACT_COLOR[k]; ctx.lineWidth = 2; ctx.beginPath();
-      for (let i = 0; i <= N; i++) {
-        const x = PAD + (i / N) * (W - 2 * PAD), y = qy(grid[i][k]);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    // agent marker
-    ctx.strokeStyle = "rgba(226,232,240,0.7)"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(sx(s.s), topY); ctx.lineTo(sx(s.s), topY + topH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(226,232,240,0.95)"; ctx.beginPath(); ctx.arc(sx(s.s), topY + topH - 6, 4, 0, Math.PI * 2); ctx.fill();
-
-    // ── middle: replay buffer strip ──
-    const bufY = 210, cellW = (W - 2 * PAD) / VIS;
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`REPLAY BUFFER  ·  ${s.buf.length}/${CAP} stored` + (useReplay ? "  ·  random minibatch sampled each step" : "  ·  REPLAY OFF (last transition only)"), PAD, bufY - 6);
-    const start = Math.max(0, s.buf.length - VIS);
-    for (let i = 0; i < VIS; i++) {
-      const bi = start + i; if (bi >= s.buf.length) break;
-      const tr = s.buf[bi];
-      const x = PAD + i * cellW;
-      ctx.fillStyle = tr.r > 0 ? "rgba(52,211,153,0.85)" : "rgba(96,165,250,0.4)";
-      ctx.fillRect(x, bufY, cellW - 1.5, 14);
-      if (s.lastSample.includes(bi)) { ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.strokeRect(x, bufY, cellW - 1.5, 14); }
-    }
-
-    // ── bottom: loss + smoothed return ──
-    const botY = 262, botH = 196;
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("TRAINING  ·  TD loss (violet) and smoothed episode return (blue)", PAD, botY - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(PAD, botY, W - 2 * PAD, botH);
-    const plot = (arr, color, lo, hi) => {
-      if (arr.length < 2) return;
-      const span = Math.max(hi - lo, 1e-6);
-      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.beginPath();
-      for (let i = 0; i < arr.length; i++) {
-        const x = PAD + (i / Math.max(1, arr.length - 1)) * (W - 2 * PAD);
-        const y = botY + botH - ((Math.min(hi, Math.max(lo, arr[i])) - lo) / span) * (botH - 8) - 4;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    };
-    if (s.losses.length > 1) { const lMax = Math.max(...s.losses, 0.01); plot(s.losses, "#c084fc", 0, lMax); }
-    plot(s.returns, "#60a5fa", -1, 1);
-    ctx.fillStyle = "#c084fc"; ctx.fillText("loss", PAD + 8, botY + 14);
-    ctx.fillStyle = "#60a5fa"; ctx.fillText("return", PAD + 60, botY + 14);
-  }
+  const [seed, setSeed] = _useState(3);
+  const [, setTick] = _useState(0);
+  const key = [seed, replay, target, gamma, lr].join("/"); if (!run.current || run.current.key !== key) { run.current = newRun(seed); run.current.key = key; }
+  const m = run.current, T = _useMemo(() => exactQ(gamma), [gamma]), P = { gamma, lr, eps, sync, replay, target }, now = measure(m.net, T);
+  const go = (n) => { for (let i = 0; i < n; i++) { stepOnce(run.current, P); if (run.current.steps % 50 === 0) run.current.hist.push(measure(run.current.net, T).err); } };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const Q = Array.from({ length: 101 }, (_, i) => forward(m.net, -1 + i / 50).q), all = Q.flat().concat(T.flat()), lo = Math.min(0.65, ...all) - 0.03, hi = Math.max(1.02, ...all) + 0.03, a = window.drawAxes(ctx, [36, 28, W - 8, 218], { x: [-1, 1], y: [lo, hi], xTicks: [-1, -0.5, 0, 0.5, 1], yTicks: window.niceTicks(lo, hi, 4), yFmt: (v) => +v.toFixed(2), xLabel: "position" });
+    write("WHAT THE NETWORK BELIEVES EACH MOVE IS WORTH (SOLID) AND THE EXACT VALUES (DOTTED)", 0, 11); ctx.fillStyle = "rgba(52,211,153,0.14)"; ctx.fillRect(a.sx(-GOAL), 28, a.sx(GOAL) - a.sx(-GOAL), 190); write("goal", a.sx(0), 40, "#34d399", "10px JetBrains Mono, monospace", "center");
+    for (let k = 0; k < 3; k++) { ctx.strokeStyle = COLS[k]; ctx.globalAlpha = 0.6; ctx.setLineDash([2, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); T.forEach((q, i) => ctx.lineTo(a.sx(-1 + i / 100), a.sy(q[k]))); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 2.6; ctx.beginPath(); Q.forEach((q, i) => ctx.lineTo(a.sx(-1 + i / 50), a.sy(q[k]))); ctx.stroke(); }
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(m.s), 218, 6, 0, 7); ctx.fill();
+    // the memory
+    const y = 262, bw = W / 120, share = CAP / 120; write(`MEMORY: ${m.buf.length} OF ${CAP} STEPS. YELLOW: USED IN THE LAST UPDATE`, 0, y - 8); for (let i = 0; i < 120; i++) { ctx.fillStyle = i * share < m.buf.length ? "rgba(96,165,250,0.35)" : "rgba(148,163,184,0.08)"; ctx.fillRect(i * bw, y, bw - 1.4, 16); } for (const i of m.used) { ctx.fillStyle = "#fbbf24"; ctx.fillRect(Math.floor(i / share) * bw, y, bw - 1.4, 16); }
+    // error over time
+    const n = Math.max(80, m.hist.length), b = window.drawAxes(ctx, [36, 316, W - 8, H - 26], { x: [0, n * 50], y: [-2, 2], xTicks: window.niceTicks(0, n * 50, 5), xFmt: (v) => v.toLocaleString(), yTicks: [-2, -1, 0, 1, 2], yFmt: (v) => String(+(10 ** v).toFixed(2)), xLabel: "steps" }); write("DISTANCE FROM THE EXACT VALUES. ABOVE 1 THE NETWORK HAS LOST TOUCH WITH REALITY", 0, 302);
+    ctx.fillStyle = "rgba(248,113,113,0.08)"; ctx.fillRect(36, 316, W - 44, b.sy(0) - 316); ctx.strokeStyle = now.err > 0.5 ? "#f87171" : "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); m.hist.forEach((e, i) => ctx.lineTo(b.sx((i + 1) * 50), b.sy(Math.max(-2, Math.min(2, Math.log10(e)))))); ctx.stroke();
   });
-
   _useEffect(() => {
     if (!running) return;
-    const loop = (now) => {
-      const interval = 1000 / speed;
-      if (now - lastRef.current >= interval) {
-        // More than one step per frame above 60 a second, or the top half of SPEED does nothing.
-        const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) / interval)));
-        lastRef.current = now; for (let i = 0; i < n; i++) step(); force(x => x + 1);
-      }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, gamma, lr, eps, syncC, useReplay, useTarget, speed]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const n = due(t, 800); go(n); if (n) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, gamma, lr, eps, sync, replay, target, seed]);
 
-  const s = st.current;
+  const recent = m.eps.slice(-30);
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// GAMMA (discount)" min={0.5} max={0.99} step={0.01} value={gamma} onChange={setGamma}
-        help="Weight on the bootstrapped future value in the TD target r + γ·maxₐ Q(s′,a). Higher γ makes the network value the goal from farther away, but also amplifies any error in the target network." />
-      <Slider label="// LR" min={0.005} max={0.2} step={0.005} value={lr} onChange={setLr} tone="violet"
-        help="SGD step size for the Q-network. Deep RL is famously brittle here: too high and the bootstrapped target makes the loss explode (especially with the target net off)." />
-      <Slider label="// EPSILON (explore)" min={0} max={0.6} step={0.02} value={eps} onChange={setEps}
-        help="Probability of a random action instead of the greedy argmax. Some exploration is needed to ever fill the buffer with goal-reaching transitions; too much and the policy never commits." />
-      <Slider label="// TARGET SYNC (C)" min={5} max={150} step={5} value={syncC} onChange={setSyncC}
-        help="How often (in steps) the target network is overwritten with the online weights. Small C → target chases the online net (less stable); large C → stable but stale targets that lag real progress." />
-      <Toggle label="// EXPERIENCE REPLAY" checked={useReplay} onChange={setUseReplay}
-        help="On: train on a random minibatch from the buffer (decorrelates samples, reuses data). Off: train only on the most recent transition, and watch the Q-curves thrash from correlated, non-stationary updates." />
-      <Toggle label="// TARGET NETWORK" checked={useTarget} onChange={setUseTarget}
-        help="On: bootstrap the TD target from a frozen copy of Q, synced every C steps. Off: bootstrap from the online net itself, a moving target that chases its own tail and often diverges." />
-      <Slider label="// SPEED (steps/sec)" min={4} max={120} step={2} value={speed} onChange={setSpeed}
-        help="Environment + learning steps per second." />
-      <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
-      <DemoButton onClick={reset}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EPISODE" value={s.ep} />
-        <StatReadout label="STEPS" value={s.total} />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(5000); setTick((v) => v + 1); }}>5000 STEPS</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">NEW START</DemoButton>
       </div>
+      <Toggle label="// MEMORY (REPLAY)" checked={replay} onChange={setReplay} help="On: each update uses 16 random steps from the last 1,000. Off: only the newest step." />
+      <Toggle label="// TARGET NETWORK" checked={target} onChange={setTarget} help="On: the goals for learning come from a copy that changes only now and then. Off: from the network itself." />
+      <Slider label="// COPY EVERY ... STEPS" min={10} max={500} step={10} value={sync} onChange={setSync} help="How often the target network is refreshed." />
+      <Slider label="// LEARNING RATE" min={0.05} max={0.6} step={0.05} value={lr} onChange={setLr} tone="violet" help="Step size of the network. Changing it starts a new run." />
+      <Slider label="// DISCOUNT γ" min={0.8} max={0.99} step={0.01} value={gamma} onChange={setGamma} tone="violet" help="What a reward is worth one step later. Values near 1 make training less stable." />
+      <Slider label="// EXPLORATION ε" min={0} max={1} step={0.05} value={eps} onChange={setEps} help="Share of random moves." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="TD LOSS" value={s.loss.toFixed(3)} accent="#c084fc" />
-        <StatReadout label="RETURN" value={(s.returns.length ? s.returns[s.returns.length - 1].toFixed(2) : "—")} accent="#60a5fa" />
+        <StatReadout label="STEPS" value={m.steps.toLocaleString()} />
+        <StatReadout label="ERROR OF THE VALUES" value={now.err < 10 ? now.err.toFixed(2) : Math.round(now.err)} accent={now.err < 0.2 ? "#34d399" : "#f87171"} />
+        <StatReadout label="PLACES WITH THE RIGHT MOVE" value={Math.round(now.ok * 100) + "%"} accent="#34d399" />
+        <StatReadout label="STEPS TO THE GOAL" value={recent.length ? (recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1) : "—"} accent="#c084fc" />
       </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "Q(left)" },
-        { color: "#94a3b8", label: "Q(stay)" },
-        { color: "#fbbf24", label: "Q(right)" },
-        { color: "#34d399", label: "goal band" },
-      ]} />
+      <Legend items={NAMES.map((n, k) => ({ color: COLS[k], label: n }))} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Tabular Q-learning needs one cell per state, which is hopeless once the state
-        is continuous. DQN replaces the table with a small neural network that{" "}
-        <i>approximates</i> Q(s, a), so it can generalize across nearby states. The
-        three curves are its value estimate for moving left, staying and moving right
-        at every point on the line, and the agent acts greedily with a little
-        ε-exploration. Watch the curves bend into a tent that peaks at the green goal.
-      </DemoP>
-      <DemoP>
-        Naively training a network on its own bootstrapped targets diverges, and that
-        is what the two toggles let you feel:
+        An agent stands somewhere on a line and has to reach the green zone in the middle.
+        The position is a number with decimals, so a table with one row per place is not
+        possible. A small <b>neural network</b> takes its place: position in, value of each
+        move out.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          <b>Experience replay</b> stores every transition and trains on random
-          minibatches, so consecutive gradient steps are not correlated and rare
-          goal-reaching steps get reused many times.
+          The network learns from its <b>own guesses</b>. The goal for “left” is the reward
+          plus what it believes about the next position. An error can feed itself.
         </DemoLI>
         <DemoLI>
-          The <b>target network</b> freezes the weights used to compute r + γ·maxₐ
-          Q(s′,a) for C steps, so the network is not chasing a target that moves every
-          update.
+          The <b>memory</b> mixes old and new steps. Without it, the network sees the same
+          area many times in a row and forgets the rest.
         </DemoLI>
         <DemoLI>
-          Turn either off and the loss curve gets violent. That instability is exactly
-          the problem the 2015 DQN paper solved.
+          The <b>target network</b> holds the goals still for a while. Without it, every
+          update also moves the goal.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        Whether training breaks depends on luck too. Without the target network about half
+        of the starts go wrong at these settings, with it hardly any. Press New start a few
+        times. A smaller learning rate also helps, at the price of slower learning.
+      </DemoP>
     </>
   );
 
@@ -371,12 +167,36 @@ function DQNDemo() {
   );
 
   return (
-    <DemoLayout title="Deep Q-Network (DQN)"
-      subtitle="A neural net learns Q(s, a) on a continuous state. Toggle experience replay and the target network to see why deep RL needs both to stay stable."
+    <DemoLayout
+      guide={GUIDE} title="Deep Q-Network (DQN)"
+      subtitle="Q-learning with a neural network, and the two tricks that keep it stable"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["The solid lines show what the network believes each move is worth at every position. The dotted lines are the exact values.","The bar shows the memory of past steps. Yellow marks the ones used last.","The bottom chart shows the distance from the exact values."],
+  tries: [
+    { ask: "Can a network learn the values?",
+      set: {  }, do: ["5000 STEPS"], after: 500, check: ["ERROR OF THE VALUES < 0.15", "PLACES WITH THE RIGHT MOVE > 85"],
+      see: "The solid lines lie on the dotted ones, and the right move is known almost everywhere.",
+      why: "The memory supplies a mix of experiences, and the target network keeps the goals still for 100 steps at a time." },
+    { ask: "What if the target network is missing?",
+      set: { "// TARGET NETWORK": false }, do: ["5000 STEPS"], after: 500, check: ["ERROR OF THE VALUES > 1"],
+      see: "The values climb far above 1, although no reward is larger than 1.",
+      why: "The network learns from its own guesses. If one is too high, the next goal is too high as well, and the error feeds itself." },
+    { ask: "What if there is no memory?",
+      set: { "// MEMORY (REPLAY)": false }, do: ["5000 STEPS"], after: 500, check: ["ERROR OF THE VALUES > 1"],
+      see: "The values are wrong, and the best move is right in far fewer places.",
+      why: "Steps that follow each other are very similar. The network fits the area where the agent is now and spoils the rest." },
+  ],
+  math: [String.raw`L(\theta) = \mathbb{E}\Big[\big(r + \gamma \max_{a'} Q_{\theta^-}(s', a') - Q_\theta(s, a)\big)^2\Big]`, "θ is the network that learns. θ⁻ is the copy that supplies the goals and changes only now and then."],
+  trap: "Expecting these tricks to guarantee success. They make a breakdown rarer. With a small learning rate or a low discount, this small task also works without a target network.",
+  say: "Function approximation, bootstrapping and off-policy data together can diverge. That is the deadly triad. Replay breaks up the correlation, and a target network slows down the moving goal.",
+};
 
 window.mountDemo(<DQNDemo />);

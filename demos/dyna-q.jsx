@@ -10,221 +10,102 @@
 // more real steps, so Dyna-Q reaches the optimal path in far fewer episodes than
 // the model-free (n=0) agent. Everything is a real tabular Dyna-Q run.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, SegmentedControl, Toggle,
 } = window;
 
-const COLS = 9, ROWS = 6, CELL = 26;
-const GW = COLS * CELL, GH = ROWS * CELL;
-const CW = GW + 4, CH = GH + 96;
-const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const START = { x: 0, y: 2 }, GOAL = { x: 8, y: 0 };
-const WALLS = new Set(["2,1", "2,2", "2,3", "5,4", "7,0", "7,1", "7,2"].map(s => s));
-const isWall = (x, y) => WALLS.has(x + "," + y);
-const qi = (x, y) => y * COLS + x;
-const MAXSTEPS = 600;
+const COLS = 9, ROWS = 6, CELL = 38, W = 720, H = 430, RX = W - COLS * CELL, TOP = 20, CHANGE = 30, CROWD = 20;
+const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // up,right,down,left
+const START = 2 * COLS, GOAL = 8, WALLS = [[2, 1], [2, 2], [2, 3], [5, 4], [7, 0], [7, 1], [7, 2]].map(([x, y]) => y * COLS + x), EXTRA = 3 * COLS + 7;
+const wallsOf = (blocked) => new Set(blocked ? [...WALLS, EXTRA] : WALLS);
+const step = (walls, i, a) => { const x = i % COLS + DIRS[a][0], y = ((i / COLS) | 0) + DIRS[a][1], j = y * COLS + x; return x < 0 || y < 0 || x >= COLS || y >= ROWS || walls.has(j) ? i : j; };
+const pick = (q, eps, r) => { if (r() < eps) return (r() * 4) | 0; const m = Math.max(...q), b = [0, 1, 2, 3].filter((a) => q[a] === m); return b[(r() * b.length) | 0]; };
+const agent = (seed) => ({ Q: Array.from({ length: ROWS * COLS }, () => [0, 0, 0, 0]), model: new Map(), keys: [], i: START, n: 0, real: 0, hist: [], r: window.repeatableRandom(seed) });
 
-function envStep(x, y, a) {
-  let nx = x + DIRS[a][0], ny = y + DIRS[a][1];
-  if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || isWall(nx, ny)) { nx = x; ny = y; }
-  const done = nx === GOAL.x && ny === GOAL.y;
-  return { nx, ny, r: done ? 1 : 0, done };
-}
-
-function makeAgent() {
-  return {
-    Q: Array.from({ length: ROWS * COLS }, () => [0, 0, 0, 0]),
-    model: {}, observed: [], seen: new Set(),
-    x: START.x, y: START.y, steps: 0, hist: [],
-  };
+function act(s, plan, walls, { alpha, eps }) {
+  const { Q, r } = s, learn = (i, a, rew, j) => { Q[i][a] += alpha * (rew + (j === GOAL ? 0 : 0.95 * Math.max(...Q[j])) - Q[i][a]); };
+  const i = s.i, a = pick(Q[i], eps, r), j = step(walls, i, a), rew = j === GOAL ? 1 : 0; learn(i, a, rew, j); s.n++; s.real++;
+  // remember what happened, then practice in the head
+  const k = i * 4 + a; if (!s.model.has(k)) s.keys.push(k); s.model.set(k, [rew, j]); for (let p = 0; p < plan; p++) { const k = s.keys[(r() * s.keys.length) | 0], [q, z] = s.model.get(k); learn((k / 4) | 0, k % 4, q, z); }
+  s.i = j; if (j === GOAL || s.n >= 2000) { s.hist.push(s.n); s.i = START; s.n = 0; }
 }
 
 function DynaQDemo() {
-  const cvRef = _useRef(null);
-  const [n, setN] = _useState(10);
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [plan, setPlan] = _useState(10);
   const [alpha, setAlpha] = _useState(0.5);
   const [eps, setEps] = _useState(0.1);
-  const [speed, setSpeed] = _useState(120);
+  const [change, setChange] = _useState(false);
   const [running, setRunning] = _useState(false);
-  const [ep, setEp] = _useState(0);
-  const [sDyna, setSDyna] = _useState(0);
-  const [sFree, setSFree] = _useState(0);
-
-  const nRef = _useRef(n), aRef = _useRef(alpha), eRef = _useRef(eps), spRef = _useRef(speed);
-  _useEffect(() => { nRef.current = n; }, [n]);
-  _useEffect(() => { aRef.current = alpha; }, [alpha]);
-  _useEffect(() => { eRef.current = eps; }, [eps]);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  const stRef = _useRef(null);
-  function init() { stRef.current = { dyna: makeAgent(), free: makeAgent(), episodes: 0 }; setEp(0); setSDyna(0); setSFree(0); }
-
-  const GAMMA = 0.95;
-  function pick(Q, s) { if (Math.random() < eRef.current) return Math.floor(Math.random() * 4); const q = Q[s], m = Math.max(...q), best = [0, 1, 2, 3].filter((a) => q[a] === m);
-    // Ties are broken at random. Every value starts at 0, so always taking the first of the tied
-    // actions meant "walk up": both agents sat against a wall and no episode ever finished.
-    return best[Math.floor(Math.random() * best.length)];
-  }
-
-  // one real step (+ planning if nplan>0); returns true on episode end
-  function step(A, nplan) {
-    const Q = A.Q, s = qi(A.x, A.y), a = pick(Q, s);
-    const { nx, ny, r, done } = envStep(A.x, A.y, a);
-    const ns = qi(nx, ny);
-    Q[s][a] += aRef.current * (r + (done ? 0 : GAMMA * Math.max(...Q[ns])) - Q[s][a]);
-    // learn model
-    const key = s * 4 + a;
-    if (!A.seen.has(key)) { A.seen.add(key); A.observed.push([s, a]); }
-    A.model[key] = { r, ns, done };
-    // planning
-    for (let p = 0; p < nplan; p++) {
-      const [ps, pa] = A.observed[Math.floor(Math.random() * A.observed.length)];
-      const m = A.model[ps * 4 + pa];
-      Q[ps][pa] += aRef.current * (m.r + (m.done ? 0 : GAMMA * Math.max(...Q[m.ns])) - Q[ps][pa]);
-    }
-    A.x = nx; A.y = ny; A.steps++;
-    if (done || A.steps >= MAXSTEPS) { A.hist.push(A.steps); if (A.hist.length > 80) A.hist.shift(); A.steps = 0; A.x = START.x; A.y = START.y; return true; }
-    return false;
-  }
-
-  function drawArrows(ctx, Q) {
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      if (isWall(x, y) || (x === GOAL.x && y === GOAL.y)) continue;
-      const q = Q[qi(x, y)]; if (Math.max(...q) === Math.min(...q)) continue;
-      let b = 0; for (let a = 1; a < 4; a++) if (q[a] > q[b]) b = a;
-      const cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2, d = DIRS[b];
-      ctx.strokeStyle = "rgba(224,231,255,0.7)"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(cx - d[0] * 6, cy - d[1] * 6); ctx.lineTo(cx + d[0] * 6, cy + d[1] * 6); ctx.stroke();
-      ctx.fillStyle = "#e0e7ff"; ctx.beginPath(); ctx.arc(cx + d[0] * 6, cy + d[1] * 6, 1.8, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
-    ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const st = stRef.current; if (!st) return;
-    const A = st.dyna;
-    // value range
-    let hi = 1e-6; for (let i = 0; i < ROWS * COLS; i++) hi = Math.max(hi, Math.max(...A.Q[i]));
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const px = x * CELL, py = y * CELL;
-      let fill = "rgba(96,165,250,0.05)";
-      if (isWall(x, y)) fill = "#334155";
-      else if (x === GOAL.x && y === GOAL.y) fill = "rgba(52,211,153,0.6)";
-      else { const v = Math.max(...A.Q[qi(x, y)]) / hi; fill = `rgba(168,85,247,${0.08 + 0.7 * Math.max(0, v)})`; }
-      ctx.fillStyle = fill; ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
-    }
-    drawArrows(ctx, A.Q);
-    // start/goal labels
-    ctx.fillStyle = "#0a1428"; ctx.font = "bold 11px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("G", GOAL.x * CELL + CELL / 2, GOAL.y * CELL + CELL / 2);
-    ctx.fillStyle = "#fbbf24"; ctx.fillText("S", START.x * CELL + CELL / 2, START.y * CELL + CELL / 2);
-    // agent
-    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(A.x * CELL + CELL / 2, A.y * CELL + CELL / 2, 7, 0, Math.PI * 2); ctx.fill();
-
-    // steps-per-episode curve
-    const cy0 = GH + 18, cy1 = CH - 14, cx0 = 30, cx1 = CW - 6;
-    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0, cy1); ctx.lineTo(cx1, cy1); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("steps per episode (lower = learned)", cx0 + 2, cy0 - 4);
-    ctx.textAlign = "right"; ctx.fillText(String(MAXSTEPS), cx0 - 3, cy0 + 4); ctx.fillText("0", cx0 - 3, cy1);
-    const plot = (hist, col) => { if (hist.length < 2) return; ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.beginPath(); hist.forEach((v, i) => { const x = cx0 + (i / 79) * (cx1 - cx0); const y = cy1 - Math.min(1, v / MAXSTEPS) * (cy1 - cy0); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }); ctx.stroke(); };
-    plot(st.free.hist, "#94a3b8");
-    plot(st.dyna.hist, "#a855f7");
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, []);
+  const [seed, setSeed] = _useState(1);
+  const [, setTick] = _useState(0);
+  const key = seed + "/" + plan + "/" + change; if (!run.current || run.current.key !== key) run.current = { key, groups: [0, 1].map(() => Array.from({ length: CROWD }, (_, k) => agent(seed * 100 + k))) };
+  const groups = run.current.groups, two = groups.map((g) => g[0]), done = Math.min(...groups.flat().map((s) => s.hist.length)), mean = groups.map((g) => Array.from({ length: done }, (_, i) => g.reduce((a, s) => a + s.hist[i], 0) / CROWD)), P = { alpha, eps }, blocked = (s) => change && s.hist.length >= CHANGE;
+  const upTo = (goal) => run.current.groups.forEach((g, k) => g.forEach((s) => { while (s.hist.length < goal) act(s, k ? 0 : plan, wallsOf(blocked(s)), P); }));
 
   _useEffect(() => {
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    two.forEach((s, k) => {
+      const ox = k ? RX : 0, walls = wallsOf(blocked(s)); write(k ? "LEARNS ONLY FROM REAL STEPS" : `PRACTICES ${plan} STEPS IN ITS HEAD AFTER EACH REAL ONE`, ox, 11, k ? "#cbd5e1" : "#c084fc");
+      for (let i = 0; i < ROWS * COLS; i++) { const x = ox + i % COLS * CELL, y = TOP + ((i / COLS) | 0) * CELL, q = s.Q[i], v = Math.max(...q), cx = x + CELL / 2, cy = y + CELL / 2; ctx.fillStyle = walls.has(i) ? (i === EXTRA ? "#b45309" : "#475569") : i === GOAL ? "#34d399" : `rgba(168,85,247,${0.05 + 0.75 * Math.min(1, v)})`; ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2); if (i === GOAL) write("goal", cx, cy + 3, "#052e1f", "600 9px JetBrains Mono, monospace", "center"); else if (i === START) write("start", cx, y + 9, "#e2e8f0", "8px JetBrains Mono, monospace", "center"); else if (!walls.has(i) && v > 1e-6) { const [dx, dy] = DIRS[q.indexOf(v)]; ctx.strokeStyle = ctx.fillStyle = "rgba(241,245,249,0.8)"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx - dx * 8, cy - dy * 8); ctx.lineTo(cx + dx * 5, cy + dy * 5); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx + dx * 10, cy + dy * 10); ctx.lineTo(cx + dx * 4 + dy * 4, cy + dy * 4 + dx * 4); ctx.lineTo(cx + dx * 4 - dy * 4, cy + dy * 4 - dx * 4); ctx.fill(); } }
+      ctx.fillStyle = "#fbbf24"; ctx.strokeStyle = "#0a1022"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ox + (s.i % COLS + 0.5) * CELL, TOP + (((s.i / COLS) | 0) + 0.5) * CELL + (s.i === START ? 5 : 0), 7, 0, 7); ctx.fill(); ctx.stroke();
+    });
+    const n = Math.max(40, done), a = window.drawAxes(ctx, [36, 284, W - 6, H - 26], { x: [1, n], y: [1, 3.3], xTicks: window.niceTicks(0, n, 6).filter((v) => v > 0), yTicks: [1, 2, 3], yFmt: (v) => 10 ** v, xLabel: "episode" }); write("REAL STEPS TO THE GOAL, AVERAGE OF 20 AGENTS EACH", 0, 270);
+    if (change) { ctx.strokeStyle = "#f59e0b"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.sx(CHANGE), 284); ctx.lineTo(a.sx(CHANGE), H - 26); ctx.stroke(); ctx.setLineDash([]); write("way blocked", a.sx(CHANGE) + 5, 294, "#fbbf24"); }
+    mean.forEach((h, k) => { ctx.strokeStyle = k ? "#94a3b8" : "#c084fc"; ctx.lineWidth = 2.2; ctx.beginPath(); h.forEach((v, i) => ctx.lineTo(a.sx(i + 1), a.sy(Math.max(1, Math.log10(v))))); ctx.stroke(); });
+  });
+  _useEffect(() => {
     if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => {
-      if (!alive) return;
-      const interval = 1000 / Math.max(1, spRef.current);
-      if (t - last > interval) {
-        last = t;
-        const burst = Math.max(1, Math.round(spRef.current / 8));
-        for (let i = 0; i < burst; i++) {
-          const d1 = step(stRef.current.dyna, nRef.current);
-          const d2 = step(stRef.current.free, 0);
-          if (d1 || d2) { const st = stRef.current; st.episodes++; setEp(st.episodes); const last1 = st.dyna.hist[st.dyna.hist.length - 1] || 0, last2 = st.free.hist[st.free.hist.length - 1] || 0; setSDyna(last1); setSFree(last2); }
-        }
-        draw();
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  }, [running]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const n = due(t, 200); for (let i = 0; i < n; i++) run.current.groups.forEach((g, k) => g.forEach((s) => act(s, k ? 0 : plan, wallsOf(blocked(s)), P))); if (n) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, plan, alpha, eps, change, seed]);
 
-  const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * 1.6, maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "Dyna-Q (planning)", color: "#a855f7" },
-        { label: "model-free (n=0)", color: "#94a3b8" },
-        { label: "agent", color: "#fbbf24" },
-        { label: "wall", color: "#334155" },
-      ]} />
-    </div>
-  );
-
+  const sum = (h, i) => (h.length >= i + 10 ? Math.round(h.slice(i, i + 10).reduce((a, b) => a + b, 0)).toLocaleString() + " steps" : "—");
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// PLANNING STEPS n" min={0} max={50} step={1} value={n} onChange={setN} tone="violet"
-        help="Imagined updates from the learned model after each real step. 0 = plain Q-learning. Raise it and the value (violet shading) floods back from the goal across the whole maze in a fraction of the real experience." />
-      <Slider label="// LEARNING RATE α" min={0.05} max={1} step={0.05} value={alpha} onChange={setAlpha}
-        help="Step size for every Q update, real and planned alike. Shared by both agents so planning is the only difference." />
-      <Slider label="// EXPLORATION ε" min={0} max={0.4} step={0.02} value={eps} onChange={setEps}
-        help="Fraction of random moves. Some exploration is needed to discover the goal the first time; after that, planning does the heavy lifting of spreading its value." />
-      <Slider label="// SPEED" min={4} max={160} value={speed} onChange={setSpeed} suffix=" /s"
-        help="Real steps per second. Visual pacing only; it does not change learning." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet">{running ? "PAUSE" : "TRAIN"}</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); upTo(done + 10); setTick((v) => v + 1); }}>10 EPISODES</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>
+      <Slider label="// STEPS IN THE HEAD" min={0} max={50} step={1} value={plan} onChange={setPlan} tone="violet" help="How many remembered steps are repeated after each real one. 0 makes both agents the same." />
+      <Toggle label="// BLOCK THE WAY AFTER 30" checked={change} onChange={setChange} help="After 30 episodes a wall appears on the learned way. The memory is then wrong." />
+      <Slider label="// LEARNING RATE α" min={0.05} max={1} step={0.05} value={alpha} onChange={setAlpha} help="How far each value moves toward its new estimate." />
+      <Slider label="// EXPLORATION ε" min={0} max={0.4} step={0.02} value={eps} onChange={setEps} help="Share of random moves." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EPISODE" value={ep} accent="var(--dim)" />
-        <StatReadout label="PLANNING n" value={n} accent="var(--violet-lt)" />
-        <StatReadout label="DYNA-Q LAST STEPS" value={sDyna || "—"} accent="#a855f7" />
-        <StatReadout label="MODEL-FREE LAST STEPS" value={sFree || "—"} accent="#94a3b8" />
+        <StatReadout label="FIRST 10 EPISODES, WITH PRACTICE" value={sum(mean[0], 0)} accent="#c084fc" />
+        <StatReadout label="FIRST 10 EPISODES, WITHOUT" value={sum(mean[1], 0)} />
+        <StatReadout label="10 AFTER THE WALL, WITH PRACTICE" value={change ? sum(mean[0], CHANGE) : "—"} accent="#c084fc" />
+        <StatReadout label="10 AFTER THE WALL, WITHOUT" value={change ? sum(mean[1], CHANGE) : "—"} />
       </div>
+      <Legend items={[{ color: "#c084fc", label: "with practice (Dyna-Q)" }, { color: "#94a3b8", label: "without (Q-learning)" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Both agents run the exact same Q-learning. The only difference is that after
-        every real step the <b>Dyna-Q</b> agent does <b>n planning steps</b>.
+        Both agents use the same learning rule. The left one also writes down what happened:
+        in this cell, that move leads there. After each real step it picks some notes at
+        random and learns from them <b>again</b>.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          It samples a transition it already remembers, replays it through its learned
-          model, and applies the same update.
+          One real step then counts many times. When the goal is found, the news spreads
+          through the <b>whole map</b> instead of one cell.
         </DemoLI>
         <DemoLI>
-          That is "thinking" between actions, squeezing far more learning out of each
-          real experience.
+          This saves <b>real steps</b>, not computing time. It pays off when real experience
+          is slow, expensive or dangerous, as with robots.
         </DemoLI>
         <DemoLI>
-          Watch the violet value shading flood back from the goal across the maze. With
-          n = 0 it would creep one cell per episode.
+          The notes can be <b>out of date</b>. If the way is blocked, the agent goes on
+          practicing the old way until it has bumped into the wall itself.
         </DemoLI>
       </DemoUL>
-      <DemoP>
-        The bottom plot is the payoff. <b>Steps per episode</b> starts huge, which is
-        random wandering, and drops to the optimal path length once the policy is
-        learned. The Dyna-Q curve in violet plummets in a handful of episodes while the
-        model-free agent in gray takes many more. Slide n up and the gap widens, drop
-        it to 0 and the two curves coincide. This is the core argument for model-based
-        RL: sample efficiency.
-      </DemoP>
     </>
   );
 
@@ -254,12 +135,36 @@ function DynaQDemo() {
   );
 
   return (
-    <DemoLayout title="Dyna-Q (Model-Based Planning)"
-      subtitle="Learn a model from experience, then plan inside it. n imagined updates per real step let Dyna-Q solve the maze in a fraction of the experience model-free Q-learning needs."
+    <DemoLayout
+      guide={GUIDE} title="Dyna-Q (Model-Based Planning)"
+      subtitle="Learning in the head from remembered steps"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Both maps show an agent that looks for the goal. A stronger violet means a better place.","The left agent repeats remembered steps after each real one.","The chart shows how many real steps an episode takes, on average over 20 agents."],
+  tries: [
+    { ask: "How much does practice save?",
+      set: { "// STEPS IN THE HEAD": 10 }, do: ["RESET", "10 EPISODES"], after: 500, check: ["FIRST 10 EPISODES, WITH PRACTICE < 2000", "FIRST 10 EPISODES, WITHOUT > 2500"],
+      see: "The left agents need less than half as many real steps. Their whole map is already filled with arrows.",
+      why: "Once the goal has been found, practice spreads the news backward through all remembered cells." },
+    { ask: "Is one practice step worth anything?",
+      set: { "// STEPS IN THE HEAD": 1 }, do: ["RESET", "10 EPISODES"], after: 500, check: ["FIRST 10 EPISODES, WITH PRACTICE < 3000", "FIRST 10 EPISODES, WITHOUT > 2500"],
+      see: "One step in the head already saves a large part of the real steps.",
+      why: "The first bit of practice helps most. From about 5 steps on, the first search for the goal takes most of the time, and practice cannot shorten it." },
+    { ask: "What if the world changes?",
+      set: { "// STEPS IN THE HEAD": 50, "// BLOCK THE WAY AFTER 30": true }, do: ["RESET", "10 EPISODES", "10 EPISODES", "10 EPISODES", "10 EPISODES"], after: 600, check: ["10 AFTER THE WALL, WITH PRACTICE > 300"],
+      see: "After the wall appears, the violet line jumps up. Try 5 steps in the head as well: the jump is smaller.",
+      why: "The notes still say that the old way is open. The more the agent practices with them, the longer it believes them." },
+  ],
+  math: [String.raw`Q(s,a) \leftarrow Q(s,a) + \alpha\big[r + \gamma \max_{a'} Q(s',a') - Q(s,a)\big] \quad \text{once for the real step, then } n \text{ times for } (r, s') = \text{Model}(s,a)`, "Real and remembered steps use the same rule. n is the number of steps in the head."],
+  trap: "Counting only real steps. Practice costs computing time. If a simulator is fast and cheap, plain Q-learning may finish earlier on the clock.",
+  say: "Dyna joins model-free learning and planning. Experience replay is close to it: the memory acts as a model that can only repeat what was seen. Dyna-Q+ adds a bonus for moves not tried for a long time.",
+};
 
 window.mountDemo(<DynaQDemo />);

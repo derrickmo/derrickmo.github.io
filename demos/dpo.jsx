@@ -21,278 +21,112 @@
 // and no RL loop. Bars are policy probabilities; green ticks under the axis are
 // the (hidden) true reward; amber dots are RLHF's learned reward model.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle,
 } = window;
 
-const W = 540, H = 480, N = 8;
-const MARGIN = 16, PANEL_W = (W - 3 * MARGIN) / 2;
-const LEFT_X = MARGIN, RIGHT_X = MARGIN * 2 + PANEL_W;
-const TOP = 48, BARS_H = 150, BASE_Y = TOP + BARS_H;
-const HUMAN_BETA = 6;
-
+const W = 720, H = 430, N = 8;
 const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-function softmax(logits) {
-  const m = Math.max(...logits);
-  const ex = logits.map(l => Math.exp(l - m));
-  const s = ex.reduce((a, b) => a + b, 0);
-  return ex.map(e => e / s);
+const softmax = (l) => { const m = Math.max(...l), e = l.map((v) => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0); return e.map((v) => v / s); };
+const TASTE = 6;   // how strongly a difference in quality decides a comparison
+
+function newRun(seed) {
+  const r = window.repeatableRandom(seed), quality = Array.from({ length: N }, (_, i) => (i + 0.5 + 0.6 * (r() - 0.5)) / N).map((_, i, a) => a[(i * 3 + seed) % N]);
+  const ref = softmax(quality.map((q) => 1.1 * (r() - 0.5) * 2 - 0.8 * q)), l = ref.map(Math.log);
+  return { r, quality, ref, rlhf: l.slice(), dpo: l.slice(), model: new Array(N).fill(0), steps: 0, hist: [], last: null };
 }
-function greenTick(t) { return `rgba(52,211,153,${0.2 + 0.7 * Math.max(0, Math.min(1, t))})`; }
+function learn(m, { beta, lr, noise }) {
+  const { r, quality, ref } = m, lref = ref.map(Math.log), gR = new Array(N).fill(0), gD = new Array(N).fill(0), pd = softmax(m.dpo);
+  for (let k = 0; k < 8; k++) {
+    const a = (r() * N) | 0; let b = a; while (b === a) b = (r() * N) | 0; let [w, l] = r() < sigmoid(TASTE * (quality[a] - quality[b])) ? [a, b] : [b, a]; if (r() < noise) [w, l] = [l, w]; m.last = [w, l];
+    const g = sigmoid(m.model[w] - m.model[l]) - 1; gR[w] += g; gR[l] -= g;                                                     // RLHF, stage 1: the reward model
+    const h = beta * (Math.log(pd[w]) - lref[w] - Math.log(pd[l]) + lref[l]), d = (sigmoid(h) - 1) * beta; gD[w] += d; gD[l] -= d;   // DPO: straight into the policy
+  }
+  for (let i = 0; i < N; i++) { m.model[i] -= 0.5 * gR[i] / 8; m.dpo[i] -= lr * gD[i] / 8 / Math.max(1, beta); }
+  // RLHF, stage 2: more reward, but stay close to the reference
+  for (let k = 0; k < 4; k++) { const p = softmax(m.rlhf), adv = p.map((v, i) => m.model[i] - beta * (Math.log(v) - lref[i])), avg = p.reduce((s, v, i) => s + v * adv[i], 0); for (let i = 0; i < N; i++) m.rlhf[i] += lr / Math.max(1, beta) * p[i] * (adv[i] - avg); }
+  m.steps++;
+}
+const mean = (p, q) => p.reduce((s, v, i) => s + v * q[i], 0), kl = (p, q) => p.reduce((s, v, i) => s + (v > 1e-12 ? v * Math.log(v / q[i]) : 0), 0);
 
 function DPODemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
-  const makeState = () => {
-    const refLogits = Array.from({ length: N }, () => (Math.random() - 0.5) * 0.8);
-    const piRef = softmax(refLogits);
-    const rStar = Array.from({ length: N }, () => Math.random() * 2 - 1); // hidden true reward
-    return {
-      piRef, rStar,
-      thRlhf: refLogits.slice(), thDpo: refLogits.slice(), // both start at the reference
-      rHat: new Float64Array(N),                            // RLHF reward model
-      step: 0, recent: null,
-      rlhfHist: [], dpoHist: [],
-    };
-  };
-  const st = _useRef(makeState());
-
+  const canvasRef = _useRef(null), run = _useRef(null);
   const [beta, setBeta] = _useState(3);
-  const [lr, setLr] = _useState(0.4);
-  const [batch, setBatch] = _useState(8);
-  const [speed, setSpeed] = _useState(30);
+  const [noise, setNoise] = _useState(0);
+  const [lr, setLr] = _useState(0.6);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-
-  function reset() { st.current = makeState(); force(x => x + 1); }
-
-  const expReward = (pi, r) => pi.reduce((a, p, i) => a + p * r[i], 0);
-  const kl = (pi, ref) => pi.reduce((a, p, i) => a + p * Math.log(Math.max(p, 1e-9) / Math.max(ref[i], 1e-9)), 0);
-
-  function trainStep() {
-    const s = st.current;
-    const piRlhf = softmax(s.thRlhf), piDpo = softmax(s.thDpo);
-    const lpRef = s.piRef.map(p => Math.log(Math.max(p, 1e-9)));
-    const lpRlhf = piRlhf.map(p => Math.log(Math.max(p, 1e-9)));
-    const lpDpo = piDpo.map(p => Math.log(Math.max(p, 1e-9)));
-
-    // sample a shared batch of preference pairs
-    const gDpo = new Float64Array(N);
-    for (let b = 0; b < batch; b++) {
-      let i = (Math.random() * N) | 0, j = (Math.random() * N) | 0;
-      while (j === i) j = (Math.random() * N) | 0;
-      const pIwins = sigmoid(HUMAN_BETA * (s.rStar[i] - s.rStar[j]));
-      let w = i, l = j;
-      if (Math.random() >= pIwins) { w = j; l = i; }
-      s.recent = { w, l };
-
-      // RLHF: Bradley-Terry update of the reward model
-      const sg = sigmoid(s.rHat[w] - s.rHat[l]);
-      s.rHat[w] += lr * (1 - sg);
-      s.rHat[l] -= lr * (1 - sg);
-
-      // DPO: accumulate policy-logit gradient
-      const h = beta * ((lpDpo[w] - lpRef[w]) - (lpDpo[l] - lpRef[l]));
-      const coeff = (sigmoid(h) - 1) * beta;   // < 0
-      gDpo[w] += coeff; gDpo[l] -= coeff;
-    }
-    // center reward model (Bradley-Terry is shift-invariant) to keep it bounded
-    const mean = s.rHat.reduce((a, b) => a + b, 0) / N;
-    for (let i = 0; i < N; i++) s.rHat[i] -= mean;
-
-    // RLHF: one KL-regularized policy-gradient step toward the reward model
-    const g = new Array(N);
-    for (let i = 0; i < N; i++) g[i] = s.rHat[i] - beta * (lpRlhf[i] - lpRef[i]);
-    const gbar = piRlhf.reduce((a, p, i) => a + p * g[i], 0);
-    for (let i = 0; i < N; i++) s.thRlhf[i] += lr * piRlhf[i] * (g[i] - gbar);
-
-    // DPO: apply the accumulated gradient (descent on the loss)
-    for (let i = 0; i < N; i++) s.thDpo[i] -= (lr / batch) * gDpo[i];
-
-    s.step += 1;
-    s.rlhfHist.push(expReward(softmax(s.thRlhf), s.rStar));
-    s.dpoHist.push(expReward(softmax(s.thDpo), s.rStar));
-    if (s.rlhfHist.length > 260) { s.rlhfHist.shift(); s.dpoHist.shift(); }
-  }
-
-  function drawPanel(ctx, panelX, title, sub, pi, showRewardModel) {
-    const s = st.current;
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "12px JetBrains Mono, monospace";
-    ctx.fillText(title, panelX, 28);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText(sub, panelX, 40);
-
-    const slot = PANEL_W / N, barW = slot * 0.62;
-    // true-reward normalization for the green ticks
-    const rMin = Math.min(...s.rStar), rMax = Math.max(...s.rStar), rSpan = Math.max(rMax - rMin, 1e-6);
-    // reward-model normalization
-    const hMin = Math.min(...s.rHat), hMax = Math.max(...s.rHat), hSpan = Math.max(hMax - hMin, 1e-6);
-
-    // baseline
-    ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(panelX, BASE_Y); ctx.lineTo(panelX + PANEL_W, BASE_Y); ctx.stroke();
-
-    const accent = showRewardModel ? "#60a5fa" : "#c084fc";
-    for (let i = 0; i < N; i++) {
-      const bx = panelX + i * slot + (slot - barW) / 2;
-      // policy bar
-      const bh = pi[i] * BARS_H;
-      ctx.fillStyle = accent;
-      ctx.fillRect(bx, BASE_Y - bh, barW, bh);
-      // reference outline (dashed tick at pi_ref height)
-      const refY = BASE_Y - s.piRef[i] * BARS_H;
-      ctx.strokeStyle = "rgba(226,232,240,0.55)"; ctx.setLineDash([3, 2]); ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(bx - 1, refY); ctx.lineTo(bx + barW + 1, refY); ctx.stroke(); ctx.setLineDash([]);
-      // true-reward tick under the axis
-      ctx.fillStyle = greenTick((s.rStar[i] - rMin) / rSpan);
-      ctx.fillRect(bx, BASE_Y + 3, barW, 6);
-      // reward-model dot (RLHF only)
-      if (showRewardModel) {
-        const dy = BASE_Y - ((s.rHat[i] - hMin) / hSpan) * (BARS_H * 0.85) - 4;
-        ctx.fillStyle = "#fbbf24";
-        ctx.beginPath(); ctx.arc(bx + barW / 2, dy, 2.6, 0, Math.PI * 2); ctx.fill();
-      }
-      // highlight latest winner/loser
-      if (s.recent && s.recent.w === i) { ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.5; ctx.strokeRect(bx, BASE_Y - bh, barW, bh); }
-      if (s.recent && s.recent.l === i) { ctx.strokeStyle = "#f87171"; ctx.lineWidth = 1.5; ctx.strokeRect(bx, BASE_Y - bh, barW, bh); }
-    }
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const s = st.current;
-    const piRlhf = softmax(s.thRlhf), piDpo = softmax(s.thDpo);
-
-    drawPanel(ctx, LEFT_X, "RLHF", "reward model (amber) → KL-regularized policy", piRlhf, true);
-    drawPanel(ctx, RIGHT_X, "DPO", "no reward model: pairs update the policy", piDpo, false);
-
-    // bottom: expected true reward under each policy
-    const BY = 256, BH = H - BY - 16, BX = MARGIN, BW = W - 2 * MARGIN;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("EXPECTED TRUE REWARD under each policy · they converge, DPO matches RLHF", BX, BY - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(BX, BY, BW, BH);
-    const rMax = Math.max(...s.rStar), refER = s.piRef.reduce((a, p, i) => a + p * s.rStar[i], 0);
-    const lo = Math.min(refER, ...s.rStar) - 0.05, hi = rMax + 0.05, span = Math.max(hi - lo, 1e-6);
-    // reference lines: optimum (greedy) and starting reference policy
-    const yOf = (v) => BY + BH - ((v - lo) / span) * (BH - 10) - 5;
-    ctx.strokeStyle = "rgba(52,211,153,0.35)"; ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(BX, yOf(rMax)); ctx.lineTo(BX + BW, yOf(rMax)); ctx.stroke();
-    ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.fillText("greedy optimum", BX + BW - 110, yOf(rMax) - 4);
-    ctx.strokeStyle = "rgba(148,163,184,0.3)";
-    ctx.beginPath(); ctx.moveTo(BX, yOf(refER)); ctx.lineTo(BX + BW, yOf(refER)); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.fillText("reference", BX + 4, yOf(refER) - 4);
-
-    const plot = (arr, color) => {
-      if (arr.length < 2) return;
-      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.beginPath();
-      for (let i = 0; i < arr.length; i++) {
-        const x = BX + (i / Math.max(1, arr.length - 1)) * BW, y = yOf(arr[i]);
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    };
-    plot(s.rlhfHist, "#60a5fa");
-    plot(s.dpoHist, "#c084fc");
-    ctx.fillStyle = "#60a5fa"; ctx.fillText("RLHF", BX + 8, BY + 14);
-    ctx.fillStyle = "#c084fc"; ctx.fillText("DPO", BX + 52, BY + 14);
-  }
+  const [seed, setSeed] = _useState(1);
+  const [, setTick] = _useState(0);
+  if (!run.current || run.current.seed !== seed) { run.current = newRun(seed); run.current.seed = seed; }
+  const m = run.current, pr = softmax(m.rlhf), pd = softmax(m.dpo), goal = softmax(m.quality.map((q, i) => Math.log(m.ref[i]) + TASTE * q / beta));
+  const go = (n) => { for (let i = 0; i < n; i++) { const m = run.current; learn(m, { beta, lr, noise }); if (m.steps % 5 === 0) m.hist.push([mean(softmax(m.rlhf), m.quality), mean(softmax(m.dpo), m.quality)]); } };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const PW = 340, bw = PW / N, base = 196, top = Math.max(0.5, ...pr, ...pd, ...goal) * 1.06, Y = (v) => base - v / top * 150;
+    [[0, pr, "#60a5fa", "RLHF: REWARD MODEL FIRST, THEN REINFORCEMENT LEARNING"], [W - PW, pd, "#c084fc", "DPO: STRAIGHT FROM THE COMPARISONS"]].forEach(([ox, p, c, t]) => {
+      write(t, ox, 11, "#cbd5e1"); ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ox, base); ctx.lineTo(ox + PW, base); ctx.stroke();
+      p.forEach((v, i) => { const x = ox + i * bw + 5, w = bw - 10, on = m.last && m.last.includes(i); ctx.fillStyle = c; ctx.globalAlpha = 0.85; ctx.fillRect(x, Y(v), w, base - Y(v)); ctx.globalAlpha = 1; ctx.setLineDash([3, 3]); ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1; ctx.strokeRect(x, Y(m.ref[i]), w, base - Y(m.ref[i])); ctx.setLineDash([]); ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(x - 3, Y(goal[i])); ctx.lineTo(x + w + 3, Y(goal[i])); ctx.stroke(); if (v > 0.02) write(Math.round(v * 100), x + w / 2, Y(Math.max(v, goal[i])) - 6, "#e2e8f0", "10px JetBrains Mono, monospace", "center");
+        const q = m.quality[i]; ctx.fillStyle = `rgba(52,211,153,${0.15 + 0.85 * q})`; ctx.fillRect(x, base + 6, w, 14); write("ABCDEFGH"[i], x + w / 2, base + 17, q > 0.5 ? "#052e1f" : "#e2e8f0", "600 10px JetBrains Mono, monospace", "center"); if (on) write(m.last[0] === i ? "better" : "worse", x + w / 2, base + 32, m.last[0] === i ? "#34d399" : "#f87171", undefined, "center"); });
+    });
+    write("eight possible answers. The greener, the better they really are", W / 2, 246, "#94a3b8", undefined, "center");
+    const n = Math.max(60, m.hist.length), r0 = mean(m.ref, m.quality), best = Math.max(...m.quality), a = window.drawAxes(ctx, [36, 282, W - 6, H - 26], { x: [0, n * 5], y: [0.2, 1], xTicks: window.niceTicks(0, n * 5, 5), yTicks: [0.2, 0.4, 0.6, 0.8, 1], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "steps" }); write("AVERAGE QUALITY OF THE ANSWERS", 0, 270);
+    [[r0, "#94a3b8", "before"], [best, "#34d399", "always the best answer"], [mean(goal, m.quality), "#fbbf24", ""]].forEach(([v, c, t]) => { ctx.strokeStyle = c; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(36, a.sy(v)); ctx.lineTo(W - 6, a.sy(v)); ctx.stroke(); ctx.setLineDash([]); if (t) write(t, W - 8, a.sy(v) - 4, c, undefined, "right"); });
+    [["#60a5fa", 0], ["#c084fc", 1]].forEach(([c, k]) => { ctx.strokeStyle = c; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(36, a.sy(r0)); m.hist.forEach((h, i) => ctx.lineTo(a.sx((i + 1) * 5), a.sy(h[k]))); ctx.stroke(); });
   });
-
   _useEffect(() => {
     if (!running) return;
-    const loop = (now) => {
-      const interval = 1000 / speed;
-      if (now - lastRef.current >= interval) {
-        // More than one step per frame above 60 a second, or the top half of SPEED does nothing.
-        const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) / interval)));
-        lastRef.current = now; for (let i = 0; i < n; i++) trainStep(); force(x => x + 1);
-      }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, beta, lr, batch, speed]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const n = due(t, 60); go(n); if (n) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, beta, lr, noise, seed]);
 
-  const s = st.current;
-  const piRlhf = softmax(s.thRlhf), piDpo = softmax(s.thDpo);
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// BETA (KL strength)" min={0.5} max={10} step={0.5} value={beta} onChange={setBeta} tone="violet"
-        help="The KL temperature shared by both methods: how hard the policy is pulled back toward the reference. High β → conservative, stays near π_ref (the dashed ticks); low β → the policy is free to pile all its mass on the single best response. Same knob, same effect in RLHF and DPO." />
-      <Slider label="// LR" min={0.05} max={1} step={0.05} value={lr} onChange={setLr}
-        help="Step size shared by the reward-model fit, the RLHF policy step, and the DPO update. Larger converges faster but makes both policies jitter." />
-      <Slider label="// PAIRS / STEP" min={1} max={16} step={1} value={batch} onChange={setBatch}
-        help="Preference comparisons sampled per step, fed identically to both pipelines so the comparison is fair. More pairs = a lower-variance update." />
-      <Slider label="// SPEED (steps/sec)" min={4} max={120} step={2} value={speed} onChange={setSpeed}
-        help="Training steps per second." />
-      <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
-      <DemoButton onClick={reset}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="STEP" value={s.step} />
-        <StatReadout label="β" value={beta} />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(1000); setTick((v) => v + 1); }}>1000 STEPS</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">NEW START</DemoButton>
       </div>
+      <Slider label="// LOYALTY β" min={0.5} max={15} step={0.5} value={beta} onChange={setBeta} help="How strongly the new model is tied to the old one. Both methods use the same β." />
+      <Slider label="// WRONG COMPARISONS" min={0} max={0.5} step={0.05} value={noise} onChange={setNoise} tone="violet" help="Share of comparisons in which the two answers were swapped by mistake. At 0.5 they carry no information." />
+      <Slider label="// LEARNING RATE" min={0.1} max={2} step={0.1} value={lr} onChange={setLr} help="Step size of both policies." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="E·r* RLHF" value={expReward(piRlhf, s.rStar).toFixed(2)} accent="#60a5fa" />
-        <StatReadout label="E·r* DPO" value={expReward(piDpo, s.rStar).toFixed(2)} accent="#c084fc" />
+        <StatReadout label="QUALITY WITH RLHF" value={Math.round(mean(pr, m.quality) * 100) + "%"} accent="#60a5fa" />
+        <StatReadout label="QUALITY WITH DPO" value={Math.round(mean(pd, m.quality) * 100) + "%"} accent="#c084fc" />
+        <StatReadout label="QUALITY BEFORE" value={Math.round(mean(m.ref, m.quality) * 100) + "%"} accent="#94a3b8" />
+        <StatReadout label="DISTANCE FROM THE OLD MODEL" value={kl(pd, m.ref).toFixed(2)} accent="#fbbf24" />
+        <StatReadout label="STEPS" value={m.steps.toLocaleString()} />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="KL RLHF" value={kl(piRlhf, s.piRef).toFixed(2)} />
-        <StatReadout label="KL DPO" value={kl(piDpo, s.piRef).toFixed(2)} />
-      </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "RLHF policy" },
-        { color: "#c084fc", label: "DPO policy" },
-        { color: "#34d399", label: "true reward (axis)" },
-        { color: "#fbbf24", label: "reward model r̂" },
-      ]} />
+      <Legend items={[{ color: "#cbd5e1", label: "dashed: old model" }, { color: "#fbbf24", label: "exact solution" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Both panels are learning to align the same reference policy from the same
-        stream of "A beat B" preferences, but by different routes.
+        People compare two answers, and the model should give the better ones more often. Two
+        ways lead there. Both start from the same model and see the same comparisons.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          <b>RLHF</b> on the left does it in two stages: fit a reward model, the
-          amber dots, a scalar per response, then nudge the policy up the reward
-          while a KL penalty keeps it near the reference.
+          <b>RLHF</b> first trains a reward model that gives each answer a score. Then
+          reinforcement learning raises the score.
         </DemoLI>
         <DemoLI>
-          <b>DPO</b> on the right skips the reward model entirely. A bit of algebra
-          shows the policy itself <i>is</i> an implicit reward,
-          r(y) = β·log(π/π_ref), so the same Bradley-Terry objective updates the
-          policy directly.
+          <b>DPO</b> leaves the reward model out. How much more likely an answer is than
+          before already is a score, so the comparison can train the model directly.
         </DemoLI>
         <DemoLI>
-          Watch both pile probability onto the responses with the tallest green
-          true-reward ticks, and the two curves at the bottom climb toward the greedy
-          optimum together.
+          Both are tied to the old model by <b>β</b>. With the same β they have the same exact
+          solution, the yellow lines.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        That is the headline result: DPO reaches the same aligned policy as RLHF with
-        no separate reward network and no RL loop. Turn β down and both rush to the
-        single best response, high reward and high KL. Turn it up and both stay timid
-        and close to the reference.
+        Here all eight answers can be listed. A real model can give countless ones. RLHF
+        samples new answers during training, while DPO sees only those in the data set. That is the most important difference in practice.
       </DemoP>
     </>
   );
@@ -322,12 +156,36 @@ function DPODemo() {
   );
 
   return (
-    <DemoLayout title="DPO vs RLHF"
-      subtitle="Two ways to align a policy from the same human preferences: the RLHF reward model plus RL loop, or the direct DPO update. Watch them converge to the same policy."
+    <DemoLayout
+      guide={GUIDE} title="DPO vs RLHF"
+      subtitle="Two ways from human choices to a better model"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/fine-tuning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Eight answers are possible, and the bars show how likely the model is to give each one.","Dashed outlines show the old model. Yellow lines show the exact solution.","Both methods see the same comparisons."],
+  tries: [
+    { ask: "Do the two methods end at the same place?",
+      set: {  }, do: ["1000 STEPS"], after: 500, check: ["QUALITY WITH RLHF > 50", "QUALITY WITH DPO > 50"],
+      see: "Both sets of bars are close to the yellow lines, and both quality curves meet.",
+      why: "They solve the same problem: as much reward as possible without moving too far from the old model. DPO only skips the separate reward model." },
+    { ask: "What if the tie to the old model is loose?",
+      set: { "// LOYALTY β": 0.5 }, do: ["1000 STEPS"], after: 500, check: ["QUALITY WITH DPO > 75", "DISTANCE FROM THE OLD MODEL > 1"],
+      see: "Quality is much higher, but only a few answers are left.",
+      why: "With a small β the reward decides almost alone. The model loses variety, and mistakes in the comparisons count more." },
+    { ask: "How harmful are wrong comparisons?",
+      set: { "// WRONG COMPARISONS": 0.3 }, do: ["1000 STEPS"], after: 500, check: ["QUALITY WITH DPO < 54", "QUALITY WITH RLHF < 54"],
+      see: "Both methods gain only a little compared with the old model.",
+      why: "Swapped answers make the difference between good and bad look small. Neither method can see which labels are wrong." },
+  ],
+  math: [String.raw`L_{\text{DPO}} = -\log \sigma\!\left(\beta \log \frac{\pi_\theta(y_w)}{\pi_{\text{ref}}(y_w)} - \beta \log \frac{\pi_\theta(y_l)}{\pi_{\text{ref}}(y_l)}\right), \qquad \pi^*(y) \propto \pi_{\text{ref}}(y)\, e^{r(y)/\beta}`, "The preferred answer should gain more probability, compared with the old model, than the rejected one."],
+  trap: "Reading “no reward model” as “no assumption”. DPO uses the same model of choice as RLHF. It is also limited to the answers in the data set, which may look different from what the model writes now.",
+  say: "DPO turns preference learning into a simple classification loss, with no reward model and no sampling. RLHF costs more, but it explores new answers and can reuse its reward model.",
+};
 
 window.mountDemo(<DPODemo />);

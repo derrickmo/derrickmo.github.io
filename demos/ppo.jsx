@@ -16,155 +16,84 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, ControlGroup, Legend, SegmentedControl, Toggle, DemoButton,
 } = window;
 
-const CW = 330, CH = 250;
-const P0 = 0.3; // fixed old probability of the action being updated
-
-const sigmoid = z => 1 / (1 + Math.exp(-z));
-const logit = p => Math.log(p / (1 - p));
-
-function surrogate(r, A, eps) {
-  const clipped = Math.max(1 - eps, Math.min(1 + eps, r)) * A;
-  return Math.min(r * A, clipped);
-}
-
-// K epochs of gradient ascent on the SAME batch; returns ratio per epoch
-function optimize(A, eps, lr, K, clip) {
-  let theta = logit(P0);
-  const rs = [1];
-  for (let k = 0; k < K; k++) {
-    const p = sigmoid(theta), r = p / P0;
-    const clippedOut = (A > 0 && r > 1 + eps) || (A < 0 && r < 1 - eps);
-    const grad = (clip && clippedOut) ? 0 : A * (p * (1 - p)) / P0; // d(r·A)/dθ
-    theta += lr * grad;
-    rs.push(sigmoid(theta) / P0);
-  }
-  return rs;
+const W = 720, H = 430;
+const sigmoid = (z) => 1 / (1 + Math.exp(-z)), logit = (p) => Math.log(p / (1 - p));
+const surrogate = (r, A, eps) => Math.min(r * A, Math.max(1 - eps, Math.min(1 + eps, r)) * A);
+// Several passes over the same batch. The policy has two moves, and only the probability of one is adjusted.
+function optimize(p0, A, eps, lr, K, clip) {
+  let th = logit(p0); const out = [1];
+  for (let k = 0; k < K; k++) { const p = sigmoid(th), r = p / p0, flat = clip && ((A > 0 && r > 1 + eps) || (A < 0 && r < 1 - eps)); th += lr * (flat ? 0 : A * p * (1 - p) / p0); out.push(sigmoid(th) / p0); }
+  return out;
 }
 
 function PPODemo() {
-  const cvRef = _useRef(null);
+  const canvasRef = _useRef(null);
   const [eps, setEps] = _useState(0.2);
-  const [A, setA] = _useState(1.0);
-  const [lr, setLr] = _useState(0.4);
+  const [A, setA] = _useState(1);
+  const [lr, setLr] = _useState(0.1);
   const [K, setK] = _useState(20);
-
-  const ppo = _useMemo(() => optimize(A, eps, lr, K, true), [A, eps, lr, K]);
-  const raw = _useMemo(() => optimize(A, eps, lr, K, false), [A, eps, lr, K]);
+  const [p0, setP0] = _useState(0.3);
+  const yes = _useMemo(() => optimize(p0, A, eps, lr, K, true), [p0, A, eps, lr, K]), no = _useMemo(() => optimize(p0, A, eps, lr, K, false), [p0, A, eps, lr, K]);
+  const ry = yes[K], rn = no[K], out = yes.findIndex((r) => r > 1 + eps || r < 1 - eps);
 
   _useEffect(() => {
-    const ctx = window.fitCanvas(cvRef.current, CW, CH);
-    ctx.clearRect(0, 0, CW, CH);
-    ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const line = (pts, c, w, dash) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); pts.forEach(([x, y]) => ctx.lineTo(x, y)); ctx.stroke(); ctx.setLineDash([]); }, dot = (x, y, c, r = 6) => { ctx.fillStyle = c; ctx.strokeStyle = "#0a1022"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke(); };
+    // the objective
+    const hi = Math.max(2, Math.min(1 / p0, Math.max(...no) * 1.05)), ys = [0, hi * A, A], lo = Math.min(...ys) - 0.1, up = Math.max(...ys) + 0.1, a = window.drawAxes(ctx, [36, 32, 340, 250], { x: [0, hi], y: [lo, up], xTicks: window.niceTicks(0, hi, 5), yTicks: window.niceTicks(lo, up, 4), xLabel: "new probability / old probability" }); write("WHAT THE OPTIMIZER IS TOLD", 0, 11);
+    ctx.fillStyle = "rgba(52,211,153,0.12)"; ctx.fillRect(a.sx(1 - eps), 32, a.sx(1 + eps) - a.sx(1 - eps), 218); write("allowed", a.sx(1), 44, "#34d399", undefined, "center"); const xs = Array.from({ length: 121 }, (_, i) => i / 120 * hi); line(xs.map((r) => [a.sx(r), a.sy(r * A)]), "#f87171", 1.6, [5, 4]); line(xs.map((r) => [a.sx(r), a.sy(surrogate(r, A, eps))]), "#c084fc", 3); dot(a.sx(rn), a.sy(rn * A), "#f87171"); dot(a.sx(ry), a.sy(surrogate(ry, A, eps)), "#c084fc");
+    // over the passes
+    const b = window.drawAxes(ctx, [412, 32, W - 8, 250], { x: [0, K], y: [0, hi], xTicks: window.niceTicks(0, K, 5), yTicks: window.niceTicks(0, hi, 5), xLabel: "passes over the same batch" }); write("HOW FAR THE POLICY MOVES", 382, 11); ctx.fillStyle = "rgba(52,211,153,0.12)"; ctx.fillRect(412, b.sy(1 + eps), W - 420, b.sy(1 - eps) - b.sy(1 + eps)); line(no.map((r, i) => [b.sx(i), b.sy(r)]), "#f87171", 2.2); line(yes.map((r, i) => [b.sx(i), b.sy(r)]), "#c084fc", 3); dot(b.sx(K), b.sy(rn), "#f87171", 4.5); dot(b.sx(K), b.sy(ry), "#c084fc", 4.5);
+    // the probability itself
+    write("PROBABILITY OF THE MOVE", 0, 302); [["before", p0, "#94a3b8"], ["PPO", p0 * ry, "#c084fc"], ["without clipping", p0 * rn, "#f87171"]].forEach(([t, p, c], i) => { const y = 314 + i * 36; write(t, 0, y + 16, c, "11px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(126, y, W - 190, 24); ctx.fillStyle = c; ctx.fillRect(126, y, (W - 190) * p, 24); write(Math.round(p * 100) + "%", W - 54, y + 17, "#e2e8f0", "600 13px JetBrains Mono, monospace"); });
+  }, [yes, no, eps, A, K, p0]);
 
-    // ── top: L^CLIP(r) ──
-    const padL = 34, padR = 12, ty0 = 16, ty1 = 116;
-    const rMax = 2.6;
-    const X = r => padL + (r / rMax) * (CW - padL - padR);
-    // y-range from unclipped extent
-    let ylo = Math.min(0, rMax * A), yhi = Math.max(0, rMax * A); const pad = (yhi - ylo) * 0.08 || 1; ylo -= pad; yhi += pad;
-    const Y = v => ty1 - ((v - ylo) / (yhi - ylo)) * (ty1 - ty0);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left";
-    ctx.fillText("clipped surrogate L vs ratio r", padL, ty0 - 4);
-    // zero line + clip band
-    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.beginPath(); ctx.moveTo(padL, Y(0)); ctx.lineTo(CW - padR, Y(0)); ctx.stroke();
-    ctx.fillStyle = "rgba(52,211,153,0.07)"; ctx.fillRect(X(1 - eps), ty0, X(1 + eps) - X(1 - eps), ty1 - ty0);
-    ctx.strokeStyle = "rgba(52,211,153,0.5)"; ctx.setLineDash([3, 3]);
-    [1 - eps, 1 + eps].forEach(b => { ctx.beginPath(); ctx.moveTo(X(b), ty0); ctx.lineTo(X(b), ty1); ctx.stroke(); });
-    ctx.setLineDash([]);
-    ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.beginPath(); ctx.moveTo(X(1), ty0); ctx.lineTo(X(1), ty1); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.textAlign = "center"; ctx.fillText("1-ε", X(1 - eps), ty1 + 9); ctx.fillText("1", X(1), ty1 + 9); ctx.fillText("1+ε", X(1 + eps), ty1 + 9);
-    // unclipped r·A
-    ctx.strokeStyle = "rgba(148,163,184,0.6)"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.4; ctx.beginPath();
-    for (let i = 0; i <= 120; i++) { const r = (i / 120) * rMax; const x = X(r), y = Y(r * A); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke(); ctx.setLineDash([]);
-    // L^CLIP
-    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2.4; ctx.beginPath();
-    for (let i = 0; i <= 120; i++) { const r = (i / 120) * rMax; const x = X(r), y = Y(surrogate(r, A, eps)); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke();
-    // marker at PPO's final ratio
-    const rf = Math.min(rMax, ppo[ppo.length - 1]);
-    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(X(rf), Y(surrogate(rf, A, eps)), 4, 0, Math.PI * 2); ctx.fill();
-
-    // ── bottom: ratio over epochs ──
-    const by0 = 150, by1 = CH - 18, bx0 = 34, bx1 = CW - 12;
-    const rHi = Math.max(1 + eps + 0.3, Math.max(...raw), Math.max(...ppo)) ;
-    const rLo = Math.min(1 - eps - 0.3, Math.min(...raw), Math.min(...ppo));
-    const BX = i => bx0 + (i / K) * (bx1 - bx0);
-    const BY = r => by1 - ((r - rLo) / (rHi - rLo)) * (by1 - by0);
-    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.fillText("ratio r over K epochs on one batch", bx0, by0 - 4);
-    // trust band
-    ctx.fillStyle = "rgba(52,211,153,0.07)"; ctx.fillRect(bx0, BY(1 + eps), bx1 - bx0, BY(1 - eps) - BY(1 + eps));
-    ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.beginPath(); ctx.moveTo(bx0, BY(1)); ctx.lineTo(bx1, BY(1)); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.textAlign = "right"; ctx.fillText("1", bx0 - 3, BY(1) + 3);
-    const line = (arr, col) => { ctx.strokeStyle = col; ctx.lineWidth = 1.9; ctx.beginPath(); arr.forEach((r, i) => { const x = BX(i), y = BY(r); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }); ctx.stroke(); };
-    line(raw, "#f87171");
-    line(ppo, "#a855f7");
-  }, [A, eps, lr, K, ppo, raw]);
-
-  const fppo = ppo[ppo.length - 1], fraw = raw[raw.length - 1];
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * 1.45, maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "clipped (PPO)", color: "#a855f7" },
-        { label: "unclipped r·A", color: "#94a3b8" },
-        { label: "no-clip update", color: "#f87171" },
-        { label: "trust region 1±ε", color: "rgba(52,211,153,0.6)" },
-      ]} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CLIP ε" min={0.05} max={0.5} step={0.01} value={eps} onChange={setEps} tone="violet"
-        help="Half-width of the trust region. The objective is only allowed to reward moving the ratio within [1-ε, 1+ε]; beyond that it flattens (zero gradient). PPO's default is 0.2." />
-      <Slider label="// ADVANTAGE A" min={-2} max={2} step={0.1} value={A} onChange={setA}
-        help="How much better (A>0) or worse (A<0) the action was than expected. A>0 pushes its probability up and clips at 1+ε; A<0 pushes it down and clips at 1-ε. At A=0 there's nothing to learn." />
-      <Slider label="// LEARNING RATE" min={0.05} max={1.5} step={0.05} value={lr} onChange={setLr}
-        help="Step size for gradient ascent on the surrogate. Large steps are exactly what destabilizes vanilla policy gradients. Watch the red (no-clip) line overshoot while PPO holds." />
-      <Slider label="// EPOCHS ON BATCH (K)" min={1} max={40} step={1} value={K} onChange={setK} tone="blue"
-        help="PPO reuses one batch of experience for several gradient epochs (sample efficiency). More epochs push an unclipped update further off-policy; the clip is what makes reuse safe." />
+      <Slider label="// PASSES OVER THE BATCH" min={1} max={60} step={1} value={K} onChange={setK} help="How many times the same recorded experience is used." />
+      <Slider label="// ADVANTAGE" min={-2} max={2} step={0.1} value={A} onChange={setA} tone="violet" help="How much better the move was than expected. Negative: it was worse." />
+      <Slider label="// CLIP ε" min={0.05} max={0.5} step={0.05} value={eps} onChange={setEps} help="How far the ratio may move away from 1. 0.2 is the usual value." />
+      <Slider label="// LEARNING RATE" min={0.05} max={3} step={0.05} value={lr} onChange={setLr} help="Step size of each pass." />
+      <Slider label="// PROBABILITY BEFORE" min={0.05} max={0.95} step={0.05} value={p0} onChange={setP0} tone="violet" help="How likely the old policy made this move." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="PPO FINAL RATIO" value={fppo.toFixed(2)} accent="#a855f7" />
-        <StatReadout label="NO-CLIP FINAL RATIO" value={fraw.toFixed(2)} accent={Math.abs(fraw - 1) > eps + 0.05 ? "#f87171" : "#34d399"} />
-        <StatReadout label="TRUST REGION" value={(1 - eps).toFixed(2) + "–" + (1 + eps).toFixed(2)} accent="#34d399" />
-        <StatReadout label="CLIP ACTIVE?" value={((A > 0 && fppo >= 1 + eps - 1e-3) || (A < 0 && fppo <= 1 - eps + 1e-3)) ? "YES" : "no"} accent="var(--violet-lt)" />
+        <StatReadout label="RATIO WITH PPO" value={ry.toFixed(2)} accent="#c084fc" />
+        <StatReadout label="RATIO WITHOUT CLIPPING" value={rn.toFixed(2)} accent="#f87171" />
+        <StatReadout label="ALLOWED" value={`${(1 - eps).toFixed(2)} to ${(1 + eps).toFixed(2)}`} accent="#34d399" />
+        <StatReadout label="PPO STOPS AFTER" value={out < 0 ? "not yet" : out + (out === 1 ? " pass" : " passes")} accent="#fbbf24" />
       </div>
+      <Legend items={[{ color: "#c084fc", label: "PPO" }, { color: "#f87171", label: "without clipping" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Policy gradients are unstable because one big step can collapse the policy,
-        and you cannot safely reuse a batch of experience. PPO fixes both with a{" "}
-        <b>clipped surrogate</b>.
+        An agent collects some experience and then learns from it. Collecting is expensive, so
+        it would be nice to use the same data <b>several times</b>. But after a few updates
+        the policy has changed, and the old data no longer describes what it does.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The top plot is its objective against the probability ratio{" "}
-          <i>r = π_new/π_old</i>. It tracks the honest importance-weighted return{" "}
-          <i>r·A</i>, in gray, only inside the trust region <b>[1-ε, 1+ε]</b>.
+          The <b>ratio</b> compares the new probability of a move with the old one. 1 means
+          nothing has changed.
         </DemoLI>
         <DemoLI>
-          Outside it the curve goes flat, so the gradient is zero and the optimizer
-          has no reason to move <i>r</i> any further.
+          Without a limit, every pass pushes the ratio further, although it is still the{" "}
+          <b>same evidence</b>.
         </DemoLI>
-        <DemoLI>The gold dot is where the PPO update lands.</DemoLI>
+        <DemoLI>
+          PPO makes the objective <b>flat</b> outside the green zone. There is nothing more to
+          gain there, so the pushing stops.
+        </DemoLI>
       </DemoUL>
       <DemoP>
-        The bottom plot shows why that matters. PPO runs several gradient{" "}
-        <b>epochs on the same batch</b> for sample efficiency. Without the clip, in
-        red, each epoch keeps pushing: the ratio marches far from 1.0 and the new
-        policy is wildly off from the data it was trained on, a destructive update.
-        With the clip, in violet, the ratio climbs to the edge of the trust region
-        and <b>stops</b>. Crank the learning rate or the epoch count and watch the
-        red line blow out while PPO stays parked at 1&plusmn;ε.
+        The clip is a brake, not a wall. It stops pushing after the edge has been crossed, so
+        one large step can still overshoot. That is why PPO is also given a moderate learning
+        rate, and often stops early when the policy has moved too far.
       </DemoP>
     </>
   );
@@ -192,12 +121,36 @@ function PPODemo() {
   );
 
   return (
-    <DemoLayout title="PPO Clipped Objective"
-      subtitle="The clip that made policy gradients stable: reward moving the policy only within a trust region, so you can safely reuse a batch without a destructive update."
+    <DemoLayout
+      guide={GUIDE} title="PPO Clipped Objective"
+      subtitle="Use the same experience many times, but do not go too far"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["The left chart shows the objective against the ratio of new to old probability.","The right chart shows how the ratio moves with each pass over the same data.","The bars show the probability of the move itself."],
+  tries: [
+    { ask: "What does clipping prevent?",
+      set: {  }, do: [], after: 400, check: ["RATIO WITH PPO < 1.3", "RATIO WITHOUT CLIPPING > 1.8"],
+      see: "PPO stops just past the green zone. Without clipping the move becomes more than twice as likely.",
+      why: "Outside the zone the objective is flat, so there is no reason to push further." },
+    { ask: "Is it a hard wall?",
+      set: { "// LEARNING RATE": 2 }, do: [], after: 400, check: ["RATIO WITH PPO > 1.5", "PPO STOPS AFTER = 1 pass"],
+      see: "The first pass jumps far past the green zone, and PPO stays there.",
+      why: "At the start the objective is not flat yet, and one large step crosses the whole zone. After that there is no push, not even back." },
+    { ask: "Does it work for a bad move, too?",
+      set: { "// ADVANTAGE": -1 }, do: [], after: 400, check: ["RATIO WITH PPO > 0.7", "RATIO WITH PPO < 0.85", "RATIO WITHOUT CLIPPING < 0.6"],
+      see: "The move becomes less likely, and PPO stops just below 0.8.",
+      why: "For a negative advantage the flat part lies on the other side. The clip limits the change in the direction that seems to pay." },
+  ],
+  math: [String.raw`L^{\text{CLIP}} = \mathbb{E}\Big[\min\big(r_t A_t,\; \operatorname{clip}(r_t,\, 1-\varepsilon,\, 1+\varepsilon)\,A_t\big)\Big], \qquad r_t = \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\text{old}}(a_t \mid s_t)}`, "The ratio r says how much more likely the move is now. A is the advantage. Beyond the clip there is no extra gain."],
+  trap: "Believing that the clip guarantees a small change. It only removes the push. Real implementations also watch the KL divergence and stop the passes early.",
+  say: "TRPO enforces a limit on the KL divergence with second-order methods. PPO gets most of the benefit with a simple clipped objective and an ordinary optimizer.",
+};
 
 window.mountDemo(<PPODemo />);

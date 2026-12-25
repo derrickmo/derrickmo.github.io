@@ -12,192 +12,106 @@
 // learns fastest — the whole point of eligibility traces. Everything is a real
 // online TD(λ) run; the RMS-error curve is measured against the known true values.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, SegmentedControl, Toggle,
 } = window;
 
-const CW = 320, CH = 230;
+const W = 720, H = 430;
+const truth = (n) => Array.from({ length: n }, (_, i) => (i + 1) / (n + 1));
+const rms = (V) => { const t = truth(V.length); return Math.sqrt(V.reduce((s, v, i) => s + (v - t[i]) ** 2, 0) / V.length); };
+// One walk from the middle until it leaves on the left (reward 0) or on the right (reward 1).
+function moveOnce(s, r, alpha, lam) {
+  const n = s.V.length, i = s.i, j = i + (r() < 0.5 ? 1 : -1), end = j < 0 || j >= n, d = (j >= n ? 1 : 0) + (end ? 0 : s.V[j]) - s.V[i];
+  for (let k = 0; k < n; k++) s.e[k] *= lam; s.e[i] = 1;                                         // replacing traces
+  for (let k = 0; k < n; k++) s.V[k] += alpha * d * s.e[k];
+  s.d = d; s.from = i; s.i = j; if (end) { s.eps++; s.err.push(rms(s.V)); } return end;
+}
+const start = (s) => { s.i = (s.V.length - 1) / 2; s.e.fill(0); };
+const newRun = (n, seed) => { const s = { V: new Array(n).fill(0.5), e: new Array(n).fill(0), eps: 0, err: [], d: 0, r: window.repeatableRandom(seed) }; start(s); return s; };
+// average error over the first 10 walks, for every lambda
+function sweep(n, alpha) { return Array.from({ length: 11 }, (_, l) => { let sum = 0; for (let k = 0; k < 60; k++) { const s = newRun(n, 900 + k); for (let e = 0; e < 10; e++) { start(s); while (!moveOnce(s, s.r, alpha, l / 10)); sum += s.err[e]; } } return sum / 600; }); }
 
 function TDLambdaDemo() {
-  const cvRef = _useRef(null);
-  const [lambda, setLambda] = _useState(0.6);
-  const [alpha, setAlpha] = _useState(0.1);
-  const [nNon, setNNon] = _useState(7);     // non-terminal states
-  const [speed, setSpeed] = _useState(20);  // episodes/sec target
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [lam, setLam] = _useState(0.6);
+  const [alpha, setAlpha] = _useState(0.2);
+  const [n, setN] = _useState(9);
   const [running, setRunning] = _useState(false);
-  const [ep, setEp] = _useState(0);
-  const [rms, setRms] = _useState(0);
-
-  const lRef = _useRef(lambda), aRef = _useRef(alpha), spRef = _useRef(speed);
-  _useEffect(() => { lRef.current = lambda; }, [lambda]);
-  _useEffect(() => { aRef.current = alpha; }, [alpha]);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  const stRef = _useRef(null);
-  function init() {
-    const ST = nNon + 2;
-    const V = new Array(ST).fill(0.5); V[0] = 0; V[ST - 1] = 0;
-    const tru = new Array(ST); for (let i = 0; i < ST; i++) tru[i] = i / (ST - 1);
-    stRef.current = { ST, V, tru, e: new Array(ST).fill(0), pos: Math.floor(ST / 2), hist: [], episodes: 0 };
-    setEp(0); setRms(0);
-  }
-
-  function rmsErr() {
-    const { ST, V, tru } = stRef.current; let s = 0;
-    for (let i = 1; i < ST - 1; i++) s += (V[i] - tru[i]) * (V[i] - tru[i]);
-    return Math.sqrt(s / (ST - 2));
-  }
-
-  // run one full episode of TD(lambda)
-  function runEpisode() {
-    const st = stRef.current, V = st.V, e = st.e, ST = st.ST;
-    for (let i = 0; i < ST; i++) e[i] = 0;
-    let s = Math.floor(ST / 2);
-    const lam = lRef.current, alp = aRef.current;
-    let guard = 0;
-    while (s > 0 && s < ST - 1 && guard++ < 5000) {
-      const sp = Math.random() < 0.5 ? s - 1 : s + 1;
-      const r = sp === ST - 1 ? 1 : 0;
-      const term = (sp === 0 || sp === ST - 1);
-      const delta = r + (term ? 0 : V[sp]) - V[s];
-      e[s] += 1;
-      for (let i = 0; i < ST; i++) { V[i] += alp * delta * e[i]; e[i] *= lam; } // gamma=1
-      s = sp;
-    }
-    st.pos = s;
-    st.episodes++;
-    const err = rmsErr();
-    st.hist.push(err); if (st.hist.length > 120) st.hist.shift();
-    return err;
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH);
-    ctx.clearRect(0, 0, CW, CH);
-    ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const st = stRef.current; if (!st) return;
-    const { ST, V, tru } = st;
-    // value panel
-    const padL = 28, padR = 10, vy0 = 18, vy1 = 120;
-    const X = i => padL + (i / (ST - 1)) * (CW - padL - padR);
-    const Y = v => vy1 - v * (vy1 - vy0);
-    ctx.strokeStyle = "rgba(148,163,184,0.2)";
-    for (const g of [0, 0.5, 1]) { ctx.beginPath(); ctx.moveTo(padL, Y(g)); ctx.lineTo(CW - padR, Y(g)); ctx.stroke(); }
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "right";
-    ctx.fillText("1", padL - 3, Y(1) + 3); ctx.fillText("0", padL - 3, Y(0) + 3);
-    ctx.textAlign = "left"; ctx.fillText("value: estimate vs true", padL, vy0 - 6);
-    // true line
-    ctx.strokeStyle = "rgba(148,163,184,0.7)"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.beginPath();
-    for (let i = 0; i < ST; i++) { const x = X(i), y = Y(tru[i]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke(); ctx.setLineDash([]);
-    // eligibility trace shading on states
-    for (let i = 1; i < ST - 1; i++) { const tr = Math.min(1, st.e[i]); if (tr > 0.01) { ctx.fillStyle = `rgba(251,191,36,${0.12 + 0.5 * tr})`; ctx.beginPath(); ctx.arc(X(i), Y(V[i]), 9, 0, Math.PI * 2); ctx.fill(); } }
-    // estimate line + dots
-    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath();
-    for (let i = 0; i < ST; i++) { const x = X(i), y = Y(V[i]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke();
-    for (let i = 0; i < ST; i++) { ctx.fillStyle = (i === 0 || i === ST - 1) ? "#64748b" : "#c084fc"; ctx.beginPath(); ctx.arc(X(i), Y(V[i]), 3, 0, Math.PI * 2); ctx.fill(); }
-    // agent
-    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(X(st.pos), Y(V[st.pos]), 4.5, 0, Math.PI * 2); ctx.fill();
-
-    // RMS curve
-    const ey0 = 150, ey1 = CH - 16, ex0 = 28, ex1 = CW - 10;
-    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.beginPath(); ctx.moveTo(ex0, ey0); ctx.lineTo(ex0, ey1); ctx.lineTo(ex1, ey1); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("RMS error vs episode", ex0 + 2, ey0 - 4);
-    ctx.textAlign = "right"; ctx.fillText("0.5", ex0 - 3, ey0 + 4); ctx.fillText("0", ex0 - 3, ey1);
-    if (st.hist.length > 1) {
-      ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
-      st.hist.forEach((v, i) => { const x = ex0 + (i / 119) * (ex1 - ex0); const y = ey1 - Math.min(1, v / 0.5) * (ey1 - ey0); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke();
-    }
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, [nNon]);
+  const [seed, setSeed] = _useState(1);
+  const [, setTick] = _useState(0);
+  const key = n + "/" + seed; if (!run.current || run.current.key !== key) { run.current = newRun(n, seed); run.current.key = key; }
+  const s = run.current, curve = _useMemo(() => sweep(n, alpha), [n, alpha]), bestL = curve.indexOf(Math.min(...curve));
+  const one = () => { const s = run.current; if (s.i < 0 || s.i >= n) start(s); return moveOnce(s, s.r, alpha, lam); };
 
   _useEffect(() => {
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const cw = (W - 60) / (n + 2), X = (i) => 44 + (i + 1.5) * cw, t = truth(n), Y = (v) => 166 - v * 136; write("CHANCE TO LEAVE ON THE RIGHT: ESTIMATE (VIOLET) AND TRUTH (DASHED)", 0, 11);
+    for (const v of [0, 0.5, 1]) { ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.beginPath(); ctx.moveTo(36, Y(v)); ctx.lineTo(W, Y(v)); ctx.stroke(); write(v * 100 + "%", 30, Y(v) + 3, "#94a3b8", undefined, "right"); }
+    ctx.strokeStyle = "#cbd5e1"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X(-1), Y(0)); ctx.lineTo(X(n), Y(1)); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 2; ctx.beginPath(); s.V.forEach((v, i) => ctx.lineTo(X(i), Y(v))); ctx.stroke(); s.V.forEach((v, i) => { ctx.fillStyle = "#c084fc"; ctx.beginPath(); ctx.arc(X(i), Y(v), 5, 0, 7); ctx.fill(); });
+    // the walk and the traces
+    const y = 214, r = Math.min(20, cw * 0.36); s.V.forEach((_, i) => { ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(X(i - 1) + r, y); ctx.lineTo(X(i) - r, y); ctx.stroke(); ctx.fillStyle = `rgba(251,191,36,${0.85 * s.e[i]})`; ctx.beginPath(); ctx.arc(X(i), y, r, 0, 7); ctx.fill(); ctx.stroke(); if (s.e[i] > 0.02) write(s.e[i].toFixed(2), X(i), y + r + 13, "#fbbf24", undefined, "center"); });
+    ctx.beginPath(); ctx.moveTo(X(n - 1) + r, y); ctx.lineTo(X(n) - r, y); ctx.stroke(); for (const [i, l, c] of [[-1, "0", "#f87171"], [n, "+1", "#34d399"]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(X(i) - r, y - 13, 2 * r, 26, 4); ctx.fill(); write(l, X(i), y + 4, "#0a1022", "600 11px JetBrains Mono, monospace", "center"); } ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(X(s.i), y, 5.5, 0, 7); ctx.fill();
+    write("YELLOW: HOW MUCH EACH PLACE STILL REMEMBERS OF THIS WALK", 0, 186);
+    const a = window.drawAxes(ctx, [36, 284, 330, H - 26], { x: [0, Math.max(30, s.err.length)], y: [0, 0.3], xTicks: window.niceTicks(0, Math.max(30, s.err.length), 4), yTicks: [0, 0.1, 0.2, 0.3], xLabel: "walks" }); write("ERROR IN THIS RUN", 0, 270); ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); s.err.forEach((e, i) => ctx.lineTo(a.sx(i + 1), a.sy(Math.min(0.3, e)))); ctx.stroke();
+    const mx = Math.max(...curve) * 1.1, mn = Math.min(...curve) * 0.9, b = window.drawAxes(ctx, [420, 284, W - 8, H - 26], { x: [0, 1], y: [mn, mx], xTicks: [0, 0.2, 0.4, 0.6, 0.8, 1], yTicks: window.niceTicks(mn, mx, 3), yFmt: (v) => v.toFixed(2), xLabel: "λ" }); write("AVERAGE ERROR IN THE FIRST 10 WALKS, FOR EVERY λ", 384, 270); ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2; ctx.beginPath(); curve.forEach((e, i) => ctx.lineTo(b.sx(i / 10), b.sy(e))); ctx.stroke(); ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(b.sx(bestL / 10), b.sy(curve[bestL]), 5, 0, 7); ctx.fill(); ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(b.sx(lam), 284); ctx.lineTo(b.sx(lam), H - 26); ctx.stroke(); ctx.setLineDash([]);
+  });
+  _useEffect(() => {
     if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => {
-      if (!alive) return;
-      const interval = 1000 / Math.max(1, spRef.current);
-      if (t - last > interval) { const n = Math.max(1, Math.min(8, Math.floor((t - last) / interval))); last = t; let err = 0; for (let i = 0; i < n; i++) err = runEpisode(); setEp(stRef.current.episodes); setRms(err); draw(); }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  }, [running]);
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const k = due(t, 40); for (let i = 0; i < k; i++) one(); if (k) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, lam, alpha, key]);
 
-  const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
-  const mode = lambda <= 0.001 ? "TD(0): one-step" : lambda >= 0.999 ? "Monte Carlo" : "TD(λ)";
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * 1.5, maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "estimate", color: "#a855f7" },
-        { label: "true value", color: "#94a3b8" },
-        { label: "eligibility trace", color: "#fbbf24" },
-        { label: "RMS error", color: "#34d399" },
-      ]} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// TRACE DECAY λ" min={0} max={1} step={0.05} value={lambda} onChange={setLambda} tone="violet"
-        help="How far credit flows back along the trajectory. λ=0 is one-step TD (only the last state updates); λ=1 is Monte Carlo (the whole episode's return credits every visited state); in between, recent states get exponentially more credit." />
-      <Slider label="// LEARNING RATE α" min={0.01} max={0.4} step={0.01} value={alpha} onChange={setAlpha}
-        help="Step size for each value update. Larger learns faster but oscillates more, and the best α depends on λ (higher λ carries more variance, so it usually wants a smaller α)." />
-      <Slider label="// STATES" min={3} max={15} step={2} value={nNon} onChange={setNNon} tone="blue"
-        help="Number of non-terminal states in the chain. A longer walk makes reward sparser and slower to propagate, where eligibility traces help most. Rebuilds the walk." />
-      <Slider label="// SPEED" min={2} max={80} value={speed} onChange={setSpeed} suffix=" ep/s"
-        help="Episodes per second. Visual pacing only; it does not change the learning." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet">{running ? "PAUSE" : "TRAIN"}</DemoButton>
-        <DemoButton onClick={() => { if (!running) { runEpisode(); setEp(stRef.current.episodes); setRms(rmsErr()); draw(); } }} disabled={running}>EPISODE</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); one(); setTick((v) => v + 1); }}>ONE STEP</DemoButton>
       </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { setRunning(false); while (!one()); setTick((v) => v + 1); }}>ONE WALK</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
+      </div>
+      <Slider label="// TRACE λ" min={0} max={1} step={0.05} value={lam} onChange={setLam} help="How long a place is remembered. 0: only the last one learns. 1: all places of the walk learn." />
+      <Slider label="// LEARNING RATE α" min={0.05} max={1} step={0.05} value={alpha} onChange={setAlpha} tone="violet" help="How far the values move toward each new estimate." />
+      <Slider label="// PLACES" min={5} max={19} step={2} value={n} onChange={setN} help="Length of the path. The walk starts in the middle." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EPISODE" value={ep} accent="var(--dim)" />
-        <StatReadout label="RMS ERROR" value={rms.toFixed(3)} accent={rms < 0.05 ? "#34d399" : rms < 0.15 ? "#fbbf24" : "#f87171"} />
+        <StatReadout label="WALKS" value={s.eps} />
+        <StatReadout label="ERROR" value={rms(s.V).toFixed(3)} accent="#34d399" />
+        <StatReadout label="AVERAGE ERROR FOR THIS λ" value={(curve[Math.floor(lam * 10)] + (curve[Math.min(10, Math.floor(lam * 10) + 1)] - curve[Math.floor(lam * 10)]) * (lam * 10 - Math.floor(lam * 10))).toFixed(3)} accent="#60a5fa" />
+        <StatReadout label="BEST λ HERE" value={(bestL / 10).toFixed(1)} accent="#fbbf24" />
       </div>
-      <StatReadout label="MODE" value={mode} accent="var(--violet-lt)" />
+      <Legend items={[{ color: "#c084fc", label: "estimate" }, { color: "#fbbf24", label: "trace" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        On this random walk the true state values rise linearly from 0 to 1, the gray
-        dashed line, which is the probability of exiting on the right. TD(λ) learns
-        them online with an <b>eligibility trace</b>: each visited state leaves a
-        decaying mark, the gold halos, and when a TD error δ appears, <i>every</i>{" "}
-        marked state is updated in proportion to its trace. That spreads the news of a
-        reward backward along the path you actually took, all in one pass.
+        A walker starts in the middle and goes left or right at random. Only leaving on the
+        right gives a reward. How good is each place? The exact answer is a straight line, and
+        the agent has to find it from experience.
       </DemoP>
-      <DemoP>λ is the dial between two classic algorithms:</DemoP>
       <DemoUL>
         <DemoLI>
-          At <b>λ = 0</b> only the immediately preceding state updates. That is
-          one-step TD(0), stable but slow, with reward seeping back one state per
-          episode.
+          With <b>λ = 0</b> only the place it just left learns something. The news of the
+          reward moves back one place per walk.
         </DemoLI>
         <DemoLI>
-          At <b>λ = 1</b> the full episode return credits every state. That is Monte
-          Carlo, unbiased but high variance.
+          With <b>λ = 1</b> all places of the walk learn from the end result. That is fast but
+          noisy, because a long walk contains much chance.
         </DemoLI>
         <DemoLI>
-          Sweep λ and watch the green RMS curve. An intermediate value typically drops
-          fastest, which is exactly why eligibility traces exist.
+          In between, each place keeps a <b>trace</b> that fades. Recent places get more of
+          the credit.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Lengthen the walk to make the reward sparser and the advantage of carrying
-        credit grows.
+        The chart on the right repeats the experiment 60 times for every λ. Which λ is best
+        depends on the learning rate: the larger the steps, the more the noise of long
+        traces hurts.
       </DemoP>
     </>
   );
@@ -227,12 +141,36 @@ function TDLambdaDemo() {
   );
 
   return (
-    <DemoLayout title="TD(λ) & Eligibility Traces"
-      subtitle="One knob takes you from one-step TD to Monte Carlo. Eligibility traces carry the credit for a reward backward along the path you took, and an intermediate λ usually learns fastest."
+    <DemoLayout
+      guide={GUIDE} title="TD(λ) & Eligibility Traces"
+      subtitle="How far back should a surprise reach?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["A walker moves left or right at random. Only leaving on the right pays 1.","The violet dots are the estimated chances, and the dashed line is the truth.","Yellow circles show which places still share in the next surprise."],
+  tries: [
+    { ask: "What does one walk teach with λ = 0?",
+      set: { "// TRACE λ": 0 }, do: ["RESET", "ONE WALK"], after: 400, check: ["WALKS = 1", "BEST λ HERE > 0.5"],
+      see: "Only one violet dot has moved, the one next to the exit.",
+      why: "Every step inside had no reward and no difference between neighbors. The only surprise came at the end, and only the last place learned from it." },
+    { ask: "And with a long memory?",
+      set: { "// TRACE λ": 0.8 }, do: ["RESET", "ONE WALK"], after: 400, check: ["WALKS = 1", "AVERAGE ERROR FOR THIS λ < 0.16"],
+      see: "Many dots have moved after the same single walk. The chart shows that this λ has about the lowest error.",
+      why: "All places visited recently share in the final surprise, so the news travels far in one walk." },
+    { ask: "Is a long memory always good?",
+      set: { "// LEARNING RATE α": 0.8, "// TRACE λ": 1 }, do: ["RESET", "ONE WALK", "ONE WALK", "ONE WALK"], after: 400, check: ["BEST λ HERE < 0.5", "AVERAGE ERROR FOR THIS λ > 0.2"],
+      see: "The dots jump up and down, and the best λ is now small.",
+      why: "With large learning steps every single result counts a lot. A long memory then spreads the luck of one walk over all places." },
+  ],
+  math: [String.raw`\delta_t = r_{t+1} + \gamma V(s_{t+1}) - V(s_t), \qquad e_t(s) = \gamma\lambda\, e_{t-1}(s) \;\;(\text{or } 1 \text{ if } s = s_t), \qquad V(s) \leftarrow V(s) + \alpha\,\delta_t\,e_t(s)`, "Each place keeps a trace e that is set to 1 on a visit and fades by γλ per step. The surprise δ is shared out by the traces."],
+  trap: "Treating λ and γ as the same thing. γ says what future rewards are worth and changes the goal. λ only says how the goal is learned.",
+  say: "λ = 0 is one-step TD, with low variance and some bias. λ = 1 is close to Monte Carlo, with no bias and high variance. GAE uses the same idea for the advantages in PPO.",
+};
 
 window.mountDemo(<TDLambdaDemo />);
