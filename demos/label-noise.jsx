@@ -8,166 +8,88 @@
 // accuracy on noisy labels climbs, and TRUE test accuracy falls. The gap between
 // them is memorization, and the dip motivates early stopping / robust training.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480, HID = 10;
-const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
-const rng = () => (__rng = __rng || window.repeatableRandom());
-function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const W = 720, H = 430, N = 160, HID = 32, SCALE = 4, LAST = 600, BLUE = "#60a5fa", VIOLET = "#c084fc", GREEN = "#34d399", RED = "#f87171", AMBER = "#fbbf24";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, sigmoid = (v) => 1 / (1 + Math.exp(-v));
+const spot = (r, y) => [(y ? 0.55 : -0.55) + 0.42 * gauss(r), (y ? 0.25 : -0.25) + 0.5 * gauss(r)];
+function newRun(noise, seed, drop) { const r = window.repeatableRandom(seed), all = Array.from({ length: N }, (_, i) => { const y = i % 2, flip = r() < noise; return { x: spot(r, y), y, label: flip ? 1 - y : y }; }), T = Array.from({ length: 800 }, (_, i) => ({ x: spot(r, i % 2), y: i % 2 })), D = all.filter((_, i) => !drop.has(i)); return { all, D, T, net: window.tinyNet([2, HID, HID, 1], window.repeatableRandom(seed + 50), { leaky: true }), n: 0, hist: [] }; }
+const out = (m, x) => m.net.run([x[0] * SCALE, x[1] * SCALE])[0];
+function grade(m) { return { train: m.D.filter((d) => (out(m, d.x) > 0) === !!d.label).length / m.D.length, test: m.T.filter((d) => (out(m, d.x) > 0) === !!d.y).length / m.T.length }; }
+function pass(m) { for (let b = 0; b < 2; b++) { let c = 0; for (let i = b; i < m.D.length; i += 2) { const d = m.D[i]; m.net.back([sigmoid(out(m, d.x)) - d.label]); c++; } m.net.step(0.01, c); } m.n++; if (m.n % 5 === 0 || m.n < 5) { const g = grade(m); m.hist.push([m.n, g.train, g.test]); } }
 
 function LabelNoiseDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
+  const canvasRef = _useRef(null), run = _useRef(null);
   const [noise, setNoise] = _useState(0.2);
-  const [epochs, setEpochs] = _useState(250);
-  const [, force] = _useState(0);
-  const dataRef = _useRef(null);
-  const netRef = _useRef(null);
-
-  function genData() {
-    rng().restart();
-    const mk = (n, flip) => Array.from({ length: n }, (_, i) => {
-      const cls = i % 2, cx = cls === 0 ? -0.95 : 0.95, cy = (i % 4 < 2 ? -0.6 : 0.6) * (cls === 0 ? 1 : -1);
-      const x = cx + 0.5 * randn(), y = cy + 0.5 * randn();
-      const flipped = rng()() < noise && flip;
-      return { x, y, t: cls, label: flipped ? 1 - cls : cls, flipped };
-    });
-    dataRef.current = { train: mk(150, true), test: mk(150, false) };
-  }
-  function train() {
-    if (!dataRef.current) genData();
-    const tr = dataRef.current.train;
-    rng().restart();   // same starting weights every time, so EPOCHS and NOISE are the only change
-    let W1 = Array.from({ length: HID }, () => [randn() * 0.8, randn() * 0.8]), b1 = new Float64Array(HID);
-    let W2 = Array.from({ length: HID }, () => randn() * 0.8), b2 = 0;
-    const lr = 0.3;
-    for (let it = 0; it < epochs; it++) {
-      const gW1 = Array.from({ length: HID }, () => [0, 0]), gb1 = new Float64Array(HID), gW2 = new Float64Array(HID); let gb2 = 0;
-      tr.forEach(d => {
-        const h = new Float64Array(HID); for (let j = 0; j < HID; j++) h[j] = Math.tanh(W1[j][0] * d.x + W1[j][1] * d.y + b1[j]);
-        let o = b2; for (let j = 0; j < HID; j++) o += W2[j] * h[j];
-        const e = sigmoid(o) - d.label;
-        for (let j = 0; j < HID; j++) { gW2[j] += e * h[j]; const dh = e * W2[j] * (1 - h[j] * h[j]); gW1[j][0] += dh * d.x; gW1[j][1] += dh * d.y; gb1[j] += dh; }
-        gb2 += e;
-      });
-      const n = tr.length, s = lr / n;
-      for (let j = 0; j < HID; j++) { W1[j][0] -= s * gW1[j][0]; W1[j][1] -= s * gW1[j][1]; b1[j] -= s * gb1[j]; W2[j] -= s * gW2[j]; }
-      b2 -= s * gb2;
-    }
-    netRef.current = { W1, b1, W2, b2 };
-    force(x => x + 1);
-  }
-  function fresh() { genData(); train(); }
-  _useEffect(() => { fresh(); /* eslint-disable-next-line */ }, [noise]);
-  _useEffect(() => { if (dataRef.current) train(); /* eslint-disable-next-line */ }, [epochs]);
-
-  const net = netRef.current, data = dataRef.current;
-  const pred = (x, y) => { if (!net) return 0; const h = net.W1.map((w, j) => Math.tanh(w[0] * x + w[1] * y + net.b1[j])); let o = net.b2; for (let j = 0; j < HID; j++) o += net.W2[j] * h[j]; return sigmoid(o) > 0.5 ? 1 : 0; };
-  let trainAcc = 0, testAcc = 0;
-  if (net && data) {
-    data.train.forEach(d => { if (pred(d.x, d.y) === d.label) trainAcc++; }); trainAcc /= data.train.length;
-    data.test.forEach(d => { if (pred(d.x, d.y) === d.t) testAcc++; }); testAcc /= data.test.length;
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !net || !data) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("TRAINING DATA  ·  ringed = label flipped (noise) · shading = learned regions", 20, 22);
-
-    const R = 2.4, px = 30, py = 36, pw = W - 60, ph = 290;
-    const sx = (x) => px + ((x + R) / (2 * R)) * pw, sy = (y) => py + ph - ((y + R) / (2 * R)) * ph;
-    const step = 14;
-    for (let gx = px; gx < px + pw; gx += step) for (let gy = py; gy < py + ph; gy += step) {
-      const x = ((gx - px) / pw) * 2 * R - R, y = ((py + ph - gy) / ph) * 2 * R - R;
-      ctx.fillStyle = pred(x, y) === 1 ? "rgba(168,85,247,0.13)" : "rgba(96,165,250,0.13)";
-      ctx.fillRect(gx, gy, step, step);
-    }
-    data.train.forEach(d => {
-      ctx.fillStyle = d.label === 1 ? "#a855f7" : "#60a5fa";
-      ctx.beginPath(); ctx.arc(sx(d.x), sy(d.y), 3.5, 0, Math.PI * 2); ctx.fill();
-      if (d.flipped) { ctx.strokeStyle = "#f87171"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(d.x), sy(d.y), 6, 0, Math.PI * 2); ctx.stroke(); }
-    });
-
-    // accuracy bars
-    const by = py + ph + 36;
-    ctx.font = "11px JetBrains Mono, monospace";
-    const bar = (yy, label, v, col) => {
-      ctx.fillStyle = "#94a3b8"; ctx.fillText(label, 30, yy + 12);
-      ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(190, yy, W - 270, 16);
-      ctx.fillStyle = col; ctx.fillRect(190, yy, (W - 270) * v, 16);
-      ctx.fillStyle = "#e2e8f0"; ctx.fillText((v * 100).toFixed(0) + "%", 190 + (W - 270) * v + 6, yy + 12);
-    };
-    bar(by, "train acc (noisy labels)", trainAcc, "rgba(251,191,36,0.8)");
-    bar(by + 28, "TRUE test acc (clean)", testAcc, "rgba(52,211,153,0.85)");
-    const gap = trainAcc - testAcc;
-    ctx.fillStyle = gap > 0.12 ? "#f87171" : "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("memorization gap: " + (gap * 100).toFixed(0) + "pt" + (gap > 0.12 ? "  (model is fitting the noise)" : ""), 30, by + 56);
-  }
+  const [seed, setSeed] = _useState(2);
+  const [drop, setDrop] = _useState([]);
+  const [running, setRunning] = _useState(false);
+  const [, setTick] = _useState(0);
+  const key = noise + "/" + seed + "/" + drop.join(); if (!run.current || run.current.key !== key) { run.current = newRun(noise, seed, new Set(drop)); run.current.key = key; }
+  const m = run.current, g = grade(m), flipped = m.all.filter((d) => d.label !== d.y), k = Math.max(1, Math.round(noise * N)), doubt = m.all.map((d, i) => ({ i, d, s: Math.abs(sigmoid(out(m, d.x)) - d.label) })).filter((v) => !drop.includes(v.i)).sort((a, b) => b.s - a.s).slice(0, k), caught = doubt.filter((v) => v.d.label !== v.d.y).length, best = m.hist.reduce((a, b) => (b[2] > a[2] ? b : a), [0, 0, 0]), go = (n) => { for (let i = 0; i < n && run.current.n < LAST; i++) pass(run.current); setTick((v) => v + 1); };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const S = 392, G = 56, c = S / G, X = (p) => (p[0] + 1.8) / 3.6 * S, Y = (p) => 20 + (1.8 - p[1]) / 3.6 * S; write("SHADING: WHAT THE NETWORK BELIEVES. RED RINGS: WRONG LABELS", 0, 11); for (let i = 0; i < G; i++) for (let j = 0; j < G; j++) { const p = sigmoid(out(m, [-1.8 + 3.6 * (i + 0.5) / G, 1.8 - 3.6 * (j + 0.5) / G])); ctx.fillStyle = p > 0.5 ? `rgba(192,132,252,${0.08 + 0.45 * (p - 0.5)})` : `rgba(96,165,250,${0.08 + 0.45 * (0.5 - p)})`; ctx.fillRect(i * c, 20 + j * c, c + 0.5, c + 0.5); }
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 20, S, S); ctx.clip(); m.all.forEach((d, i) => { const x = X(d.x), y = Y(d.x), gone = drop.includes(i); ctx.fillStyle = d.label ? VIOLET : BLUE; ctx.globalAlpha = gone ? 0.15 : 1; ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.fill(); ctx.globalAlpha = 1; if (d.label !== d.y && !gone) { ctx.strokeStyle = RED; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.stroke(); } }); if (m.n) for (const { d } of doubt) { ctx.strokeStyle = AMBER; ctx.lineWidth = 1.4; ctx.strokeRect(X(d.x) - 9.5, Y(d.x) - 9.5, 19, 19); } ctx.restore();
+    write("RIGHT ANSWERS WHILE IT TRAINS", 424, 11); const n = Math.max(100, m.n), a = window.drawAxes(ctx, [460, 28, W - 8, 270], { x: [0, n], y: [0.5, 1], xTicks: window.niceTicks(0, n, 4), yTicks: [0.5, 0.6, 0.7, 0.8, 0.9, 1], yFmt: pct, xLabel: "passes" }); for (const [q, col] of [[1, AMBER], [2, GREEN]]) { ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.beginPath(); m.hist.forEach((h) => ctx.lineTo(a.sx(h[0]), a.sy(Math.max(0.5, h[q])))); ctx.stroke(); } if (best[0]) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(best[0]), a.sy(best[2]), 4.5, 0, 7); ctx.fill(); write("best", a.sx(best[0]) + 8, a.sy(best[2]) - 6, "#fff"); }
+    write(`THE ${k} LABELS THE NETWORK DOUBTS MOST (YELLOW BOXES)`, 424, 318); for (let i = 0; i < k; i++) { const v = doubt[i]; ctx.fillStyle = m.n && v ? (v.d.label !== v.d.y ? RED : "rgba(148,163,184,0.35)") : "rgba(148,163,184,0.12)"; ctx.fillRect(424 + (i % 24) * 12, 328 + ((i / 24) | 0) * 14, 10, 12); } if (m.n) write(`${caught} of them are really wrong (red)`, 424, 392, "#e2e8f0", "600 11px JetBrains Mono, monospace");
   });
+  _useEffect(() => {
+    if (!running) return;
+    let raf; const due = window.makePacer(), loop = (t) => { const c = Math.min(6, due(t, 60)); if (c) go(c); if (run.current.n >= LAST) setRunning(false); else raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, key]);
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// LABEL NOISE" min={0} max={0.4} step={0.05} value={noise} onChange={setNoise} tone="violet"
-        help="Fraction of training labels randomly flipped to the wrong class (ringed red). The test set stays clean. As noise rises, true test accuracy falls, and a flexible model starts contorting its boundary to fit the mislabeled points." />
-      <Slider label="// EPOCHS" min={20} max={600} step={20} value={epochs} onChange={setEpochs}
-        help="How long to train. Early on the net fits the real cluster structure and ignores the noise (good test accuracy); train too long and it memorizes the flipped points, so train-on-noisy accuracy climbs while TRUE test accuracy dips. That's the early-stopping argument." />
-      <DemoButton onClick={() => { rng().next(); fresh(); }} primary>NEW DATA</DemoButton>
-      <DemoButton onClick={train}>RETRAIN</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="TRUE TEST" value={(testAcc * 100).toFixed(0) + "%"} accent={testAcc > 0.85 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="NOISY TRAIN" value={(trainAcc * 100).toFixed(0) + "%"} accent="#fbbf24" />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(30); }}>30 PASSES</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(300); }}>300 PASSES</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setDrop([]); setSeed((v) => v + 1); }} tone="violet">NEW DATA</DemoButton>
       </div>
-      <StatReadout label="MEMORIZATION GAP" value={((trainAcc - testAcc) * 100).toFixed(0) + "pt"} accent={(trainAcc - testAcc) > 0.12 ? "#f87171" : "#34d399"} />
-      <Legend items={[
-        { color: "#60a5fa", label: "class 0" },
-        { color: "#a855f7", label: "class 1" },
-        { color: "#f87171", label: "flipped label" },
-        { color: "#34d399", label: "true test acc" },
-      ]} />
+      <Slider label="// WRONG LABELS" min={0} max={0.4} step={0.05} value={noise} onChange={(v) => { setRunning(false); setDrop([]); setNoise(v); }} help="Share of the training labels that are flipped. The test labels are always right." />
+      <DemoButton disabled={!m.n || drop.length > 0} onClick={() => { setRunning(false); setDrop(doubt.map((v) => v.i)); }}>REMOVE THE DOUBTFUL ONES, START OVER</DemoButton>
+      {drop.length > 0 && <DemoButton onClick={() => { setRunning(false); setDrop([]); }}>BRING ALL POINTS BACK</DemoButton>}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="RIGHT ON CLEAN TEST DATA" value={m.n ? Math.round(g.test * 100) + "%" : "—"} accent={GREEN} />
+        <StatReadout label="AGREES WITH TRAINING LABELS" value={m.n ? Math.round(g.train * 100) + "%" : "—"} accent={AMBER} />
+        <StatReadout label="WRONG LABELS LEFT" value={flipped.filter((d) => m.D.includes(d)).length} accent={RED} />
+        <StatReadout label="PASSES" value={m.n} />
+      </div>
+      <Legend items={[{ color: AMBER, label: "training labels" }, { color: GREEN, label: "clean test data" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Real datasets are mislabeled, whether from crowdsourced tags, weak supervision
-        or plain human error. Here a slice of the training labels, ringed in red, is
-        flipped to the wrong class while the test set stays clean. A flexible network
-        has enough capacity to fit those wrong points, so its decision boundary buckles
-        and pokes out toward each mislabeled example, carving little islands of the
-        wrong color around them.
+        Labels are made by people, and people make mistakes. In real datasets, several percent
+        are often wrong. A flexible network can learn these mistakes <b>by heart</b>. But it
+        does so late.
       </DemoP>
-      <DemoP>Watch the two accuracy bars:</DemoP>
       <DemoUL>
         <DemoLI>
-          With moderate training the net latches onto the genuine cluster structure and
-          shrugs off the noise, so true test accuracy stays high even while it is
-          "wrong" on the flipped training labels.
+          First it learns the simple pattern that <b>most</b> points share. At this time it is
+          better than its own labels.
         </DemoLI>
         <DemoLI>
-          Push EPOCHS up and it memorizes. Accuracy on the noisy labels climbs while
-          true test accuracy sags, opening a memorization gap.
+          Later it bends the border around single points, and new data suffers.
         </DemoLI>
         <DemoLI>
-          That gap is why practitioners reach for early stopping, robust losses, label
-          smoothing and data cleaning.
+          In the early phase, the labels it <b>disagrees</b> with are the suspicious ones. This
+          helps to find mistakes in the data.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        It is the dark side of the same capacity that lets nets generalize at all.
+        So there are two cures. Stop early, or clean the data: remove the points with the
+        largest loss, or show them to a person, and train again. Points close to the border are
+        sometimes removed without reason.
       </DemoP>
     </>
   );
@@ -199,12 +121,36 @@ function LabelNoiseDemo() {
   );
 
   return (
-    <DemoLayout title="Label Noise"
-      subtitle="Flip some training labels and watch the boundary warp around them. Train longer and the model memorizes the noise: true accuracy falls while train accuracy climbs."
+    <DemoLayout
+      guide={GUIDE} title="Label Noise"
+      subtitle="Networks learn the pattern first and the mistakes later"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Red rings: wrong labels. Yellow boxes: the labels the network doubts most.","Upper right: yellow is the agreement with the training labels, green the result on clean test data.","Lower right: how many of the doubted labels are really wrong."],
+  tries: [
+    { ask: "Can it be better than its labels?",
+      set: { "// WRONG LABELS": 0.2 }, do: ["30 PASSES"], after: 500, check: ["RIGHT ON CLEAN TEST DATA > 85", "AGREES WITH TRAINING LABELS < 82"],
+      see: "Every fifth label is wrong, but it is right on 90% of the clean data. Most boxes and rings match.",
+      why: "The wrong labels contradict each other. The simple pattern behind the right ones wins at first." },
+    { ask: "What happens later?",
+      set: { "// WRONG LABELS": 0.2 }, do: ["300 PASSES", "300 PASSES"], after: 900, check: ["RIGHT ON CLEAN TEST DATA < 86", "AGREES WITH TRAINING LABELS > 82"],
+      see: "The border grows long arms to single points. The green line falls while the yellow one rises.",
+      why: "Once the pattern is learned, only the wrong labels are left to gain from. The network learns them by heart." },
+    { ask: "Can we clean the data?",
+      set: { "// WRONG LABELS": 0.2 }, do: ["30 PASSES", "REMOVE THE DOUBTFUL ONES, START OVER", "300 PASSES", "300 PASSES"], after: 900, check: ["WRONG LABELS LEFT < 15", "RIGHT ON CLEAN TEST DATA > 82"],
+      see: "Most of the wrong labels are gone, and long training does much less harm.",
+      why: "In the early phase, a large loss is a good sign of a wrong label. A few right points near the border are removed as well." },
+  ],
+  math: [String.raw`\tilde{y} = \begin{cases} y & \text{with chance } 1 - \eta \\ 1 - y & \text{with chance } \eta \end{cases}, \qquad \text{suspicious: large } \ell\big(f(x), \tilde{y}\big) \text{ early on}`, "η is the share of flipped labels. The loss ℓ is large where the network disagrees with the label it was given."],
+  trap: "Choosing the best epoch with noisy validation labels and then trusting the number. A model that is right can look wrong there. At least the test set must be clean.",
+  say: "Methods: early stopping, small-loss selection as in co-teaching, robust losses, confident learning. Noise that depends on the input is harder than random flips.",
+};
 
 window.mountDemo(<LabelNoiseDemo />);

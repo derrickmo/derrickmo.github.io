@@ -5,202 +5,81 @@
 // patch restores the most are the ones the network causally uses. Real trained
 // MLP, real per-neuron patching — the causal counterpart to linear probing.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 540, H = 380, NH = 8;
-
-function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-function gauss(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-const tanh = Math.tanh;
-
-// XOR-style data: class depends on BOTH features (sign of x1*x2), so each
-// feature is causally essential — good for patching.
-function makeData(rng) {
-  const pts = [];
-  for (let i = 0; i < 160; i++) { const sx = rng() < 0.5 ? -1 : 1, sy = rng() < 0.5 ? -1 : 1; const x = sx * (0.5 + rng() * 0.6) + gauss(rng) * 0.08, y = sy * (0.5 + rng() * 0.6) + gauss(rng) * 0.08; pts.push({ x: [x, y], y: sx * sy > 0 ? 0 : 1 }); }
-  return pts;
-}
+const W = 720, H = 440, HID = 8, sigmoid = (v) => 1 / (1 + Math.exp(-v)), GREEN = "#34d399", RED = "#f87171", BLUE = "#60a5fa";
+const FACTS = [["has a key", "has no key"], ["alarm is on", "alarm is off"], ["wears a hat", "wears no hat"]], CLEAN = [1, -1, 1], rule = (x) => (x[0] > 0 && x[1] < 0 ? 1 : 0);
+// The network learns: the door opens with a key and without alarm. The hat does not matter.
+function trainNet(seed) { const r = window.repeatableRandom(seed), net = window.tinyNet([3, HID, HID, 1], r); for (let s = 0; s < 500; s++) { for (let b = 0; b < 16; b++) { const x = [0, 1, 2].map(() => (r() < 0.5 ? 1 : -1) * (0.8 + 0.4 * r())); net.back([sigmoid(net.run(x)[0]) - rule(x)]); } net.step(0.01, 16); } return net; }
+// Run the network. swap may overwrite single neurons of a hidden layer on the way.
+function runNet(net, x, swap) { let h = x; const A = []; net.layers.forEach((l, k) => { const o = new Array(l.n); for (let i = 0; i < l.n; i++) { let s = l.b[i]; for (let j = 0; j < l.m; j++) s += l.w[i * l.m + j] * h[j]; o[i] = k === 2 ? s : Math.tanh(s); if (swap && k < 2 && swap[k][i] !== undefined) o[i] = swap[k][i]; } A.push(o); h = o; }); return A; }
 
 function ActivationPatchingDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rngRef = _useRef(mulberry32(11));
-  const dataRef = _useRef([]);
-  const netRef = _useRef(null);
-  const exRef = _useRef(null); // {clean:[2], corrupt:[2], cleanClass, effects:[[..],[..]], pClean, pCorrupt}
-  const trainedRef = _useRef(false);
+  const [fact, setFact] = _useState("0");
+  const [seed, setSeed] = _useState(1);
+  const [on, setOn] = _useState([]);
+  const net = _useMemo(() => trainNet(seed), [seed]), bad = CLEAN.map((v, i) => (i === +fact ? -v : v)), C = runNet(net, CLEAN), B = runNet(net, bad), y0 = C[2][0], y1 = B[2][0], matters = Math.abs(y0 - y1) > 1.5, share = (ids) => { const swap = [{}, {}]; for (const [k, i] of ids) swap[k][i] = C[k][i]; return (runNet(net, bad, swap)[2][0] - y1) / (y0 - y1); };
+  const effect = [0, 1].map((k) => Array.from({ length: HID }, (_, i) => (matters ? share([[k, i]]) : 0))), swapNow = [{}, {}]; for (const s of on) { const [k, i] = s.split("-"); swapNow[k][i] = C[k][i]; } const P = runNet(net, bad, swapNow), y2 = P[2][0], order = effect[0].map((_, i) => i).sort((a, b) => effect[0][b] - effect[0][a]), curve = Array.from({ length: HID + 1 }, (_, n) => (matters ? share(order.slice(0, n).map((i) => [0, i])) : 0)), back = matters ? (y2 - y1) / (y0 - y1) : 0;
+  const need = matters ? curve.findIndex((v) => v > 0.8) : 0;
 
-  const [corruptFeat, setCorruptFeat] = _useState("x1");
-  const [, setTick] = _useState(0);
-
-  const cfRef = _useRef(corruptFeat);
-  _useEffect(() => { cfRef.current = corruptFeat; if (trainedRef.current) { pickExample(); } }, [corruptFeat]);
-
-  function randMat(r, c, rng, s) { return Array.from({ length: r }, () => Array.from({ length: c }, () => gauss(rng) * s)); }
-  function forward(net, x, ov) { // ov = {L, idx, val} optional override
-    const z1 = net.b1.map((b, i) => b + net.W1[i][0] * x[0] + net.W1[i][1] * x[1]); const h1 = z1.map(tanh); if (ov && ov.L === 1) h1[ov.idx] = ov.val;
-    const z2 = net.b2.map((b, i) => b + net.W2[i].reduce((s, w, j) => s + w * h1[j], 0)); const h2 = z2.map(tanh); if (ov && ov.L === 2) h2[ov.idx] = ov.val;
-    const zo = net.b3.map((b, i) => b + net.W3[i].reduce((s, w, j) => s + w * h2[j], 0));
-    const m = Math.max(zo[0], zo[1]); const e0 = Math.exp(zo[0] - m), e1 = Math.exp(zo[1] - m), s = e0 + e1;
-    return { h1, h2, zo, p: [e0 / s, e1 / s] };
-  }
-
-  function train() {
-    const rng = rngRef.current;
-    netRef.current = { W1: randMat(NH, 2, rng, 1.0), b1: new Array(NH).fill(0), W2: randMat(NH, NH, rng, 0.8), b2: new Array(NH).fill(0), W3: randMat(2, NH, rng, 0.8), b3: [0, 0] };
-    const net = netRef.current, data = dataRef.current, N = data.length, lr = 0.3;
-    for (let ep = 0; ep < 320; ep++) {
-      const gW1 = net.W1.map(r => r.map(() => 0)), gb1 = net.b1.map(() => 0), gW2 = net.W2.map(r => r.map(() => 0)), gb2 = net.b2.map(() => 0), gW3 = net.W3.map(r => r.map(() => 0)), gb3 = [0, 0];
-      for (const d of data) {
-        const f = forward(net, d.x), y = d.y, dzo = [f.p[0] - (y === 0 ? 1 : 0), f.p[1] - (y === 1 ? 1 : 0)];
-        for (let i = 0; i < 2; i++) { gb3[i] += dzo[i]; for (let j = 0; j < NH; j++) gW3[i][j] += dzo[i] * f.h2[j]; }
-        const dh2 = new Array(NH).fill(0); for (let j = 0; j < NH; j++) for (let i = 0; i < 2; i++) dh2[j] += net.W3[i][j] * dzo[i];
-        const dz2 = dh2.map((g, j) => g * (1 - f.h2[j] * f.h2[j]));
-        for (let i = 0; i < NH; i++) { gb2[i] += dz2[i]; for (let j = 0; j < NH; j++) gW2[i][j] += dz2[i] * f.h1[j]; }
-        const dh1 = new Array(NH).fill(0); for (let j = 0; j < NH; j++) for (let i = 0; i < NH; i++) dh1[j] += net.W2[i][j] * dz2[i];
-        const dz1 = dh1.map((g, j) => g * (1 - f.h1[j] * f.h1[j]));
-        for (let i = 0; i < NH; i++) { gb1[i] += dz1[i]; gW1[i][0] += dz1[i] * d.x[0]; gW1[i][1] += dz1[i] * d.x[1]; }
-      }
-      const s = lr / N;
-      for (let i = 0; i < NH; i++) { net.b1[i] -= s * gb1[i]; net.W1[i][0] -= s * gW1[i][0]; net.W1[i][1] -= s * gW1[i][1]; net.b2[i] -= s * gb2[i]; for (let j = 0; j < NH; j++) net.W2[i][j] -= s * gW2[i][j]; }
-      for (let i = 0; i < 2; i++) { net.b3[i] -= s * gb3[i]; for (let j = 0; j < NH; j++) net.W3[i][j] -= s * gW3[i][j]; }
-    }
-    trainedRef.current = true;
-  }
-
-  function pickExample() {
-    const net = netRef.current, data = dataRef.current, rng = rngRef.current;
-    // find a confidently, correctly classified clean point
-    let clean = null;
-    for (let tries = 0; tries < 200; tries++) { const d = data[Math.floor(rng() * data.length)]; const f = forward(net, d.x); const cls = f.p[0] >= f.p[1] ? 0 : 1; if (cls === d.y && Math.max(f.p[0], f.p[1]) > 0.85) { clean = d; break; } }
-    if (!clean) clean = data[0];
-    const cleanF = forward(net, clean.x), cleanClass = cleanF.p[0] >= cleanF.p[1] ? 0 : 1;
-    // corrupt: flip the chosen feature(s) sign so the XOR label flips
-    const cx = clean.x.slice();
-    if (cfRef.current === "x1" || cfRef.current === "both") cx[0] = -cx[0];
-    if (cfRef.current === "x2" || cfRef.current === "both") cx[1] = -cx[1];
-    const corrF = forward(net, cx, null);
-    const margin = f => f.zo[cleanClass] - f.zo[1 - cleanClass];
-    const mClean = margin(cleanF), mCorr = margin(corrF), denom = (mClean - mCorr) || 1e-6;
-    // patch each neuron: clean activation into corrupted run
-    const effects = [[], []];
-    for (const L of [1, 2]) {
-      const cleanAct = L === 1 ? cleanF.h1 : cleanF.h2;
-      for (let j = 0; j < NH; j++) { const fp = forward(net, cx, { L, idx: j, val: cleanAct[j] }); effects[L - 1].push((margin(fp) - mCorr) / denom); }
-    }
-    exRef.current = { clean: clean.x, corrupt: cx, cleanClass, effects, pClean: cleanF.p, pCorrupt: corrF.p };
-    setTick(v => v + 1); draw();
-  }
-
-  function reset() {
-    rngRef.current = mulberry32(Math.floor(Math.random() * 1e6));
-    dataRef.current = makeData(rngRef.current); trainedRef.current = false;
-    train(); pickExample();
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !exRef.current) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const ex = exRef.current;
-    // patching heatmap (2 layers x NH neurons)
-    const gx = 30, gy = 56, cell = 44, gapY = 16;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("CAUSAL EFFECT OF PATCHING EACH NEURON (clean -> corrupted)", gx, 30);
-    const col = e => { if (e < 0) return "rgba(248,113,113," + Math.min(0.6, -e) + ")"; const t = Math.max(0, Math.min(1, e)); return `rgb(20,${Math.round(40 + t * 170)},${Math.round(60 + t * 80)})`; };
-    let topL = 0, topJ = 0, topV = -Infinity;
-    for (let L = 0; L < 2; L++) for (let j = 0; j < NH; j++) {
-      const x = gx + j * (cell + 4), y = gy + L * (cell + gapY), e = ex.effects[L][j];
-      if (e > topV) { topV = e; topL = L; topJ = j; }
-      ctx.fillStyle = col(e); ctx.fillRect(x, y, cell, cell);
-      ctx.strokeStyle = "rgba(255,255,255,0.1)"; ctx.strokeRect(x, y, cell, cell);
-      ctx.fillStyle = e > 0.45 ? "#0a0e1a" : "rgba(255,255,255,0.75)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
-      ctx.fillText((e * 100).toFixed(0), x + cell / 2, y + cell / 2 + 4);
-    }
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("LAYER 1", gx + NH * (cell + 4) + 6, gy + cell / 2 + 4);
-    ctx.fillText("LAYER 2", gx + NH * (cell + 4) + 6, gy + cell + gapY + cell / 2 + 4);
-    // highlight top neuron
-    const hx = gx + topJ * (cell + 4), hy = gy + topL * (cell + gapY);
-    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.5; ctx.strokeRect(hx - 1, hy - 1, cell + 2, cell + 2);
-    // clean vs corrupt summary
-    const by = gy + 2 * cell + gapY + 34;
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText(`CLEAN input -> class ${ex.cleanClass}  (p=${Math.max(...ex.pClean).toFixed(2)})`, gx, by);
-    ctx.fillStyle = "#f87171";
-    ctx.fillText(`CORRUPTED -> class ${ex.pCorrupt[0] >= ex.pCorrupt[1] ? 0 : 1}  (clean-class p=${ex.pCorrupt[ex.cleanClass].toFixed(2)})`, gx, by + 18);
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillText(`Most causal: Layer ${topL + 1}, neuron ${topJ}  (restores ${(topV * 100).toFixed(0)}%)`, gx, by + 36);
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("100 = patching this one neuron fully restores the clean answer; 0 = no effect", gx, by + 56);
-  }
-
+  const X = [70, 250, 430, 580], spot = (k, i) => [X[k + 1], 44 + i * 27];
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    reset();
-  }, []);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("THE DISTURBED RUN. CLICK A NEURON TO COPY ITS VALUE FROM THE CLEAN RUN", 0, 11); const inp = (i) => [X[0], 90 + i * 50], pos = [[0, 1, 2].map(inp), effect[0].map((_, i) => spot(0, i)), effect[1].map((_, i) => spot(1, i)), [[X[3], 138]]]; net.layers.forEach((l, k) => { for (let i = 0; i < l.n; i++) for (let j = 0; j < l.m; j++) { const w = l.w[i * l.m + j], [a, b] = pos[k][j], [c, d] = pos[k + 1][i]; ctx.strokeStyle = w > 0 ? "rgba(96,165,250,0.5)" : "rgba(251,146,60,0.5)"; ctx.globalAlpha = Math.min(1, Math.abs(w) / 1.6) * 0.8; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); } }); ctx.globalAlpha = 1;
+    bad.forEach((v, i) => { const [x, y] = inp(i), chg = i === +fact; ctx.fillStyle = chg ? RED : "#334155"; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill(); write(FACTS[i][v > 0 ? 0 : 1], x - 66, y - 14, chg ? RED : "#cbd5e1", (chg ? "600 " : "") + "11px JetBrains Mono, monospace"); });
+    [0, 1].forEach((k) => { write(k ? "layer 2" : "layer 1", X[k + 1], 30, undefined, undefined, "center"); effect[k].forEach((v, i) => { const [x, y] = spot(k, i), sel = on.includes(k + "-" + i), e = Math.max(0, Math.min(1, Math.abs(v) * 2.5)); ctx.fillStyle = "#1e293b"; ctx.beginPath(); ctx.arc(x, y, 11.5, 0, 7); ctx.fill(); ctx.fillStyle = v >= 0 ? `rgba(52,211,153,${e})` : `rgba(248,113,113,${e})`; ctx.beginPath(); ctx.arc(x, y, 11.5, 0, 7); ctx.fill(); ctx.strokeStyle = sel ? "#fbbf24" : "rgba(148,163,184,0.5)"; ctx.lineWidth = sel ? 3.4 : 1; ctx.stroke(); write(Math.round(v * 100), x, y + 3.5, "#fff", "600 9px JetBrains Mono, monospace", "center"); }); });
+    const p = sigmoid(y2); ctx.fillStyle = p > 0.5 ? GREEN : RED; ctx.beginPath(); ctx.arc(X[3], 138, 13, 0, 7); ctx.fill(); write(p > 0.5 ? "opens" : "stays shut", X[3] + 20, 143, p > 0.5 ? GREEN : RED, "600 13px JetBrains Mono, monospace"); write("number in a neuron: percent of the clean answer that comes back if only this one is copied", 0, 276);
+    write("THE SCORE OF THE DOOR", 0, 306); const m = Math.max(Math.abs(y0), Math.abs(y1), 1) * 1.1, bar = (y, v, c, t) => { write(t, 0, y + 14, "#cbd5e1", "10px JetBrains Mono, monospace"); const z = 230; ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(120, y, 220, 20); ctx.fillStyle = c; ctx.fillRect(Math.min(z, z + 110 * v / m), y, 110 * Math.abs(v) / m, 20); ctx.fillStyle = "#e2e8f0"; ctx.fillRect(z - 0.7, y - 2, 1.4, 24); write(v.toFixed(1).replace("-", "−"), 348, y + 14, "#e2e8f0", "600 11px JetBrains Mono, monospace"); }; bar(318, y0, GREEN, "clean run"); bar(346, y1, RED, "disturbed run"); bar(374, y2, "#fbbf24", `${on.length} copied`); write("shut", 120, 410); write("open", 340, 410, undefined, undefined, "right");
+    write("COPYING THE BEST NEURONS OF LAYER 1, ONE AFTER THE OTHER", 400, 306); const a = window.drawAxes(ctx, [438, 320, W - 8, H - 26], { x: [0, HID], y: [0, 1.05], xTicks: [0, 2, 4, 6, 8], yTicks: [0, 0.5, 1], yFmt: pct, xLabel: "neurons copied" }); ctx.strokeStyle = GREEN; ctx.lineWidth = 2.4; ctx.beginPath(); curve.forEach((v, i) => ctx.lineTo(a.sx(i), a.sy(Math.max(0, Math.min(1.05, v))))); ctx.stroke(); curve.forEach((v, i) => { ctx.fillStyle = GREEN; ctx.beginPath(); ctx.arc(a.sx(i), a.sy(Math.max(0, Math.min(1.05, v))), 3.4, 0, 7); ctx.fill(); });
+  });
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H); for (const k of [0, 1]) for (let i = 0; i < HID; i++) { const [a, b] = spot(k, i); if (Math.hypot(x - a, y - b) < 15) { const s = k + "-" + i; setOn((o) => (o.includes(s) ? o.filter((v) => v !== s) : [...o, s])); return; } } };
 
-  const ex = exRef.current;
-  const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
-
+  const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// CORRUPT FEATURE" value={corruptFeat} onChange={setCorruptFeat}
-        options={[{ value: "x1", label: "x1" }, { value: "x2", label: "x2" }, { value: "both", label: "Both" }]}
-        help="Which input feature to flip to build the corrupted run. The task is XOR-like, so flipping either feature flips the correct class - and patching reveals which neurons carry that feature's signal." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={pickExample} primary>NEW EXAMPLE</DemoButton>
-        <DemoButton onClick={reset}>RETRAIN NET</DemoButton>
+      <SegmentedControl label="// DISTURB" value={fact} onChange={(v) => { setFact(v); setOn([]); }} options={[{ value: "0", label: "Take away the key" }, { value: "1", label: "Switch the alarm on" }, { value: "2", label: "Take off the hat" }]} help="In the clean run the person has a key and a hat, and the alarm is off." />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => setOn((o) => { const n = order.map((i) => "0-" + i).find((s) => !o.includes(s)); return n ? [...o, n] : o; })} primary>COPY THE NEXT BEST NEURON</DemoButton>
+        <DemoButton onClick={() => setOn([])} tone="violet">RESET</DemoButton>
+        <DemoButton onClick={() => { setSeed((v) => v + 1); setOn([]); }}>TRAIN ANOTHER NETWORK</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="CLEAN CLASS" value={ex ? ex.cleanClass : "-"} accent="#34d399" />
-        <StatReadout label="CORRUPT p(clean)" value={ex ? ex.pCorrupt[ex.cleanClass].toFixed(2) : "-"} accent="#f87171" />
+        <StatReadout label="THE DOOR" value={sigmoid(y2) > 0.5 ? "opens" : "stays shut"} accent={sigmoid(y2) > 0.5 ? GREEN : RED} />
+        <StatReadout label="CLEAN ANSWER RESTORED" value={matters ? Math.round(back * 100) + "%" : "nothing to restore"} accent="#fbbf24" />
+        <StatReadout label="NEURONS COPIED" value={on.length} />
+        <StatReadout label="NEEDED FOR 80%, LAYER 1" value={matters ? need + " of " + HID : "0"} accent={GREEN} />
       </div>
-      <Legend items={[
-        { color: "#34d399", label: "high causal effect" },
-        { color: "#1e3a5f", label: "low effect" },
-        { color: "#f87171", label: "negative (hurts)" },
-        { color: "#fbbf24", label: "most causal neuron" },
-      ]} />
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Each cell = % of the clean answer restored by patching that one neuron.</div>
+      <Legend items={[{ color: GREEN, label: "brings the answer back" }, { color: "#fbbf24", label: "copied from the clean run" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Probing tells you information is <i>present</i> in a layer.{" "}
-        <b>Activation patching</b> tells you the network actually <b>uses</b> it. The
-        recipe is three steps:
+        Many neurons react to the key. But which ones really <b>carry</b> the information to the
+        answer? Looking is not enough. You have to interfere and see what happens.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Run a <b>clean</b> input and a <b>corrupted</b> one, where here we flip a
-          feature so the answer flips.
+          Run the network twice: once <b>clean</b>, and once with one fact <b>disturbed</b>, so
+          that the answer changes.
         </DemoLI>
         <DemoLI>
-          Copy the activation of a single hidden neuron from the clean run into the
-          corrupted run.
+          In the disturbed run, copy the value of a single neuron from the clean run.
         </DemoLI>
         <DemoLI>
-          See how much the clean answer comes back. A neuron that <b>restores the
-          answer</b> when patched is causally on the path; one that does nothing is not.
+          If the clean answer comes back, this neuron carries the fact. If nothing happens, it
+          does not.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The heatmap scores every neuron this way. Bright green cells are the
-        components the model relies on to carry the flipped feature, dim cells are
-        bystanders, and the gold box marks the single most causal neuron. Switch
-        which feature you corrupt and a <i>different</i> set lights up: you have
-        localized where each piece of information lives. This is exactly the method,
-        scaled to layers and token positions, behind causal tracing of facts in real
-        LLMs.
+        Often no single neuron is enough, because the network spreads a fact over several. In
+        large language models the same method is used for whole attention heads, layers or
+        positions in the text. There it has found small circuits for single tasks.
       </DemoP>
     </>
   );
@@ -229,8 +108,9 @@ function ActivationPatchingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Activation Patching (Causal Tracing)"
-      subtitle="Copy one neuron from a clean run into a corrupted run and watch which components actually carry the answer."
+      subtitle="Copy a single neuron and see whether the answer comes back"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/neural-nets/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -238,5 +118,28 @@ function ActivationPatchingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["The network decides whether a door opens. It needs a key and no alarm.","The picture shows the disturbed run. Greener neurons bring back more of the clean answer.","Click neurons to copy their values from the clean run."],
+  tries: [
+    { ask: "Does one neuron carry the key?",
+      set: { "// DISTURB": "Take away the key" }, do: ["RESET", "COPY THE NEXT BEST NEURON"], after: 500, check: ["THE DOOR = stays shut", "CLEAN ANSWER RESTORED < 45"],
+      see: "Even the best neuron brings back only a small part. The door stays shut.",
+      why: "The network has spread the fact over several neurons. That makes it robust, and harder to understand." },
+    { ask: "How many does it take?",
+      set: { "// DISTURB": "Take away the key" }, do: ["RESET", "COPY THE NEXT BEST NEURON", "COPY THE NEXT BEST NEURON", "COPY THE NEXT BEST NEURON", "COPY THE NEXT BEST NEURON"], after: 500, check: ["THE DOOR = opens", "CLEAN ANSWER RESTORED > 70"],
+      see: "With four of eight neurons the door opens, although the person has no key.",
+      why: "These neurons are the path of the fact through the network. The remaining ones hardly matter here." },
+    { ask: "What if the fact does not matter?",
+      set: { "// DISTURB": "Take off the hat" }, do: ["RESET"], after: 500, check: ["THE DOOR = opens", "CLEAN ANSWER RESTORED has nothing"],
+      see: "The score barely moves, and there is nothing to restore.",
+      why: "The method explains a difference between two runs. So both runs must differ in the answer, and in as little else as possible." },
+  ],
+  math: [String.raw`\text{effect}(n) = \frac{y(\text{disturbed, } n \leftarrow \text{clean}) - y(\text{disturbed})}{y(\text{clean}) - y(\text{disturbed})}`, "y is the score of the answer. 0% means that copying neuron n changes nothing, 100% that it brings back the whole clean answer."],
+  trap: "Copying from a random other input or setting neurons to zero. This creates states the network has never seen, and the result is hard to read.",
+  say: "Also called causal tracing or interchange intervention. The reverse direction, disturbed into clean, tests whether a part is necessary. Attribution patching approximates all effects with one backward pass.",
+};
 
 window.mountDemo(<ActivationPatchingDemo />);

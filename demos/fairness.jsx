@@ -8,175 +8,77 @@
 // rate (demographic parity) and TPR (equal opportunity) at once is impossible
 // here unless the score distributions match — the core fairness impossibility.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, TextField,
 } = window;
 
-const W = 540, H = 480;
-const NG = 400, BASE_RATE = 0.5, SKILL = 1.3;
-const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
-const rng = () => (__rng = __rng || window.repeatableRandom());
-function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const W = 720, H = 430, N = 1500, BINS = 40, A_COL = "#60a5fa", B_COL = "#fbbf24", GREEN = "#34d399";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, sigmoid = (v) => 1 / (1 + Math.exp(-v));
+const RULES = { one: "One limit for all", share: "Same share of loans", chance: "Same chance if reliable" };
+// A person pays back or not. The score measures this with noise, and for group B it may be too low.
+function people(seed, rateB, push) { const r = window.repeatableRandom(seed), group = (rate, down) => Array.from({ length: N }, () => { const y = r() < rate ? 1 : 0; return { y, s: sigmoid(1.35 * (y ? 1 : -1) + 1.15 * gauss(r) - down) }; }); return [group(0.6, 0), group(rateB, push)]; }
+function rates(g, cut) { const yes = g.filter((p) => p.s >= cut), good = g.filter((p) => p.y), share = (l, m) => (m.length ? l.length / m.length : 0); return { share: yes.length / g.length, chance: share(good.filter((p) => p.s >= cut), good), wrong: share(yes.filter((p) => !p.y), g.filter((p) => !p.y)), pay: share(yes.filter((p) => p.y), yes), right: g.filter((p) => (p.s >= cut) === !!p.y).length / g.length }; }
+const ROWS = [["share", "all people who get a loan"], ["chance", "reliable people who get one"], ["wrong", "unreliable people who get one"], ["pay", "loans that are paid back"]];
 
 function FairnessDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [bias, setBias] = _useState(1.2);
-  const [tauA, setTauA] = _useState(0.5);
-  const [tauB, setTauB] = _useState(0.5);
-  const [linked, setLinked] = _useState(true);
-  const [tick, setTick] = _useState(0);
-  const dataRef = _useRef({ A: [], B: [] });
-
-  function gen() {
-    rng().restart();
-    const mk = (shift) => Array.from({ length: NG }, () => {
-      const q = rng()() < BASE_RATE;
-      const score = sigmoid(SKILL * (q ? 1 : -1) - shift + 0.7 * randn());
-      return { q, score };
-    });
-    dataRef.current = { A: mk(0), B: mk(bias) };
-  }
-  _useEffect(() => { gen(); setTick(t => t + 1); /* eslint-disable-next-line */ }, [bias]);
-
-  const tB = linked ? tauA : tauB;
-  const metrics = (arr, tau) => {
-    let sel = 0, tp = 0, qpos = 0, fp = 0, qneg = 0, correct = 0;
-    arr.forEach(p => {
-      const s = p.score >= tau;
-      if (s) sel++;
-      if (p.q) { qpos++; if (s) tp++; } else { qneg++; if (s) fp++; }
-      if (s === p.q) correct++;
-    });
-    return { sel: sel / arr.length, tpr: qpos ? tp / qpos : 0, fpr: qneg ? fp / qneg : 0, acc: correct / arr.length };
-  };
-  const mA = dataRef.current.A.length ? metrics(dataRef.current.A, tauA) : { sel: 0, tpr: 0, fpr: 0, acc: 0 };
-  const mB = dataRef.current.B.length ? metrics(dataRef.current.B, tB) : { sel: 0, tpr: 0, fpr: 0, acc: 0 };
-  const accAll = dataRef.current.A.length ? (mA.acc + mB.acc) / 2 : 0;
-
-  function matchTPR() {     // lower group-B threshold to equalize TPR (equal opportunity)
-    const B = dataRef.current.B; if (!B.length) return;
-    let best = tB, bestD = Infinity;
-    for (let t = 0.02; t <= 0.98; t += 0.02) { const m = metrics(B, t); const d = Math.abs(m.tpr - mA.tpr); if (d < bestD) { bestD = d; best = t; } }
-    setLinked(false); setTauB(Math.round(best * 100) / 100);
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-
-    const BINS = 24;
-    const panel = (arr, tau, y0, label, color) => {
-      const px = 20, pw = W - 40, ph = 96;
-      ctx.fillStyle = "#94a3b8"; ctx.fillText(label, px, y0 - 4);
-      // stacked hist: qualified (green) + unqualified (slate)
-      const qb = new Array(BINS).fill(0), nb = new Array(BINS).fill(0);
-      arr.forEach(p => { const b = Math.min(BINS - 1, Math.floor(p.score * BINS)); if (p.q) qb[b]++; else nb[b]++; });
-      const mx = Math.max(...qb.map((v, i) => v + nb[i]), 1), bw = pw / BINS;
-      for (let b = 0; b < BINS; b++) {
-        const x = px + b * bw;
-        const hq = (qb[b] / mx) * ph, hn = (nb[b] / mx) * ph;
-        ctx.fillStyle = "rgba(148,163,184,0.45)"; ctx.fillRect(x + 1, y0 + ph - hn, bw - 2, hn);
-        ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.fillRect(x + 1, y0 + ph - hn - hq, bw - 2, hq);
-      }
-      // selected region shading (right of threshold)
-      const tx = px + tau * pw;
-      ctx.fillStyle = "rgba(96,165,250,0.10)"; ctx.fillRect(tx, y0, px + pw - tx, ph);
-      ctx.strokeStyle = color; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(tx, y0 - 2); ctx.lineTo(tx, y0 + ph + 2); ctx.stroke();
-      ctx.fillStyle = color; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("τ=" + tau.toFixed(2), tx + 3, y0 + 10);
-    };
-    panel(dataRef.current.A, tauA, 40, "GROUP A  ·  score distribution (green = truly qualified)", "#60a5fa");
-    panel(dataRef.current.B, tB, 168, "GROUP B  ·  same qualification rate, scores biased down", "#a855f7");
-
-    // metrics table
-    const my = 300;
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText("FAIRNESS METRICS", 20, my - 2);
-    const row = (yy, name, a, b, fairAt0) => {
-      ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(name, 20, yy);
-      ctx.fillStyle = "#60a5fa"; ctx.fillText("A " + (a * 100).toFixed(0) + "%", 302, yy);
-      ctx.fillStyle = "#a855f7"; ctx.fillText("B " + (b * 100).toFixed(0) + "%", 372, yy);
-      const gap = Math.abs(a - b);
-      ctx.fillStyle = gap < 0.05 ? "#34d399" : gap < 0.15 ? "#fbbf24" : "#f87171";
-      ctx.fillText("gap " + (gap * 100).toFixed(0) + "pt", 446, yy);
-    };
-    row(my + 22, "Selection rate (demographic parity)", mA.sel, mB.sel);
-    row(my + 46, "True-positive rate (equal opportunity)", mA.tpr, mB.tpr);
-    row(my + 70, "False-positive rate (→ equalized odds)", mA.fpr, mB.fpr);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("Overall accuracy: " + (accAll * 100).toFixed(0) + "%", 20, my + 100);
-    const dp = Math.abs(mA.sel - mB.sel), eo = Math.abs(mA.tpr - mB.tpr);
-    ctx.fillStyle = (dp < 0.05 && eo < 0.05) ? "#34d399" : "#fbbf24";
-    ctx.fillText((dp < 0.05 && eo < 0.05) ? "both parity & opportunity ~satisfied" : "can't zero both gaps at once →", 220, my + 100);
-  }
+  const [rule, setRule] = _useState("one");
+  const [cut, setCut] = _useState(0.5);
+  const [push, setPush] = _useState(1);
+  const [rateB, setRateB] = _useState(0.6);
+  const [seed, setSeed] = _useState(1);
+  const [a, b] = _useMemo(() => people(seed, rateB, push), [seed, rateB, push]), ra = rates(a, cut);
+  const cutB = _useMemo(() => { if (rule === "one") return cut; const list = (rule === "share" ? b : b.filter((p) => p.y)).map((p) => p.s).sort((x, y) => y - x), n = Math.round((rule === "share" ? ra.share : ra.chance) * list.length); return n <= 0 ? 1 : list[Math.min(list.length, n) - 1]; }, [b, rule, cut, a]), rb = rates(b, cutB), gap = (k) => Math.abs(ra[k] - rb[k]);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    [[a, cut, "GROUP A", A_COL, ra], [b, cutB, "GROUP B", B_COL, rb]].forEach(([g, c, name, col, r], k) => { const y0 = 102 + k * 108, bw = W / BINS, h = Array.from({ length: BINS }, () => [0, 0]); for (const p of g) h[Math.min(BINS - 1, (p.s * BINS) | 0)][p.y]++; const m = Math.max(...h.map(([n, y]) => n + y)); h.forEach(([n, y], i) => { const on = (i + 0.5) / BINS >= c, q = 74 / m; ctx.globalAlpha = on ? 1 : 0.4; ctx.fillStyle = "#64748b"; ctx.fillRect(i * bw + 1, y0 - n * q, bw - 2, n * q); ctx.fillStyle = GREEN; ctx.fillRect(i * bw + 1, y0 - (n + y) * q, bw - 2, y * q); }); ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(c * W, y0 - 84); ctx.lineTo(c * W, y0 + 5); ctx.stroke(); write(name, 0, y0 - 80, col, "600 11px JetBrains Mono, monospace"); write(`loan from ${Math.round(c * 100)} points`, c * W + (c > 0.75 ? -7 : 7), y0 - 76, col, "10px JetBrains Mono, monospace", c > 0.75 ? "right" : "left"); });
+    write("0 points", 0, 224); write("100 points", W, 224, undefined, undefined, "right"); write("THE TWO GROUPS COMPARED", 0, 250); ROWS.forEach(([k, t], i) => { const y = 260 + i * 42, d = gap(k), same = d < 0.03; write(t, 0, y + 20, "#cbd5e1", "11px JetBrains Mono, monospace"); [[ra[k], A_COL], [rb[k], B_COL]].forEach(([v, c], j) => { ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(222, y + j * 16, 320, 14); ctx.fillStyle = c; ctx.fillRect(222, y + j * 16, 320 * v, 14); write(pct(v), 548, y + 11 + j * 16, "#e2e8f0", "600 11px JetBrains Mono, monospace"); }); write(same ? "equal" : `gap of ${Math.round(d * 100)}`, W, y + 19, same ? GREEN : "#f87171", "600 11px JetBrains Mono, monospace", "right"); });
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// MEASUREMENT BIAS (group B)" min={0} max={2.5} step={0.1} value={bias} onChange={setBias} tone="violet"
-        help="How far group B's scores are pushed down despite identical true qualification, which is historical and measurement bias baked
-        into the features. At 0 the groups are identical and fairness is easy; raise it and a shared threshold starts treating the groups very differently." />
-      <Slider label="// THRESHOLD A" min={0.05} max={0.95} step={0.05} value={tauA} onChange={setTauA}
-        help="Select group-A applicants scoring above this. With LINK on it also drives group B." />
-      <Slider label="// THRESHOLD B" min={0.05} max={0.95} step={0.05} value={tauB} onChange={setTauB}
-        help="Group B's own threshold (used only when LINK is off). Lowering it raises B's selection and true-positive rates, the per-group fix, but pushes the false-positive rate of B up, breaking equalized odds." />
-      <Toggle label="// LINK (single threshold)" checked={linked} onChange={setLinked}
-        help="On: one global threshold for everyone (group-blind). Off: separate per-group thresholds, which can equalize a chosen metric but is itself ethically and legally fraught (disparate treatment)." />
-      <DemoButton onClick={matchTPR} primary>MATCH TPR (equal opportunity)</DemoButton>
-      <DemoButton onClick={() => { rng().next(); gen(); setTick(t => t + 1); }}>RESAMPLE</DemoButton>
+      <SegmentedControl label="// RULE" value={rule} onChange={setRule} options={Object.entries(RULES).map(([value, label]) => ({ value, label }))} help="The last two choose the limit for group B so that the named share is equal in both groups." />
+      <Slider label="// LIMIT FOR GROUP A" min={0.1} max={0.9} step={0.05} value={cut} onChange={setCut} />
+      <Slider label="// THE SCORE IS UNFAIR TO B" min={0} max={2} step={0.1} value={push} onChange={setPush} tone="violet" help="How much too low the score of group B is, although its people are just as reliable." />
+      <Slider label="// RELIABLE PEOPLE IN GROUP B" min={0.2} max={0.8} step={0.05} value={rateB} onChange={setRateB} tone="violet" help="Share of people who pay back. In group A it is 60%." />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW PEOPLE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="SEL GAP" value={(Math.abs(mA.sel - mB.sel) * 100).toFixed(0) + "pt"} accent={Math.abs(mA.sel - mB.sel) < 0.05 ? "#34d399" : "#f87171"} />
-        <StatReadout label="TPR GAP" value={(Math.abs(mA.tpr - mB.tpr) * 100).toFixed(0) + "pt"} accent={Math.abs(mA.tpr - mB.tpr) < 0.05 ? "#34d399" : "#f87171"} />
+        <StatReadout label="GAP, ALL PEOPLE" value={Math.round(gap("share") * 100)} accent={gap("share") < 0.03 ? GREEN : "#f87171"} />
+        <StatReadout label="GAP, RELIABLE PEOPLE" value={Math.round(gap("chance") * 100)} accent={gap("chance") < 0.03 ? GREEN : "#f87171"} />
+        <StatReadout label="GAP, PAID BACK" value={Math.round(gap("pay") * 100)} accent={gap("pay") < 0.03 ? GREEN : "#f87171"} />
+        <StatReadout label="RIGHT DECISIONS" value={Math.round((ra.right + rb.right) * 50) + "%"} accent="#c084fc" />
       </div>
-      <StatReadout label="ACCURACY" value={(accAll * 100).toFixed(0) + "%"} />
-      <Legend items={[
-        { color: "#34d399", label: "truly qualified" },
-        { color: "#94a3b8", label: "not qualified" },
-        { color: "#60a5fa", label: "group A threshold" },
-        { color: "#a855f7", label: "group B threshold" },
-      ]} />
+      <Legend items={[{ color: GREEN, label: "pays back" }, { color: "#64748b", label: "does not" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Both groups are equally qualified on average, but the scores of group B are
-        shoved left by bias in how the features were measured. Leave <b>LINK</b> on,
-        so one group-blind threshold, and the damage is visible in the metrics: the
-        selection rate and true-positive rate of group B fall well below group A,
-        because the same bar catches fewer of the qualified people in B. A single
-        fair-looking threshold launders biased inputs into biased outcomes.
+        A bank gives loans by a score. The same limit for everyone sounds fair. But if the
+        score is <b>too low</b> for one group, for example because it lacks a credit history,
+        reliable people in this group are turned away more often.
       </DemoP>
-      <DemoP>
-        Now turn <b>LINK</b> off and hit <b>MATCH TPR</b>:
-      </DemoP>
+      <DemoP>What would be fair? There are several honest answers:</DemoP>
       <DemoUL>
         <DemoLI>
-          Lowering the threshold for group B equalizes the true-positive rate, which
-          is equal opportunity.
+          The same <b>share</b> of each group gets a loan.
         </DemoLI>
         <DemoLI>
-          But watch the selection-rate and false-positive gaps that opens up.
+          <b>Reliable</b> people have the same chance in each group.
         </DemoLI>
         <DemoLI>
-          You can satisfy demographic parity, equal opportunity, or equalized odds,
-          but with unequal score distributions you generally <i>cannot</i> satisfy
-          more than one at once. That is a proven impossibility, not a tuning failure.
+          A loan is <b>paid back</b> equally often in each group.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        If both groups are equally reliable, a better score can meet them all. If they are not,
+        it can be proven that no rule meets all of them at once, unless the score makes no
+        mistakes. Which one counts is not a question for the model. People have to decide it.
+      </DemoP>
     </>
   );
 
@@ -212,12 +114,36 @@ function FairnessDemo() {
   );
 
   return (
-    <DemoLayout title="Fairness & Group Metrics"
-      subtitle="Equal qualification, biased scores. See how one threshold creates unequal outcomes, and why you cannot satisfy every fairness metric at once."
+    <DemoLayout
+      guide={GUIDE} title="Fairness & Group Metrics"
+      subtitle="One limit for everyone can still be unfair"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each group has its own curve of scores. Green people pay back, gray ones do not.","The vertical line is the limit for a loan.","The bars compare the two groups in four ways."],
+  tries: [
+    { ask: "Is one limit for all fair?",
+      set: { "// RULE": "One limit for all", "// LIMIT FOR GROUP A": 0.5, "// THE SCORE IS UNFAIR TO B": 1, "// RELIABLE PEOPLE IN GROUP B": 0.6 }, do: [], after: 400, check: ["GAP, ALL PEOPLE > 12", "GAP, RELIABLE PEOPLE > 20"],
+      see: "Of the reliable people, 90% in group A get a loan, but only 60% in group B.",
+      why: "Both groups are equally reliable. The score is too low for B, so the same limit is a higher bar." },
+    { ask: "Can another limit repair it?",
+      set: { "// RULE": "Same chance if reliable", "// LIMIT FOR GROUP A": 0.5, "// THE SCORE IS UNFAIR TO B": 1, "// RELIABLE PEOPLE IN GROUP B": 0.6 }, do: [], after: 400, check: ["GAP, RELIABLE PEOPLE < 3", "GAP, ALL PEOPLE < 6", "RIGHT DECISIONS > 85"],
+      see: "Nearly all gaps close, and there are more right decisions than before.",
+      why: "The lower limit cancels the error in the score. Here, fairness and accuracy are on the same side." },
+    { ask: "What if the groups really differ?",
+      set: { "// RULE": "Same chance if reliable", "// LIMIT FOR GROUP A": 0.5, "// THE SCORE IS UNFAIR TO B": 0, "// RELIABLE PEOPLE IN GROUP B": 0.3 }, do: [], after: 400, check: ["GAP, RELIABLE PEOPLE < 3", "GAP, PAID BACK > 12"],
+      see: "Reliable people have the same chance. But the loans of group B are paid back less often, and fewer people in B get one.",
+      why: "With different shares of reliable people, the goals contradict each other. Try the other rules: one gap always stays open." },
+  ],
+  math: [String.raw`\underbrace{P(\hat{y}{=}1 \mid A) = P(\hat{y}{=}1 \mid B)}_{\text{demographic parity}}, \qquad \underbrace{P(\hat{y}{=}1 \mid y{=}1, A) = P(\hat{y}{=}1 \mid y{=}1, B)}_{\text{equal opportunity}}`, "ŷ is the decision and y the truth. If the shares of y = 1 differ and the score is not perfect, equal error rates and equal precision cannot both hold."],
+  trap: "Leaving the group out of the data and calling it fair. Other features, such as the address, often give it away. And without it, nobody can measure the gap.",
+  say: "Repairs are possible before training (data), during training (constraints) or afterward (limits). In many countries, different limits per group are restricted by law. So say which measure you chose and why.",
+};
 
 window.mountDemo(<FairnessDemo />);

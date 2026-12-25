@@ -7,195 +7,95 @@
 // W geometry (antipodal pairs, polygons) and the W^T W interference matrix are
 // exactly the Anthropic result. The phenomenon that sparse autoencoders undo.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 380, D = 2;
-
-function ImportanceColor(t) { // t in [0,1] high=bright
-  const r = Math.round(80 + t * 120), g = Math.round(60 + t * 80), b = Math.round(160 + t * 87);
-  return `rgb(${r},${g},${b})`;
+const W = 720, H = 430, SPARSE = [0, 0.3, 0.5, 0.7, 0.8, 0.9, 0.95, 0.98], VIOLET = "#c084fc", NAMES = ["dog", "red", "loud", "fast", "cold", "old", "far", "sad", "new"];
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+// F features have to pass through 2 numbers: h = W x, then x' = max(0, W^T h + b). One Adam step on 64 examples.
+function newRun(F, seed) { const r = window.repeatableRandom(seed), P = 3 * F, p = new Float64Array(P); for (let i = 0; i < 2 * F; i++) p[i] = 0.5 * gauss(r); return { F, r, p, m: new Float64Array(P), v: new Float64Array(P), n: 0, loss: [] }; }
+function step(q, sparse, decay) {
+  const { F, r, p } = q, P = 3 * F, g = new Float64Array(P); let loss = 0; q.n++;
+  for (let k = 0; k < 64; k++) { const x = new Float64Array(F).map(() => (r() < sparse ? 0 : r())); let h0 = 0, h1 = 0, b0 = 0, b1 = 0; for (let i = 0; i < F; i++) { h0 += p[i] * x[i]; h1 += p[F + i] * x[i]; } const e = new Float64Array(F); for (let i = 0; i < F; i++) { const o = h0 * p[i] + h1 * p[F + i] + p[2 * F + i], y = Math.max(0, o), w = decay ** i; loss += w * (y - x[i]) ** 2; if (o > 0) { e[i] = 2 * w * (y - x[i]); b0 += e[i] * p[i]; b1 += e[i] * p[F + i]; } } for (let i = 0; i < F; i++) { g[i] += e[i] * h0 + b0 * x[i]; g[F + i] += e[i] * h1 + b1 * x[i]; g[2 * F + i] += e[i]; } }
+  const c1 = 1 - 0.9 ** q.n, c2 = 1 - 0.999 ** q.n; for (let i = 0; i < P; i++) { const d = g[i] / 64; q.m[i] = 0.9 * q.m[i] + 0.1 * d; q.v[i] = 0.999 * q.v[i] + 0.001 * d * d; p[i] -= 0.03 * q.m[i] / c1 / (Math.sqrt(q.v[i] / c2) + 1e-8); } q.loss.push(loss / 64);
 }
+const sizes = (q) => Array.from({ length: q.F }, (_, i) => Math.hypot(q.p[i], q.p[q.F + i])), stored = (q) => sizes(q).filter((v) => v > 0.5).length;
 
 function SuperpositionDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const Wref = _useRef([]);  // D x F
-  const bref = _useRef([]);  // F
-  const impRef = _useRef([]); // F importance
-  const metricRef = _useRef({ represented: 0, off: 0 });
-  const rafRef = _useRef(null);
-
-  const [F, setF] = _useState(6);
-  const [sparsity, setSparsity] = _useState(0.7);
-  const [decay, setDecay] = _useState(0.7);
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [F, setF] = _useState(5);
+  const [sparse, setSparse] = _useState(0.9);
+  const [decay, setDecay] = _useState(0.9);
+  const [seed, setSeed] = _useState(1);
   const [running, setRunning] = _useState(false);
-  const [step, setStep] = _useState(0);
+  const [scan, setScan] = _useState(null);
   const [, setTick] = _useState(0);
-
-  const Fref = _useRef(F), spRef = _useRef(sparsity), decRef = _useRef(decay);
-  _useEffect(() => { spRef.current = sparsity; }, [sparsity]);
-  _useEffect(() => { decRef.current = decay; reinit(); }, [decay]);
-
-  function reinit() {
-    const f = Fref.current;
-    Wref.current = Array.from({ length: D }, () => Array.from({ length: f }, () => (Math.random() - 0.5) * 0.4));
-    bref.current = new Array(f).fill(0);
-    impRef.current = Array.from({ length: f }, (_, i) => Math.pow(decRef.current, i));
-    setStep(0); setTick(v => v + 1); draw();
-  }
-
-  function sampleX() {
-    const f = Fref.current, s = spRef.current, x = new Array(f).fill(0);
-    for (let i = 0; i < f; i++) if (Math.random() > s) x[i] = Math.random();
-    return x;
-  }
-
-  function trainStep() {
-    const Wm = Wref.current, b = bref.current, imp = impRef.current, f = Fref.current, lr = 0.05, B = 24;
-    const gW = Array.from({ length: D }, () => new Array(f).fill(0)), gb = new Array(f).fill(0);
-    for (let n = 0; n < B; n++) {
-      const x = sampleX();
-      // h = W x  (D)
-      const h = new Array(D).fill(0); for (let d = 0; d < D; d++) for (let i = 0; i < f; i++) h[d] += Wm[d][i] * x[i];
-      // r = W^T h + b ; xhat = ReLU(r)
-      const r = new Array(f), xhat = new Array(f);
-      for (let i = 0; i < f; i++) { let v = b[i]; for (let d = 0; d < D; d++) v += Wm[d][i] * h[d]; r[i] = v; xhat[i] = v > 0 ? v : 0; }
-      // dL/dr
-      const e = new Array(f); for (let i = 0; i < f; i++) e[i] = (r[i] > 0 ? 1 : 0) * 2 * imp[i] * (xhat[i] - x[i]);
-      // gb
-      for (let i = 0; i < f; i++) gb[i] += e[i];
-      // dh = W e
-      const dh = new Array(D).fill(0); for (let d = 0; d < D; d++) for (let i = 0; i < f; i++) dh[d] += Wm[d][i] * e[i];
-      // gW = e_i h_d (decoder path) + dh_d x_i (encoder path)
-      for (let d = 0; d < D; d++) for (let i = 0; i < f; i++) gW[d][i] += e[i] * h[d] + dh[d] * x[i];
-    }
-    const s = lr / B;
-    for (let d = 0; d < D; d++) for (let i = 0; i < f; i++) Wm[d][i] -= s * gW[d][i];
-    for (let i = 0; i < f; i++) b[i] -= s * gb[i];
-    setStep(v => v + 1);
-  }
-
-  function colNorm(i) { const Wm = Wref.current; return Math.hypot(Wm[0][i], Wm[1][i]); }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const Wm = Wref.current, imp = impRef.current, f = Fref.current;
-    // left: 2D feature-vector plot
-    const cx = 150, cy = 200, sc = 110;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("FEATURE DIRECTIONS (columns of W)", 20, 24);
-    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, sc, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - sc - 12, cy); ctx.lineTo(cx + sc + 12, cy); ctx.moveTo(cx, cy - sc - 12); ctx.lineTo(cx, cy + sc + 12); ctx.stroke();
-    let represented = 0;
-    for (let i = 0; i < f; i++) {
-      const nrm = colNorm(i); if (nrm > 0.3) represented++;
-      const ex = cx + Wm[0][i] * sc, ey = cy - Wm[1][i] * sc;
-      const t = imp[i] / (imp[0] || 1);
-      ctx.strokeStyle = ImportanceColor(t); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.fillStyle = ImportanceColor(t); ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
-      // A dropped feature has no direction; numbering them all would pile labels on the origin.
-      if (nrm > 0.12) { ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(String(i), ex + 5, ey); }
-    }
-    // right: W^T W interference matrix
-    const gx = 330, gy = 60, cell = Math.min(28, 170 / f);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("INTERFERENCE  W^T W", gx, 44);
-    for (let i = 0; i < f; i++) for (let j = 0; j < f; j++) {
-      let v = 0; for (let d = 0; d < D; d++) v += Wm[d][i] * Wm[d][j];
-      const x = gx + j * cell, y = gy + i * cell;
-      if (i === j) { const t = Math.min(1, v); ctx.fillStyle = `rgb(${Math.round(20)},${Math.round(40 + t * 170)},${Math.round(60 + t * 80)})`; }
-      else { const a = Math.min(0.85, Math.abs(v) * 2.2); ctx.fillStyle = v >= 0 ? `rgba(251,191,36,${a})` : `rgba(96,165,250,${a})`; }
-      ctx.fillRect(x, y, cell - 1, cell - 1);
-    }
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("diagonal = feature strength", gx, gy + f * cell + 16);
-    ctx.fillText("off-diagonal = interference", gx, gy + f * cell + 30);
-    // metric: avg off-diagonal interference
-    let off = 0, cnt = 0; for (let i = 0; i < f; i++) for (let j = 0; j < f; j++) if (i !== j) { let v = 0; for (let d = 0; d < D; d++) v += Wm[d][i] * Wm[d][j]; off += Math.abs(v); cnt++; }
-    metricRef.current = { represented, off: cnt ? off / cnt : 0 };
-  }
-
-  function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
+  const key = [F, sparse, decay, seed].join("/"); if (!run.current || run.current.key !== key) { run.current = newRun(F, seed); run.current.key = key; }
+  const q = run.current, L = sizes(q), dot = (i, j) => q.p[i] * q.p[j] + q.p[F + i] * q.p[F + j], mix = Math.max(0, ...L.map((l, i) => (l > 0.5 ? L.reduce((s, m, j) => (j !== i && m > 0.5 ? s + dot(i, j) ** 2 : s), 0) : 0))), go = (n) => { for (let i = 0; i < n; i++) step(run.current, sparse, decay); setTick((v) => v + 1); };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    reinit();
-  }, []);
-  _useEffect(() => { Fref.current = F; reinit(); }, [F]);
-
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); }, hue = (i) => `hsl(${(i * 360 / F + 210) % 360},75%,68%)`;
+    const cx = 186, cy = 206, R = 112; write("WHERE EACH FEATURE POINTS IN THE TWO NEURONS", 0, 11); ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx - 170, cy); ctx.lineTo(cx + 170, cy); ctx.moveTo(cx, cy - 170); ctx.lineTo(cx, cy + 170); ctx.stroke(); ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke(); ctx.setLineDash([]); write("neuron 1", cx + 172, cy - 6, undefined, undefined, "right"); write("neuron 2", cx + 6, cy - 162);
+    L.forEach((l, i) => { const x = cx + q.p[i] * R, y = cy - q.p[F + i] * R, on = l > 0.5; ctx.strokeStyle = hue(i); ctx.globalAlpha = on ? 1 : 0.35; ctx.lineWidth = on ? 3 : 1.5; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); ctx.fillStyle = hue(i); ctx.beginPath(); ctx.arc(x, y, on ? 5 : 3, 0, 7); ctx.fill(); if (on) write(NAMES[i], cx + q.p[i] * (R + 24) / l * Math.max(1, l), cy - q.p[F + i] * (R + 24) / l * Math.max(1, l) + 4, hue(i), "600 12px JetBrains Mono, monospace", "center"); ctx.globalAlpha = 1; });
+    const cell = Math.min(30, 200 / F), x0 = 452, y0 = 34; write("WHAT COMES OUT (COLUMN) WHEN ONE GOES IN (ROW)", 400, 11); for (let i = 0; i < F; i++) { write(NAMES[i], x0 - 6, y0 + i * cell + cell / 2 + 3, hue(i), undefined, "right"); for (let j = 0; j < F; j++) { const v = dot(i, j), a = Math.min(1, Math.abs(v)); ctx.fillStyle = v >= 0 ? `rgba(52,211,153,${a})` : `rgba(248,113,113,${a})`; ctx.fillRect(x0 + j * cell, y0 + i * cell, cell - 2, cell - 2); } } write("green on the diagonal: stored", x0, y0 + F * cell + 12); write("other colors: mixed up with another one", x0, y0 + F * cell + 25);
+    write("FEATURES STORED, FOR EVERY SPARSITY", 400, 294); const a = window.drawAxes(ctx, [432, 308, W - 8, H - 26], { x: [0, 1], y: [0, F], xTicks: [0, 0.25, 0.5, 0.75, 1], xFmt: (v) => v * 100 + "%", yTicks: [0, 2, F], xLabel: "how rare the features are" }); ctx.strokeStyle = "#94a3b8"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(432, a.sy(2)); ctx.lineTo(W - 8, a.sy(2)); ctx.stroke(); ctx.setLineDash([]); if (scan && scan.key === F + "/" + decay) { ctx.strokeStyle = VIOLET; ctx.lineWidth = 2.2; ctx.beginPath(); scan.v.forEach((v, i) => ctx.lineTo(a.sx(SPARSE[i]), a.sy(v))); ctx.stroke(); scan.v.forEach((v, i) => { ctx.fillStyle = VIOLET; ctx.beginPath(); ctx.arc(a.sx(SPARSE[i]), a.sy(v), 3.6, 0, 7); ctx.fill(); }); } else write("press Compare", 576, 350, "#94a3b8", "11px JetBrains Mono, monospace", "center"); if (q.n > 50) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(sparse), a.sy(stored(q)), 5, 0, 7); ctx.fill(); }
+    if (!q.n) write("not trained yet", cx, 404, "#fbbf24", "600 12px JetBrains Mono, monospace", "center");
+  });
   _useEffect(() => {
     if (!running) return;
-    let alive = true;
-    const loop = () => { if (!alive) return; for (let i = 0; i < 6; i++) trainStep(); setTick(v => v + 1); draw(); rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(rafRef.current); };
-  }, [running]);
+    let raf; const due = window.makePacer(), loop = (t) => { const k = Math.min(20, due(t, 250)); if (k) go(k); if (run.current.n >= 3000) setRunning(false); else raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, key]);
+  const compare = () => setScan({ key: F + "/" + decay, v: SPARSE.map((s) => [1, 2, 3].reduce((a, k) => { const t = newRun(F, k); for (let i = 0; i < 700; i++) step(t, s, decay); return a + stored(t) / 3; }, 0)) });
 
-  const metric = metricRef.current;
-  const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// FEATURES (F)" min={3} max={9} step={1} value={F} onChange={setF}
-        help="How many true features the data has. With F greater than the 2 storage dimensions, the model cannot give every feature its own orthogonal direction - it must choose what to superpose." />
-      <Slider label="// SPARSITY" min={0} max={0.95} step={0.05} value={sparsity} onChange={setSparsity}
-        help="Probability each feature is OFF in a given input. Sparse data is the key enabler: when features rarely co-occur, the model can pack many into few dimensions because interference rarely bites. Low sparsity forces it to drop features." />
-      <Slider label="// IMPORTANCE DECAY" min={0.3} max={0.95} step={0.05} value={decay} onChange={setDecay}
-        help="How fast feature importance falls off (feature i has importance decay^i). The model spends its limited dimensions on the most important features first; unimportant ones collide or are dropped." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
-        <DemoButton onClick={() => { for (let i = 0; i < 30; i++) trainStep(); setTick(v => v + 1); draw(); }} disabled={running}>+30 STEPS</DemoButton>
-        <DemoButton onClick={reinit}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(800); }}>800 STEPS</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>
+      <Slider label="// FEATURES TO STORE" min={3} max={9} step={1} value={F} onChange={(v) => { setRunning(false); setF(v); }} help="Things the network should remember, with only two neurons." />
+      <Slider label="// HOW RARE THEY ARE" min={0} max={0.98} step={0.02} value={sparse} onChange={(v) => { setRunning(false); setSparse(v); }} tone="violet" help="Chance that a feature is absent in an example. At 0 all of them are always present." />
+      <Slider label="// IMPORTANCE OF THE NEXT ONE" min={0.5} max={1} step={0.05} value={decay} onChange={(v) => { setRunning(false); setDecay(v); }} tone="violet" help="1: all are equally important. 0.5: each counts half as much as the one before." />
+      <DemoButton onClick={compare}>COMPARE ALL SPARSITIES</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="TRAIN STEPS" value={step} />
-        <StatReadout label="FEATURES STORED" value={`${metric.represented} / ${F}`} accent="var(--violet-lt)" />
+        <StatReadout label="FEATURES STORED" value={q.n ? stored(q) + " of " + F : "—"} accent={VIOLET} />
+        <StatReadout label="NEURONS" value="2" />
+        <StatReadout label="STRONGEST MIX-UP" value={q.n ? mix.toFixed(2) : "—"} accent={mix > 0.1 ? "#fbbf24" : "#34d399"} />
+        <StatReadout label="STEPS" value={q.n} />
       </div>
-      <StatReadout label="AVG INTERFERENCE" value={metric.off.toFixed(3)} accent={metric.off > 0.15 ? "#fbbf24" : "#34d399"} />
-      <Legend items={[
-        { color: "#c8a0f0", label: "feature (brighter = important)" },
-        { color: "#fbbf24", label: "positive interference" },
-        { color: "#60a5fa", label: "negative interference" },
-      ]} />
+      <Legend items={[{ color: "#34d399", label: "comes out too" }, { color: "#f87171", label: "is pushed down" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        How does a network store thousands of concepts in only a few hundred
-        dimensions? This is the toy model that answered it. A linear model is asked
-        to reconstruct sparse inputs through a 2-D bottleneck, weighted by the
-        importance of each feature. With enough features it <i>cannot</i> give each
-        one its own axis, so it learns a geometry, the arrows, that packs them in.
+        A network knows many more things than it has neurons. How can that work? This tiny model
+        has to pass up to nine features through only <b>two</b> neurons and get them back.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Turn <b>sparsity</b> up and, because features rarely fire together, the
-          model crams in <b>more features than dimensions</b>. That is{" "}
-          <b>superposition</b>.
+          If all features are always present, it stores only <b>two</b>, one for each direction,
+          and gives up the rest.
         </DemoLI>
         <DemoLI>
-          It arranges them as antipodal pairs and regular polygons that minimize
-          interference, visible in the off-diagonal of the W·W heatmap.
+          If they are <b>rare</b>, it stores more than two. Their directions then overlap, but
+          they seldom appear together, so the mix-up rarely matters.
         </DemoLI>
         <DemoLI>
-          Drop sparsity and interference becomes unaffordable, so it keeps only the
-          most important features orthogonal and discards the rest.
+          They spread out as evenly as possible: as pairs, a triangle or a pentagon.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        This packing is exactly why individual neurons are polysemantic, and exactly
-        what a{" "}
-        <a href={`${window.__DM_BASE || "../../"}visualize/sparse-autoencoder/`}>sparse autoencoder</a>{" "}
-        is built to undo.
+        This is <b>superposition</b>. It explains why single neurons in real networks often react
+        to several unrelated things: a neuron is not a feature, features are directions. That
+        makes networks hard to read, and it is the reason why sparse autoencoders were
+        developed.
       </DemoP>
     </>
   );
@@ -223,8 +123,9 @@ function SuperpositionDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Toy Model of Superposition"
-      subtitle="Watch a network pack more features than it has dimensions - the reason neurons are polysemantic."
+      subtitle="How two neurons can store five things"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/neural-nets/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -232,5 +133,28 @@ function SuperpositionDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each arrow is a feature. Its direction shows which neurons it uses.","The table: a feature goes in (row), and the colors show what comes out.","The chart below shows how many features are stored for every sparsity."],
+  tries: [
+    { ask: "How many fit if all are always there?",
+      set: { "// FEATURES TO STORE": 5, "// HOW RARE THEY ARE": 0, "// IMPORTANCE OF THE NEXT ONE": 0.9 }, do: ["RESET", "800 STEPS"], after: 600, check: ["FEATURES STORED has 2 of", "STRONGEST MIX-UP < 0.1"],
+      see: "Two arrows at a right angle, for the two most important features. The others are given up.",
+      why: "Two neurons have two independent directions. A third feature would constantly disturb the first two." },
+    { ask: "And if they are rare?",
+      set: { "// FEATURES TO STORE": 5, "// HOW RARE THEY ARE": 0.9, "// IMPORTANCE OF THE NEXT ONE": 0.9 }, do: ["RESET", "800 STEPS", "COMPARE ALL SPARSITIES"], after: 1500, check: ["FEATURES STORED > 3"],
+      see: "More arrows than neurons, spread out evenly. The table shows the price: many features get mixed up.",
+      why: "Usually only one feature is present, so the mix-up seldom hurts. Negative values are cut off at zero, which removes most of it." },
+    { ask: "Which shape do four features take?",
+      set: { "// FEATURES TO STORE": 4, "// HOW RARE THEY ARE": 0.9, "// IMPORTANCE OF THE NEXT ONE": 0.9 }, do: ["RESET", "800 STEPS"], after: 700, check: ["FEATURES STORED has 4 of"],
+      see: "Two pairs of opposite arrows, like a cross.",
+      why: "Opposite features push each other below zero, and that is cut off. So a pair shares one direction almost without harm." },
+  ],
+  math: [String.raw`h = W x, \qquad x' = \text{ReLU}\big(W^{\top} h + b\big), \qquad L = \sum_i I_i\,(x_i - x'_i)^2`, "W has one column per feature, and h are the two neurons. The table shows WᵀW. I is the importance of each feature."],
+  trap: "Looking at the strongest examples of a neuron and giving it a name. Weaker examples often show quite different things.",
+  say: "This is the toy model of superposition (Elhage and others, 2022). In high dimensions, there are exponentially many nearly orthogonal directions. Sparse autoencoders try to undo the packing.",
+};
 
 window.mountDemo(<SuperpositionDemo />);

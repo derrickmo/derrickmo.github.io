@@ -5,255 +5,89 @@
 // against 63% over seeds), so nothing here may claim accuracy rises at every layer.
 // Everything is real — full MLP forward/backprop, real probe training by GD.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 540, H = 380, NH = 7; // hidden width
-
-function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-function gauss(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-
-function makeData(kind, rng) {
-  const pts = [], N = 120;
-  for (let i = 0; i < N; i++) {
-    let x, y, lab;
-    if (kind === "moons") { const t = rng() * Math.PI, up = i % 2; if (up) { x = Math.cos(t) - 0.5; y = Math.sin(t) - 0.2; lab = 0; } else { x = Math.cos(t) + 0.5; y = -Math.sin(t) + 0.2; lab = 1; } x += gauss(rng) * 0.12; y += gauss(rng) * 0.12; }
-    else if (kind === "circles") { lab = i % 2; const r = lab ? 1.1 : 0.45, a = rng() * Math.PI * 2; x = r * Math.cos(a) + gauss(rng) * 0.1; y = r * Math.sin(a) + gauss(rng) * 0.1; }
-    else if (kind === "xor") { const qx = rng() < 0.5 ? -1 : 1, qy = rng() < 0.5 ? -1 : 1; lab = qx * qy > 0 ? 0 : 1; x = qx * (0.4 + rng() * 0.5); y = qy * (0.4 + rng() * 0.5); }
-    else { const a = i / N * 3.2 * Math.PI, lab2 = i % 2; lab = lab2; const r = a / (3.2 * Math.PI) * 1.3; const s = lab2 ? 1 : -1; x = s * r * Math.cos(a) + gauss(rng) * 0.06; y = s * r * Math.sin(a) + gauss(rng) * 0.06; }
-    pts.push({ x: [x, y], y: lab });
-  }
-  return pts;
-}
-
-const tanh = Math.tanh;
-function softmax2(a, b) { const m = Math.max(a, b), ea = Math.exp(a - m), eb = Math.exp(b - m), s = ea + eb; return [ea / s, eb / s]; }
+const W = 720, H = 430, HID = 12, DEEP = 3, N = 300, sigmoid = (v) => 1 / (1 + Math.exp(-v)), VIOLET = "#c084fc", AMBER = "#fbbf24";
+const ASK = { task: { label: "Inside or outside?", key: "y", names: ["outside", "inside"], color: VIOLET }, side: { label: "Left or right?", key: "side", names: ["left", "right"], color: AMBER } }, LAYERS = ["input", "layer 1", "layer 2", "layer 3"];
+const point = (r) => { const y = r() < 0.5 ? 1 : 0, a = 2 * Math.PI * r(), q = y ? 0.55 * Math.sqrt(r()) : 0.8 + 0.5 * r(); return { x: [q * Math.cos(a), q * Math.sin(a)], y, side: Math.cos(a) > 0 ? 1 : 0 }; };
+function newRun(seed) { const r = window.repeatableRandom(seed); return { r, D: Array.from({ length: N }, () => point(r)), T: Array.from({ length: 400 }, () => point(r)), net: window.tinyNet([2, HID, HID, HID, 1], r), n: 0 }; }
+function train(m, passes) { for (let e = 0; e < passes; e++) { for (let b = 0; b < N; b += 20) { for (let i = 0; i < 20; i++) { const d = m.D[(m.r() * N) | 0]; m.net.back([sigmoid(m.net.run(d.x)[0]) - d.y]); } m.net.step(0.005, 20); } m.n++; } }
+function stateAt(m, x, k) { let h = x; for (let i = 0; i < k; i++) { const l = m.net.layers[i], o = new Array(l.n); for (let a = 0; a < l.n; a++) { let s = l.b[a]; for (let b = 0; b < l.m; b++) s += l.w[a * l.m + b] * h[b]; o[a] = Math.tanh(s); } h = o; } return h; }
+// The probe: a straight cut through the state of one layer. The network itself is not changed.
+function probe(m, k, key) { const X = m.D.map((d) => stateAt(m, d.x, k)), n = X[0].length, w = new Array(n + 1).fill(0), z = (h) => h.reduce((s, v, j) => s + v * w[j], w[n]); for (let e = 0; e < 200; e++) { const g = new Array(n + 1).fill(0); X.forEach((h, i) => { const p = sigmoid(z(h)) - m.D[i][key]; h.forEach((v, j) => { g[j] += p * v; }); g[n] += p; }); g.forEach((v, j) => { w[j] -= 3 * v / N; }); } return { w, z, acc: m.T.filter((d) => (z(stateAt(m, d.x, k)) > 0) === !!d[key]).length / m.T.length }; }
 
 function ProbingClassifierDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rngRef = _useRef(mulberry32(7));
-  const dataRef = _useRef([]);
-  const netRef = _useRef(null);
-  const probesRef = _useRef(null); // [{Wp:[2][dL], bp:[2]} per layer]
-  const accRef = _useRef([0, 0, 0, 0]); // input, h1, h2, output(host)
-  const rafRef = _useRef(null);
-
-  const [dataset, setDataset] = _useState("spiral");
-  const [lr, setLr] = _useState(0.4);
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [ask, setAsk] = _useState("task");
+  const [seed, setSeed] = _useState(1);
   const [running, setRunning] = _useState(false);
-  const [epoch, setEpoch] = _useState(0);
   const [, setTick] = _useState(0);
-
-  const dsRef = _useRef(dataset), lrRef = _useRef(lr);
-  _useEffect(() => { lrRef.current = lr; }, [lr]);
-
-  function randMat(r, c, rng, s) { return Array.from({ length: r }, () => Array.from({ length: c }, () => gauss(rng) * s)); }
-  function initNet() {
-    const rng = rngRef.current;
-    netRef.current = { W1: randMat(NH, 2, rng, 0.9), b1: new Array(NH).fill(0), W2: randMat(NH, NH, rng, 0.7), b2: new Array(NH).fill(0), W3: randMat(2, NH, rng, 0.7), b3: [0, 0] };
-    probesRef.current = [
-      { Wp: randMat(2, 2, rng, 0.3), bp: [0, 0] },
-      { Wp: randMat(2, NH, rng, 0.3), bp: [0, 0] },
-      { Wp: randMat(2, NH, rng, 0.3), bp: [0, 0] },
-    ];
-    accRef.current = [0, 0, 0, 0];
-  }
-
-  function forward(net, x) {
-    const z1 = net.b1.map((b, i) => b + net.W1[i][0] * x[0] + net.W1[i][1] * x[1]); const h1 = z1.map(tanh);
-    const z2 = net.b2.map((b, i) => b + net.W2[i].reduce((s, w, j) => s + w * h1[j], 0)); const h2 = z2.map(tanh);
-    const zo = net.b3.map((b, i) => b + net.W3[i].reduce((s, w, j) => s + w * h2[j], 0));
-    const p = softmax2(zo[0], zo[1]);
-    return { z1, h1, z2, h2, zo, p };
-  }
-
-  function trainNetStep() {
-    const net = netRef.current, data = dataRef.current, lr = lrRef.current, N = data.length;
-    const gW1 = net.W1.map(r => r.map(() => 0)), gb1 = net.b1.map(() => 0), gW2 = net.W2.map(r => r.map(() => 0)), gb2 = net.b2.map(() => 0), gW3 = net.W3.map(r => r.map(() => 0)), gb3 = [0, 0];
-    for (const d of data) {
-      const f = forward(net, d.x), y = d.y;
-      const dzo = [f.p[0] - (y === 0 ? 1 : 0), f.p[1] - (y === 1 ? 1 : 0)];
-      for (let i = 0; i < 2; i++) { gb3[i] += dzo[i]; for (let j = 0; j < NH; j++) gW3[i][j] += dzo[i] * f.h2[j]; }
-      const dh2 = new Array(NH).fill(0); for (let j = 0; j < NH; j++) for (let i = 0; i < 2; i++) dh2[j] += net.W3[i][j] * dzo[i];
-      const dz2 = dh2.map((g, j) => g * (1 - f.h2[j] * f.h2[j]));
-      for (let i = 0; i < NH; i++) { gb2[i] += dz2[i]; for (let j = 0; j < NH; j++) gW2[i][j] += dz2[i] * f.h1[j]; }
-      const dh1 = new Array(NH).fill(0); for (let j = 0; j < NH; j++) for (let i = 0; i < NH; i++) dh1[j] += net.W2[i][j] * dz2[i];
-      const dz1 = dh1.map((g, j) => g * (1 - f.h1[j] * f.h1[j]));
-      for (let i = 0; i < NH; i++) { gb1[i] += dz1[i]; gW1[i][0] += dz1[i] * d.x[0]; gW1[i][1] += dz1[i] * d.x[1]; }
-    }
-    const s = lr / N;
-    for (let i = 0; i < NH; i++) { net.b1[i] -= s * gb1[i]; net.W1[i][0] -= s * gW1[i][0]; net.W1[i][1] -= s * gW1[i][1]; net.b2[i] -= s * gb2[i]; for (let j = 0; j < NH; j++) net.W2[i][j] -= s * gW2[i][j]; }
-    for (let i = 0; i < 2; i++) { net.b3[i] -= s * gb3[i]; for (let j = 0; j < NH; j++) net.W3[i][j] -= s * gW3[i][j]; }
-  }
-
-  // representations at each layer for all points
-  function reps() {
-    const net = netRef.current, data = dataRef.current;
-    const R = [[], [], []], host = [];
-    for (const d of data) { const f = forward(net, d.x); R[0].push(d.x); R[1].push(f.h1); R[2].push(f.h2); host.push(f.p[0] >= f.p[1] ? 0 : 1); }
-    return { R, host };
-  }
-
-  function trainProbes(R) {
-    const data = dataRef.current, probes = probesRef.current;
-    for (let L = 0; L < 3; L++) {
-      const pr = probes[L], A = R[L], dL = A[0].length;
-      for (let it = 0; it < 4; it++) {
-        const gW = pr.Wp.map(r => r.map(() => 0)), gb = [0, 0];
-        for (let n = 0; n < A.length; n++) {
-          const r = A[n], y = data[n].y;
-          const o0 = pr.bp[0] + pr.Wp[0].reduce((s, w, j) => s + w * r[j], 0), o1 = pr.bp[1] + pr.Wp[1].reduce((s, w, j) => s + w * r[j], 0);
-          const p = softmax2(o0, o1), dz = [p[0] - (y === 0 ? 1 : 0), p[1] - (y === 1 ? 1 : 0)];
-          for (let i = 0; i < 2; i++) { gb[i] += dz[i]; for (let j = 0; j < dL; j++) gW[i][j] += dz[i] * r[j]; }
-        }
-        const s = 0.5 / A.length;
-        for (let i = 0; i < 2; i++) { pr.bp[i] -= s * gb[i]; for (let j = 0; j < dL; j++) pr.Wp[i][j] -= s * (gW[i][j] + 0.001 * pr.Wp[i][j]); }
-      }
-    }
-  }
-
-  function evalAcc(R, host) {
-    const data = dataRef.current, probes = probesRef.current, acc = [0, 0, 0, 0];
-    for (let L = 0; L < 3; L++) { const pr = probes[L], A = R[L]; let c = 0; for (let n = 0; n < A.length; n++) { const r = A[n]; const o0 = pr.bp[0] + pr.Wp[0].reduce((s, w, j) => s + w * r[j], 0), o1 = pr.bp[1] + pr.Wp[1].reduce((s, w, j) => s + w * r[j], 0); if ((o0 >= o1 ? 0 : 1) === data[n].y) c++; } acc[L] = c / A.length; }
-    let hc = 0; for (let n = 0; n < data.length; n++) if (host[n] === data[n].y) hc++; acc[3] = hc / data.length;
-    accRef.current = acc;
-  }
-
-  function epochStep() {
-    trainNetStep();
-    const { R, host } = reps();
-    trainProbes(R); evalAcc(R, host);
-    setEpoch(v => v + 1);
-  }
-
-  function reset() {
-    rngRef.current = mulberry32(Math.floor(Math.random() * 1e6));
-    dataRef.current = makeData(dsRef.current, rngRef.current);
-    initNet();
-    const { R, host } = reps(); trainProbes(R); evalAcc(R, host);
-    setEpoch(0); setTick(v => v + 1); draw();
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const acc = accRef.current;
-    // bar chart of per-layer probe accuracy
-    const labels = ["INPUT", "HIDDEN 1", "HIDDEN 2", "OUTPUT"];
-    const cols = ["#475569", "#60a5fa", "#a855f7", "#34d399"];
-    const bx = 28, bw = 64, gap = 26, base = 250, top = 40, sh = base - top;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("LINEAR-PROBE ACCURACY BY LAYER", bx, 22);
-    // 50% chance line
-    const chanceY = base - 0.5 * sh; ctx.strokeStyle = "rgba(248,113,113,0.5)"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(bx, chanceY); ctx.lineTo(bx + 4 * (bw + gap), chanceY); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(248,113,113,0.7)"; ctx.fillText("50%", 2, chanceY - 4);
-    for (let i = 0; i < 4; i++) {
-      const x = bx + i * (bw + gap), a = acc[i], bh = a * sh;
-      ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(x, top, bw, sh);
-      ctx.fillStyle = cols[i]; ctx.fillRect(x, base - bh, bw, bh);
-      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "12px JetBrains Mono, monospace"; ctx.fillText((a * 100).toFixed(0) + "%", x + bw / 2, base - bh - 6);
-      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(labels[i], x + bw / 2, base + 16);
-    }
-    ctx.textAlign = "left";
-    // decision-boundary inset (host net)
-    const ix = 366, iy = 40, iw = 150, ih = 150;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillText("HOST NET BOUNDARY", ix, iy - 8);
-    const net = netRef.current, R = 1.7;
-    const toIX = x => ix + (x + R) / (2 * R) * iw, toIY = y => iy + (1 - (y + R) / (2 * R)) * ih;
-    const CS = 6;
-    for (let px = 0; px < iw; px += CS) for (let py = 0; py < ih; py += CS) {
-      const x = -R + (px / iw) * 2 * R, y = R - (py / ih) * 2 * R; const f = forward(net, [x, y]);
-      ctx.fillStyle = f.p[0] >= f.p[1] ? "rgba(96,165,250,0.18)" : "rgba(168,85,247,0.18)"; ctx.fillRect(ix + px, iy + py, CS, CS);
-    }
-    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ix, iy, iw, ih);
-    for (const d of dataRef.current) { ctx.fillStyle = d.y === 0 ? "#60a5fa" : "#c084fc"; ctx.strokeStyle = "#0a0e1a"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(toIX(d.x[0]), toIY(d.x[1]), 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    // caption
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("the last hidden layer is where the classes", bx, base + 44);
-    ctx.fillText("become separable by a straight line", bx, base + 58);
-  }
-
-  function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
+  if (!run.current || run.current.key !== seed) { run.current = newRun(seed); run.current.key = seed; }
+  const m = run.current, P = Object.fromEntries(Object.entries(ASK).map(([id, q]) => [id, LAYERS.map((_, k) => probe(m, k, q.key))])), host = m.T.filter((d) => (m.net.run(d.x)[0] > 0) === !!d.y).length / m.T.length;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    reset();
-  }, []);
-  _useEffect(() => { dsRef.current = dataset; setRunning(false); reset(); }, [dataset]);
-
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%", q = ASK[ask];
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("THE SAME 300 POINTS IN EVERY LAYER, SEEN FROM THE BEST SIDE. THE LINE IS THE CUT OF THE PROBE", 0, 11); const S = 168, gap = (W - 4 * S) / 3; LAYERS.forEach((name, k) => {
+      const X = m.D.map((d) => stateAt(m, d.x, k)), { w } = P[ask][k], n = X[0].length, l = Math.hypot(...w.slice(0, n)) || 1, u = w.slice(0, n).map((v) => v / l), mean = u.map((_, j) => X.reduce((s, h) => s + h[j], 0) / N), across = X.map((h) => h.reduce((s, v, j) => s + v * u[j], 0) + w[n] / l), rest = X.map((h) => { const c = h.map((v, j) => v - mean[j]), t = c.reduce((s, v, j) => s + v * u[j], 0); return c.map((v, j) => v - t * u[j]); });
+      let v = u.map((_, j) => (j % 2 ? 1 : -0.7)); for (let it = 0; it < 25; it++) { const o = new Array(n).fill(0); for (const c of rest) { const t = c.reduce((s, a, j) => s + a * v[j], 0); c.forEach((a, j) => { o[j] += t * a; }); } const ln = Math.hypot(...o) || 1; v = o.map((a) => a / ln); } const up = rest.map((c) => c.reduce((s, a, j) => s + a * v[j], 0)), R = Math.max(0.4, ...across.map(Math.abs), ...up.map(Math.abs)) * 1.05, x0 = k * (S + gap), cx = x0 + S / 2, cy = 22 + S / 2;
+      ctx.fillStyle = "rgba(148,163,184,0.05)"; ctx.fillRect(x0, 22, S, S); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(cx, 22); ctx.lineTo(cx, 22 + S); ctx.stroke(); m.D.forEach((d, i) => { ctx.fillStyle = d[q.key] ? q.color : "#60a5fa"; ctx.globalAlpha = 0.75; ctx.beginPath(); ctx.arc(cx + across[i] / R * S / 2, cy - up[i] / R * S / 2, 2.2, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1; write(name, x0 + 5, 34, "#e2e8f0", "600 10px JetBrains Mono, monospace"); write(pct(P[ask][k].acc), x0 + S - 5, 22 + S - 6, P[ask][k].acc > 0.9 ? "#34d399" : "#fbbf24", "600 13px JetBrains Mono, monospace", "right"); });
+    write("HOW WELL A STRAIGHT CUT ANSWERS EACH QUESTION", 0, 222); const a = window.drawAxes(ctx, [40, 236, W - 8, H - 26], { x: [-0.2, 3.2], y: [0.35, 1], xTicks: [0, 1, 2, 3], xFmt: (v) => LAYERS[v], yTicks: [0.5, 0.75, 1], yFmt: pct }); ctx.strokeStyle = "rgba(148,163,184,0.6)"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(40, a.sy(0.5)); ctx.lineTo(W - 8, a.sy(0.5)); ctx.stroke(); ctx.setLineDash([]); write("guessing", W - 12, a.sy(0.5) + 12, undefined, undefined, "right"); for (const [id, o] of Object.entries(ASK)) { ctx.strokeStyle = o.color; ctx.globalAlpha = id === ask ? 1 : 0.55; ctx.lineWidth = id === ask ? 3 : 2; ctx.beginPath(); P[id].forEach((p, k) => ctx.lineTo(a.sx(k), a.sy(p.acc))); ctx.stroke(); P[id].forEach((p, k) => { ctx.fillStyle = o.color; ctx.beginPath(); ctx.arc(a.sx(k), a.sy(p.acc), 4.5, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1; }
+  });
   _useEffect(() => {
     if (!running) return;
-    let alive = true;
-    const loop = () => { if (!alive) return; for (let i = 0; i < 3; i++) epochStep(); setTick(v => v + 1); draw(); rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(rafRef.current); };
-  }, [running]);
+    let raf; const due = window.makePacer(), loop = (t) => { const k = Math.min(2, due(t, 12)); if (k) { train(run.current, k); setTick((v) => v + 1); } if (run.current.n >= 600) setRunning(false); else raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, seed]);
 
-  const acc = accRef.current;
-  const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
-
+  const pc = (v) => Math.round(v * 100) + "%", stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// DATASET" value={dataset} onChange={setDataset}
-        options={[{ value: "spiral", label: "Spiral" }, { value: "moons", label: "Moons" }, { value: "circles", label: "Circles" }, { value: "xor", label: "XOR" }]}
-        help="A 2-class task that is NOT linearly separable in the input. A straight line can't split it, so the input-layer probe starts near chance (50%)." />
-      <Slider label="// LEARNING RATE" min={0.02} max={0.4} step={0.02} value={lr} onChange={setLr}
-        help="Step size for training the host MLP. The probes are retrained from scratch each step, so they always reflect how decodable the CURRENT representations are." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
-        <DemoButton onClick={() => { for (let i = 0; i < 5; i++) epochStep(); setTick(v => v + 1); draw(); }} disabled={running}>+5 EPOCHS</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); train(m, 100); setTick((v) => v + 1); }}>100 PASSES</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>
+      <SegmentedControl label="// QUESTION OF THE PROBE" value={ask} onChange={setAsk} options={Object.entries(ASK).map(([value, o]) => ({ value, label: o.label }))} help="The network is trained only on inside or outside. The second question it never had to answer." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EPOCH" value={epoch} />
-        <StatReadout label="HOST ACCURACY" value={(acc[3] * 100).toFixed(0) + "%"} accent="#34d399" />
-        <StatReadout label="INPUT PROBE" value={(acc[0] * 100).toFixed(0) + "%"} accent="#94a3b8" />
-        <StatReadout label="HIDDEN-2 PROBE" value={(acc[2] * 100).toFixed(0) + "%"} accent="var(--violet-lt)" />
+        <StatReadout label="INSIDE, FROM THE INPUT" value={pc(P.task[0].acc)} accent={VIOLET} />
+        <StatReadout label="INSIDE, FROM LAYER 3" value={pc(P.task[3].acc)} accent={VIOLET} />
+        <StatReadout label="LEFT, FROM THE INPUT" value={pc(P.side[0].acc)} accent={AMBER} />
+        <StatReadout label="LEFT, FROM LAYER 3" value={pc(P.side[3].acc)} accent={AMBER} />
+        <StatReadout label="THE NETWORK ITSELF" value={pc(host)} accent="#34d399" />
+        <StatReadout label="PASSES" value={m.n} />
       </div>
-      <Legend items={[
-        { color: "#475569", label: "INPUT (raw)" },
-        { color: "#60a5fa", label: "HIDDEN 1" },
-        { color: "#a855f7", label: "HIDDEN 2" },
-        { color: "#34d399", label: "OUTPUT (host)" },
-      ]} />
+      <Legend items={[{ color: ASK[ask].color, label: ASK[ask].names[1] }, { color: "#60a5fa", label: ASK[ask].names[0] }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        A <b>linear probe</b> is the standard interpretability test for "what does
-        this layer represent": freeze the network, take the activations of a layer,
-        and fit the <i>simplest possible</i> readout, a linear classifier, to predict
-        the label. If a linear probe succeeds, the information is present and{" "}
-        <b>linearly accessible</b> at that layer.
+        What does a network know in its third layer? To find out, freeze it and train a very
+        simple model on the numbers of this layer. If a <b>straight cut</b> answers the question,
+        the information is there, ready to use.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Train the host net for a few seconds and watch the bars. The <b>input</b>{" "}
-          probe never moves, because the raw spiral is not linearly separable and
-          training does not change it.
+          Points inside a ring cannot be separated from those outside by a straight cut. The
+          network <b>bends the space</b> until they can.
         </DemoLI>
         <DemoLI>
-          The <b>first hidden layer</b> is often no better than the input. It has bent
-          the space without separating anything yet.
+          Whatever the task does not need may <b>fade away</b>. Left or right is clear in the
+          input and hard to read in the last layer.
         </DemoLI>
         <DemoLI>
-          The <b>last hidden layer</b> climbs to 80 or 90% within a thousand epochs, matching the accuracy of the
-          host itself, because the output is only a linear layer on top of it.
+          The probe must stay simple. A strong one would solve the task <b>itself</b> and tell
+          you nothing about the network.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Depth does not add information, it <i>reformats</i> it into a geometry a
-        straight line can use, and that need not improve at every step. Try CIRCLES or
-        XOR, where one hidden layer is already enough.
+        One warning: a probe shows that information is <b>present</b>, not that the network uses
+        it. Even an untrained network keeps what is in the input. To test the use, change the
+        numbers and see whether the answer changes.
       </DemoP>
     </>
   );
@@ -292,8 +126,9 @@ function ProbingClassifierDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Linear Probing by Layer"
-      subtitle="Fit a linear readout to each layer and find the depth at which the classes become linearly separable."
+      subtitle="Ask every layer what it knows"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/neural-nets/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -301,5 +136,28 @@ function ProbingClassifierDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Four pictures of the same points: as input, and as the three layers see them.","The white line is the best straight cut. The number tells how often it is right.","The chart compares two questions across the layers."],
+  tries: [
+    { ask: "Can a straight cut find the inside?",
+      set: { "// QUESTION OF THE PROBE": "Inside or outside?" }, do: ["RESET"], after: 500, check: ["INSIDE, FROM THE INPUT < 75", "INSIDE, FROM LAYER 3 < 75"],
+      see: "In no layer of the untrained network is the cut right much more often than in two of three cases.",
+      why: "The inside lies in the middle of a ring. The best line cuts off a part of the ring and gets the rest wrong." },
+    { ask: "What does training change?",
+      set: { "// QUESTION OF THE PROBE": "Inside or outside?" }, do: ["RESET", "100 PASSES"], after: 800, check: ["INSIDE, FROM THE INPUT < 75", "INSIDE, FROM LAYER 3 > 95"],
+      see: "The input stays the same, but in the layers the two colors move apart.",
+      why: "The layers bend the space until one straight cut is enough. The last step of the network can only do a straight cut." },
+    { ask: "What does the network forget?",
+      set: { "// QUESTION OF THE PROBE": "Left or right?" }, do: ["RESET", "100 PASSES", "100 PASSES"], after: 900, check: ["LEFT, FROM THE INPUT > 95", "LEFT, FROM LAYER 3 < 90"],
+      see: "Left and right are clear in the first layers and mixed in the last one.",
+      why: "The task does not need this. Nobody told the network to delete it, but nothing keeps it either." },
+  ],
+  math: [String.raw`\hat{y} = \sigma\big(w^{\top} h_k(x) + b\big), \qquad \min_{w,\,b} \; \sum_i \ell(\hat{y}_i, y_i), \quad h_k \text{ frozen}`, "h is the state of layer k. Only w and b of the probe are trained. The network itself is not touched."],
+  trap: "Concluding that the network uses what a probe finds. An untrained network also answers left or right well, only because the input still shines through.",
+  say: "Always compare with controls: an untrained network, or a probe on random labels. For causal claims, use interventions such as activation patching.",
+};
 
 window.mountDemo(<ProbingClassifierDemo />);

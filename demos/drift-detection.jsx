@@ -7,159 +7,94 @@
 // PSI crosses a threshold. Watch the current histogram peel away from the
 // reference and the PSI climb past the line — the moment you'd retrain.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480, BINS = 14, LO = -4, HI = 5;
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-function histProp(samples) {
-  const h = new Array(BINS).fill(0);
-  samples.forEach(s => { let b = Math.floor((s - LO) / (HI - LO) * BINS); b = Math.max(0, Math.min(BINS - 1, b)); h[b]++; });
-  const n = samples.length || 1; return h.map(c => c / n);
+const W = 720, H = 430, DAYS = 100, START = 25, BINS = 18, LO = -4, HI = 6, BLUE = "#60a5fa", RED = "#f87171", GREEN = "#34d399", AMBER = "#fbbf24";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+// The model learned: buy if x > 0. In truth people stop buying above x = 2.8, but such x were rare in training.
+const KINDS = {
+  unknown: { label: "Into unknown ground", mean: 2.2, border: 0 },
+  safe: { label: "But harmless", mean: -1.8, border: 0 },
+  meaning: { label: "Only the meaning", mean: 0, border: 1.3 },
+};
+const truth = (x, border) => x > border && x < 2.8, model = (x) => x > 0;
+const hist = (xs) => { const h = new Array(BINS).fill(0); for (const x of xs) h[Math.max(0, Math.min(BINS - 1, ((x - LO) / (HI - LO) * BINS) | 0))]++; return h.map((v) => v / xs.length); };
+// Population stability index: how far the shares in the bins have moved. A small amount keeps empty bins from exploding.
+const psi = (a, b) => a.reduce((s, v, i) => { const p = v + 0.004, q = b[i] + 0.004; return s + (q - p) * Math.log(q / p); }, 0);
+function simulate(kind, size, amount, seed) {
+  const r = window.repeatableRandom(seed), k = KINDS[kind], ref = hist(Array.from({ length: 4000 }, () => gauss(r))); return { ref, days: Array.from({ length: DAYS + 1 }, (_, d) => { const t = amount * Math.max(0, Math.min(1, (d - START) / 50)), xs = Array.from({ length: size }, () => k.mean * t + gauss(r)), h = hist(xs); return { h, psi: psi(ref, h), acc: Array.from({ length: 500 }, () => { const x = k.mean * t + gauss(r); return model(x) === truth(x, k.border * t) ? 1 : 0; }).reduce((a, b) => a + b, 0) / 500, border: k.border * t }; }) };
 }
-function psi(ref, cur) { let s = 0; for (let i = 0; i < BINS; i++) { const r = ref[i] + 1e-4, c = cur[i] + 1e-4; s += (c - r) * Math.log(c / r); } return s; }
 
 function DriftDetectionDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-  const [driftMag, setDriftMag] = _useState(1.6);
-  const [thresh, setThresh] = _useState(0.2);
-  const [winN, setWinN] = _useState(300);
-  const [speed, setSpeed] = _useState(8);
+  const [kind, setKind] = _useState("unknown");
+  const [day, setDay] = _useState(60);
+  const [size, setSize] = _useState(300);
+  const [limit, setLimit] = _useState(0.2);
+  const [amount, setAmount] = _useState(1);
+  const [seed, setSeed] = _useState(1);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-  const st = _useRef(null);
-
-  function fresh() {
-    const ref0 = Array.from({ length: 800 }, () => randn());
-    st.current = { ref: histProp(ref0), win: Array.from({ length: winN }, () => randn()), t: 0, hist: [], alarmAt: -1 };
-    force(v => v + 1);
-  }
-  if (!st.current) fresh();
-
-  function tick() {
-    const s = st.current;
-    const mu = driftMag * Math.max(0, Math.min(1, (s.t - 15) / 40));
-    for (let i = 0; i < 24; i++) s.win.push(mu + randn());
-    while (s.win.length > winN) s.win.shift();
-    const cur = histProp(s.win), p = psi(s.ref, cur);
-    s.hist.push(p); if (s.hist.length > 160) s.hist.shift();
-    if (s.alarmAt < 0 && p > thresh) s.alarmAt = s.t;
-    s.t += 1; s.curHist = cur; s.mu = mu; s.psi = p;
-  }
+  const s = _useMemo(() => simulate(kind, size, amount, seed), [kind, size, amount, seed]), now = s.days[day], alarm = s.days.findIndex((d) => d.psi > limit), rang = alarm >= 0 && alarm <= day, base = s.days.slice(0, START).reduce((a, d) => a + d.acc, 0) / START;
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (day < DAYS) setDay(day + 1); else setRunning(false); }, 90); return () => clearTimeout(t); }, [running, day]);
 
   _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => { if (now - lastRef.current >= 1000 / speed) { lastRef.current = now; tick(); force(v => v + 1); } rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, speed, driftMag, thresh, winN]);
-
-  const s = st.current;
-  const cur = s.curHist || s.ref, curPsi = s.psi || 0, alarm = curPsi > thresh;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("FEATURE DISTRIBUTION  ·  reference (outline) vs live window (filled)", 20, 22);
-
-    // histograms
-    const px = 30, py = 40, pw = W - 60, ph = 180, bw = pw / BINS;
-    const maxP = Math.max(...s.ref, ...cur, 0.01);
-    for (let i = 0; i < BINS; i++) {
-      const x = px + i * bw;
-      const ch = (cur[i] / maxP) * ph;
-      ctx.fillStyle = alarm ? "rgba(248,113,113,0.6)" : "rgba(96,165,250,0.6)"; ctx.fillRect(x + 2, py + ph - ch, bw - 4, ch);
-      const rh = (s.ref[i] / maxP) * ph;
-      ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.lineWidth = 1.5; ctx.strokeRect(x + 2, py + ph - rh, bw - 4, rh);
-    }
-    ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(px, py + ph); ctx.lineTo(px + pw, py + ph); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("mean shift: " + (s.mu || 0).toFixed(2), px, py + ph + 12);
-
-    // PSI over time
-    const sy = py + ph + 36, sh = 130, sX = 30, sW = W - 60, N = 160;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("DRIFT (PSI) over time  ·  alarm when it crosses the threshold", sX, sy - 6);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(sX, sy, sW, sh);
-    const maxPsi = Math.max(thresh * 2, ...s.hist, 0.4);
-    const yOf = (p) => sy + sh - (p / maxPsi) * (sh - 8) - 4;
-    // threshold
-    ctx.strokeStyle = "rgba(248,113,113,0.5)"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(sX, yOf(thresh)); ctx.lineTo(sX + sW, yOf(thresh)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(248,113,113,0.8)"; ctx.fillText("threshold " + thresh.toFixed(2), sX + sW - 110, yOf(thresh) - 4);
-    if (s.hist.length > 1) {
-      ctx.lineWidth = 1.8; ctx.beginPath();
-      s.hist.forEach((p, i) => { const x = sX + (i / Math.max(1, N - 1)) * sW, y = yOf(p); ctx.strokeStyle = "#60a5fa"; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke();
-      const lp = s.hist[s.hist.length - 1], lx = sX + ((s.hist.length - 1) / Math.max(1, N - 1)) * sW;
-      ctx.fillStyle = lp > thresh ? "#f87171" : "#34d399"; ctx.beginPath(); ctx.arc(lx, yOf(lp), 4, 0, Math.PI * 2); ctx.fill();
-    }
-    // status
-    ctx.font = "600 16px Space Grotesk, sans-serif"; ctx.fillStyle = alarm ? "#f87171" : "#34d399";
-    ctx.fillText(alarm ? "⚠ DRIFT DETECTED: retrain" : "✓ stable (PSI " + curPsi.toFixed(2) + ")", sX, sy + sh + 26);
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write(`DAY ${day}: THE INPUTS NOW (BLUE) AND IN TRAINING (WHITE LINE)`, 0, 11); const top = 0.3, X = (x) => 30 + (x - LO) / (HI - LO) * (W - 38), Y = (v) => 164 - 138 * Math.min(1, v / top), bw = (W - 38) / BINS; now.h.forEach((v, i) => { ctx.fillStyle = "rgba(96,165,250,0.65)"; ctx.fillRect(30 + i * bw + 1, Y(v), bw - 2, 164 - Y(v)); }); ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1.8; ctx.beginPath(); s.ref.forEach((v, i) => { ctx.lineTo(30 + i * bw, Y(v)); ctx.lineTo(30 + (i + 1) * bw, Y(v)); }); ctx.stroke();
+    const row = (y, f, t) => { for (let i = 0; i < 100; i++) { const x = LO + (i + 0.5) / 100 * (HI - LO); ctx.fillStyle = f(x) ? "rgba(52,211,153,0.75)" : "rgba(148,163,184,0.25)"; ctx.fillRect(30 + i * (W - 38) / 100, y, (W - 38) / 100 + 0.4, 9); } write(t, 34, y + 8, "#fff"); }; row(170, model, "the model says yes in the green part"); row(182, (x) => truth(x, now.border), "true answer now"); for (const x of [-4, -2, 0, 2, 4]) write(x, X(x), 204, undefined, undefined, "center");
+    const chart = (y0, y1, yr, ticks, t, f, col, fmt) => { write(t, 0, y0 - 11); const a = window.drawAxes(ctx, [36, y0, W - 8, y1], { x: [0, DAYS], y: yr, xTicks: [0, 25, 50, 75, 100], yTicks: ticks, yFmt: fmt, xLabel: "day" }); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); s.days.slice(0, day + 1).forEach((d, i) => ctx.lineTo(a.sx(i), a.sy(Math.max(yr[0], Math.min(yr[1], f(d)))))); ctx.stroke(); return a; };
+    const a = chart(234, 304, [0, 1], [0, 0.5, 1], "WHAT YOU CAN MEASURE AT ONCE: PSI, THE CHANGE OF THE INPUTS", (d) => d.psi, BLUE); ctx.strokeStyle = AMBER; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(36, a.sy(limit)); ctx.lineTo(W - 8, a.sy(limit)); ctx.stroke(); ctx.setLineDash([]); if (rang) { ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(a.sx(alarm), a.sy(Math.min(1, s.days[alarm].psi)), 6, 0, 7); ctx.fill(); write("alarm on day " + alarm, a.sx(alarm) - 10, a.sy(limit) - 8, AMBER, "600 11px JetBrains Mono, monospace", "right"); }
+    chart(346, H - 26, [0.4, 1], [0.5, 0.75, 1], "WHAT YOU LEARN MUCH LATER: HOW OFTEN THE MODEL IS RIGHT", (d) => d.acc, now.acc < base - 0.08 ? RED : GREEN, pct);
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// DRIFT MAGNITUDE" min={0} max={3} step={0.1} value={driftMag} onChange={setDriftMag} tone="violet"
-        help="How far the live feature mean eventually shifts from the reference. At 0 the stream stays on-distribution (PSI hovers near 0); larger values drive a bigger divergence and trip the alarm sooner once drift begins." />
-      <Slider label="// ALARM THRESHOLD (PSI)" min={0.05} max={0.5} step={0.05} value={thresh} onChange={setThresh}
-        help="The PSI level that triggers a retrain alert. Rules of thumb: <0.1 no real shift, 0.1–0.25 moderate, >0.25 major. Lower threshold = earlier (but noisier) alarms; higher = fewer false alarms but slower to react." />
-      <Slider label="// WINDOW SIZE" min={100} max={600} step={50} value={winN} onChange={setWinN}
-        help="How many recent samples the live histogram is built from. Smaller windows react faster to drift but are noisier (more false alarms); larger windows are stable but lag the change." />
-      <Slider label="// SPEED" min={2} max={30} step={2} value={speed} onChange={setSpeed} help="Stream speed (batches/sec)." />
-      <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "STREAM"}</DemoButton>
-      <DemoButton onClick={fresh}>RESET</DemoButton>
+      <DemoButton onClick={() => { if (!running && day >= DAYS) setDay(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+      <SegmentedControl label="// WHAT CHANGES" value={kind} onChange={setKind} options={Object.entries(KINDS).map(([value, o]) => ({ value, label: o.label }))} help="The first two move the inputs. In the third, the same input suddenly means something else." />
+      <Slider label="// DAY" min={0} max={DAYS} step={1} value={day} onChange={(v) => { setRunning(false); setDay(v); }} help="The change starts on day 25 and is complete on day 75." />
+      <Slider label="// ALARM LIMIT" min={0.05} max={0.5} step={0.05} value={limit} onChange={setLimit} tone="violet" help="0.1 is often read as a small change, more than 0.2 as a large one." />
+      <Slider label="// INPUTS PER DAY" min={50} max={1000} step={50} value={size} onChange={setSize} tone="violet" help="With few inputs, the PSI jumps by chance alone." />
+      <Slider label="// SIZE OF THE CHANGE" min={0} max={1} step={0.1} value={amount} onChange={setAmount} />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW DAYS</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="PSI" value={curPsi.toFixed(2)} accent={alarm ? "#f87171" : "#34d399"} />
-        <StatReadout label="STATUS" value={alarm ? "DRIFT" : "STABLE"} accent={alarm ? "#f87171" : "#34d399"} />
+        <StatReadout label="PSI TODAY" value={now.psi.toFixed(2)} accent={now.psi > limit ? AMBER : BLUE} />
+        <StatReadout label="ALARM" value={rang ? "day " + alarm : "none"} accent={rang ? AMBER : "#94a3b8"} />
+        <StatReadout label="RIGHT TODAY" value={Math.round(now.acc * 100) + "%"} accent={now.acc < base - 0.08 ? RED : GREEN} />
+        <StatReadout label="RIGHT BEFORE THE CHANGE" value={Math.round(base * 100) + "%"} accent="#94a3b8" />
       </div>
-      <Legend items={[
-        { color: "#e2e8f0", label: "reference (training)" },
-        { color: "#60a5fa", label: "live window" },
-        { color: "#f87171", label: "drift / alarm" },
-      ]} />
+      <Legend items={[{ color: BLUE, label: "inputs now" }, { color: "#e2e8f0", label: "inputs in training" }, { color: AMBER, label: "alarm" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        A model is only valid on data like what it was trained on, but the world
-        moves. Here the live feature stream starts matching the reference, the white
-        outline, and then its mean slowly drifts, so the filled histogram peels away.
-        You cannot see labels in production fast enough to catch this by accuracy, so
-        you monitor the inputs directly: the Population Stability Index sums how far
-        the live frequency of each bin has moved from the reference.
+        A model learns from the past. After it is switched on, the world goes on changing:
+        other customers, other prices, other habits. Whether the model is still right is often
+        known only <b>weeks later</b>. So people watch the inputs instead.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Watch the PSI trace climb as the distributions diverge and cross the red
-          threshold. That is the alarm saying the data you are serving no longer
-          looks like training data.
+          The <b>PSI</b> compares how the inputs are spread now with how they were spread in
+          training.
         </DemoLI>
         <DemoLI>
-          A tighter window reacts faster but cries wolf more often.
+          An alarm means that something has <b>changed</b>. It does not say that something is
+          wrong. Some changes are harmless.
         </DemoLI>
         <DemoLI>
-          A lower threshold catches drift earlier at the cost of false alarms. Set
-          drift magnitude to 0 and the stream stays stable, PSI flat near zero, no
-          alarm.
+          The reverse is worse: if the same input suddenly <b>means</b> something else, the
+          inputs look normal and no alarm comes.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        So watch three things: the inputs, the answers of the model, and, as soon as they are
+        known, the true results. A small sample that is checked by people every day is worth
+        more than many charts.
+      </DemoP>
     </>
   );
 
@@ -198,12 +133,36 @@ function DriftDetectionDemo() {
   );
 
   return (
-    <DemoLayout title="Data Drift Detection"
-      subtitle="Deployed models rot as the world shifts. Watch the live distribution peel away from the reference and a PSI monitor trip the retrain alarm."
+    <DemoLayout
+      guide={GUIDE} title="Data Drift Detection"
+      subtitle="When the world changes after the model is finished"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/mlops/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Top: the inputs of today in blue, those of the training as a white line.","The two strips compare what the model says with the true answer of today.","Below: the PSI, which you see at once, and the quality, which you learn much later."],
+  tries: [
+    { ask: "What does an alarm look like?",
+      set: { "// WHAT CHANGES": "Into unknown ground", "// DAY": 100, "// ALARM LIMIT": 0.2, "// SIZE OF THE CHANGE": 1, "// INPUTS PER DAY": 300 }, do: [], after: 400, check: ["ALARM has day", "RIGHT TODAY < 85"],
+      see: "The PSI crosses the limit long before the quality falls.",
+      why: "The inputs move to a region that was rare in training. There the model never learned that the answer is no again." },
+    { ask: "Is every alarm bad news?",
+      set: { "// WHAT CHANGES": "But harmless", "// DAY": 100, "// ALARM LIMIT": 0.2, "// SIZE OF THE CHANGE": 1, "// INPUTS PER DAY": 300 }, do: [], after: 400, check: ["ALARM has day", "RIGHT TODAY > 95"],
+      see: "The same large PSI, but the model stays right.",
+      why: "The inputs move away from the border into a region the model knows well. The PSI measures change, not damage." },
+    { ask: "Can it fail without an alarm?",
+      set: { "// WHAT CHANGES": "Only the meaning", "// DAY": 100, "// ALARM LIMIT": 0.2, "// SIZE OF THE CHANGE": 1, "// INPUTS PER DAY": 300 }, do: [], after: 400, check: ["ALARM = none", "RIGHT TODAY < 75"],
+      see: "The inputs look exactly as before, but the model is hardly better than guessing.",
+      why: "The same input now has another answer. No check of the inputs can see that. Only true results can." },
+  ],
+  math: [String.raw`\text{PSI} = \sum_{b} (q_b - p_b) \ln \frac{q_b}{p_b}`, "p is the share of the training inputs in bin b and q the share of the inputs today. The PSI is 0 if both are equal and grows with every difference."],
+  trap: "Watching hundreds of features with a fixed limit. Some alarm always rings by chance. Watch the important ones, and use enough inputs per day.",
+  say: "Data drift: p(x) changes. Concept drift: p(y | x) changes. Tests: PSI, Kolmogorov-Smirnov, or a classifier that tries to tell old from new. Reactions: check, retrain, or fall back to a simpler rule.",
+};
 
 window.mountDemo(<DriftDetectionDemo />);

@@ -12,203 +12,87 @@
 // squared distance from the mean), so the weighted k-means it produces tracks
 // the full solution far better than uniform at the same tiny size.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const PAL = ["#60a5fa", "#a855f7", "#34d399", "#fbbf24", "#f87171", "#22d3ee"];
+const W = 720, H = 430, N = 800, K = 4, DRAWS = 40, SIZES = [8, 12, 16, 24, 32, 48, 64, 96], GREEN = "#34d399";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+const RULES = { uniform: { label: "Pure chance", color: "#f87171" }, weighted: { label: "By importance", color: "#c084fc" } };
+// x, y, spread, share
+const SHAPES = { rare: { label: "One rare group", c: [[0.22, 0.32, 0.05, 0.42], [0.42, 0.68, 0.05, 0.4], [0.62, 0.3, 0.05, 0.15], [0.92, 0.88, 0.02, 0.03]] }, even: { label: "Equal groups", c: [[0.25, 0.28, 0.06, 0.25], [0.3, 0.75, 0.06, 0.25], [0.7, 0.28, 0.06, 0.25], [0.75, 0.75, 0.06, 0.25]] } };
+const costOf = (X, c) => X.reduce((s, p) => s + Math.min(...c.map((q) => d2(p, q))), 0);
+// k-means for points with weights: the best of four careful starts.
+function cluster(X, w, r) {
+  let best = null, low = Infinity; for (let t = 0; t < 4; t++) { let c = [X[(r() * X.length) | 0]]; while (c.length < K) { const ds = X.map((p, i) => w[i] * Math.min(...c.map((q) => d2(p, q)))); let u = r() * ds.reduce((a, b) => a + b, 0), i = 0; for (; i < X.length - 1 && (u -= ds[i]) > 0; i++); c.push(X[i]); }
+    for (let it = 0; it < 15; it++) { const s = c.map(() => [0, 0, 0]); X.forEach((p, i) => { let b = 0; c.forEach((q, j) => { if (d2(p, q) < d2(p, c[b])) b = j; }); s[b][0] += w[i] * p[0]; s[b][1] += w[i] * p[1]; s[b][2] += w[i]; }); c = c.map((q, j) => (s[j][2] ? [s[j][0] / s[j][2], s[j][1] / s[j][2]] : q)); } const v = X.reduce((s, p, i) => s + w[i] * Math.min(...c.map((q) => d2(p, q))), 0); if (v < low) { low = v; best = c; } } return best;
+}
+function makeSet(shape, seed) { const r = window.repeatableRandom(seed + 3), C = SHAPES[shape].c, P = Array.from({ length: N }, () => { let u = r(); const c = C.find((q) => (u -= q[3]) <= 0) || C[0]; return [c[0] + c[2] * gauss(r), c[1] + c[2] * gauss(r)]; }), full = cluster(P, P.map(() => 1), r), mean = [0, 1].map((i) => P.reduce((s, p) => s + p[i], 0) / N), far = P.map((p) => d2(p, mean)), S = far.reduce((a, b) => a + b, 0), q = far.map((v) => 0.5 / N + 0.5 * v / S); let a = 0; return { P, full, cost: costOf(P, full), q, sum: q.map((v) => (a += v)) }; }
+function pickSet(d, rule, m, r) { if (rule === "uniform") { const i = Array.from({ length: m }, () => (r() * N) | 0); return { i, w: i.map(() => N / m) }; } const i = Array.from({ length: m }, () => { const u = r() * d.sum[N - 1]; return Math.max(0, d.sum.findIndex((c) => c >= u)); }); return { i, w: i.map((k) => 1 / (m * d.q[k])) }; }
+const solve = (d, s, r) => { const c = cluster(s.i.map((k) => d.P[k]), s.w, r); return { c, ratio: costOf(d.P, c) / d.cost }; };
 
 function CoresetDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [k, setK] = _useState(4);
-  const [m, setM] = _useState(24);
-  const [method, setMethod] = _useState("importance");
-  const [seed, setSeed] = _useState(1);
-  const [, setTick] = _useState(0);
-  const stateRef = _useRef(null);
-
-  function rng(s0) { let s = s0 >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-  function randnFrom(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-  function d2(a, b) { const dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; }
-
-  // weighted Lloyd's k-means, kmeans++-ish seeding
-  function kmeans(pts, ws, kk, iters, r) {
-    const cs = [];
-    cs.push({ ...pts[Math.floor(r() * pts.length)] });
-    while (cs.length < kk) {
-      const dd = pts.map(p => Math.min(...cs.map(c => d2(p, c))) * ws[pts.indexOf(p)]);
-      let tot = dd.reduce((a, b) => a + b, 0) || 1, t = r() * tot, idx = 0;
-      for (let i = 0; i < pts.length; i++) { t -= dd[i]; if (t <= 0) { idx = i; break; } }
-      cs.push({ ...pts[idx] });
-    }
-    for (let it = 0; it < iters; it++) {
-      const sx = new Array(kk).fill(0), sy = new Array(kk).fill(0), sw = new Array(kk).fill(0);
-      pts.forEach((p, i) => {
-        let best = 0, bd = Infinity;
-        for (let c = 0; c < kk; c++) { const dist = d2(p, cs[c]); if (dist < bd) { bd = dist; best = c; } }
-        sx[best] += p.x * ws[i]; sy[best] += p.y * ws[i]; sw[best] += ws[i];
-      });
-      for (let c = 0; c < kk; c++) if (sw[c] > 0) { cs[c] = { x: sx[c] / sw[c], y: sy[c] / sw[c] }; }
-    }
-    return cs;
-  }
-  // unweighted cost of candidate centroids on the full set
-  function cost(pts, cs) { let s = 0; for (const p of pts) s += Math.min(...cs.map(c => d2(p, c))); return s; }
-
-  function build() {
-    const r = rng(seed * 9301 + 49297);
-    const N = 600;
-    const centers = Array.from({ length: k }, () => ({ x: 0.12 + 0.76 * r(), y: 0.12 + 0.76 * r() }));
-    const pts = Array.from({ length: N }, () => {
-      const c = centers[Math.floor(r() * centers.length)];
-      return { x: c.x + 0.06 * randnFrom(r), y: c.y + 0.06 * randnFrom(r) };
-    });
-    // full-data reference clustering + cost
-    const fullCs = kmeans(pts, pts.map(() => 1), k, 18, rng(777));
-    const fullCost = cost(pts, fullCs);
-
-    // sampling probabilities
-    const mean = pts.reduce((a, p) => ({ x: a.x + p.x / N, y: a.y + p.y / N }), { x: 0, y: 0 });
-    const dist = pts.map(p => d2(p, mean));
-    const sumD = dist.reduce((a, b) => a + b, 0) || 1;
-    const q = pts.map((p, i) => method === "importance" ? (1 / (2 * N) + 0.5 * dist[i] / sumD) : 1 / N);
-
-    // sample m indices with replacement-free-ish (roulette, dedup)
-    const chosen = []; const picked = new Set();
-    let guard = 0;
-    while (chosen.length < m && guard < m * 40) {
-      guard++;
-      let t = r() * q.reduce((a, b) => a + b, 0), idx = 0;
-      for (let i = 0; i < N; i++) { t -= q[i]; if (t <= 0) { idx = i; break; } }
-      if (!picked.has(idx)) { picked.add(idx); chosen.push(idx); }
-    }
-    const cpts = chosen.map(i => pts[i]);
-    const cws = chosen.map(i => 1 / (m * q[i]));
-    // normalize weights to sum N (keeps scale comparable)
-    const wsum = cws.reduce((a, b) => a + b, 0) || 1;
-    const cwsN = cws.map(w => w * N / wsum);
-
-    const coreCs = kmeans(cpts, cwsN, k, 18, rng(777));
-    const coreCost = cost(pts, coreCs);
-    const ratio = coreCost / (fullCost || 1);
-
-    stateRef.current = { pts, fullCs, coreCs, cpts, cws: cwsN, ratio, used: (m / N * 100), N };
-  }
-  _useEffect(() => { build(); setTick(t => t + 1); /* eslint-disable-next-line */ }, [k, m, method, seed]);
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    const st = stateRef.current; if (!st) return;
-    const pad = 30, plot = H - 70;
-    const PX = (x) => pad + x * (W - 2 * pad);
-    const PY = (y) => pad + y * (plot - pad);
-
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("full data (faint)  ·  coreset points sized by weight  ·  centroids compared", pad, 20);
-
-    // all points, colored by nearest full centroid
-    st.pts.forEach(p => {
-      let best = 0, bd = Infinity;
-      st.fullCs.forEach((c, ci) => { const dd = (p.x - c.x) ** 2 + (p.y - c.y) ** 2; if (dd < bd) { bd = dd; best = ci; } });
-      ctx.fillStyle = hexA(PAL[best % PAL.length], 0.14);
-      ctx.beginPath(); ctx.arc(PX(p.x), PY(p.y), 2, 0, 7); ctx.fill();
-    });
-
-    // coreset points sized by weight
-    const maxW = Math.max(...st.cws, 1e-6);
-    st.cpts.forEach((p, i) => {
-      const rr = 2.5 + 5 * (st.cws[i] / maxW);
-      ctx.fillStyle = hexA("#e2e8f0", 0.85);
-      ctx.beginPath(); ctx.arc(PX(p.x), PY(p.y), rr, 0, 7); ctx.fill();
-      ctx.strokeStyle = "rgba(15,23,42,0.7)"; ctx.lineWidth = 1; ctx.stroke();
-    });
-
-    // centroids: full (green ring) vs coreset (purple X)
-    st.fullCs.forEach(c => {
-      ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.arc(PX(c.x), PY(c.y), 8, 0, 7); ctx.stroke();
-    });
-    st.coreCs.forEach(c => {
-      ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2.6;
-      const x = PX(c.x), y = PY(c.y);
-      ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke();
-    });
-
-    // banner
-    ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillStyle = "#a855f7"; ctx.fillText("coreset cost / full cost = " + st.ratio.toFixed(3) + "×", pad, H - 30);
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("using " + st.cpts.length + " of " + st.N + " points (" + st.used.toFixed(1) + "%)", pad, H - 14);
-    ctx.fillStyle = st.ratio < 1.05 ? "#34d399" : "#fbbf24";
-    ctx.fillText(st.ratio < 1.05 ? "≈ matches full clustering" : "drifting from full clustering", pad + 300, H - 30);
-  }
-  function hexA(hex, a) {
-    const n = parseInt(hex.slice(1), 16); const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    return `rgba(${r},${g},${b},${a})`;
-  }
+  const [shape, setShape] = _useState("rare");
+  const [rule, setRule] = _useState("uniform");
+  const [m, setM] = _useState(3);
+  const [draw, setDraw] = _useState(1);
+  const [seed] = _useState(1);
+  const d = _useMemo(() => makeSet(shape, seed), [shape, seed]), one = _useMemo(() => { const r = window.repeatableRandom(draw * 7 + m), s = pickSet(d, rule, SIZES[m], r); return { s, ...solve(d, s, r) }; }, [d, rule, m, draw]);
+  const all = _useMemo(() => Object.fromEntries(Object.keys(RULES).map((k) => [k, SIZES.map((size) => { const r = window.repeatableRandom(size); return Array.from({ length: DRAWS }, () => solve(d, pickSet(d, k, size, r), r).ratio).sort((a, b) => a - b); })])), [d]), bad = all[rule][m].filter((v) => v > 1.5).length / DRAWS;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const S = 392, X = (p) => p[0] * S, Y = (p) => 20 + (1 - p[1]) * S, col = RULES[rule].color; ctx.fillStyle = "rgba(148,163,184,0.05)"; ctx.fillRect(0, 20, S, S); write(`${SIZES[m]} OF 800 POINTS. BIGGER DOTS STAND FOR MORE POINTS`, 0, 11); for (const p of d.P) { ctx.fillStyle = "rgba(148,163,184,0.4)"; ctx.fillRect(X(p) - 1, Y(p) - 1, 2, 2); }
+    one.s.i.forEach((k, j) => { const p = d.P[k]; ctx.fillStyle = col; ctx.globalAlpha = 0.75; ctx.beginPath(); ctx.arc(X(p), Y(p), 1.5 + 1.1 * Math.sqrt(one.s.w[j] * SIZES[m] / 100), 0, 7); ctx.fill(); }); ctx.globalAlpha = 1; d.full.forEach((p) => { ctx.strokeStyle = GREEN; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.arc(X(p), Y(p), 11, 0, 7); ctx.stroke(); }); one.c.forEach((p) => { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.6; ctx.beginPath(); for (const q of [1, -1]) { ctx.moveTo(X(p) - 6, Y(p) - 6 * q); ctx.lineTo(X(p) + 6, Y(p) + 6 * q); } ctx.stroke(); });
+    const lift = (v) => Math.log(Math.min(6, Math.max(1, v))) / Math.log(6); write("40 DRAWS PER SIZE: COST AGAINST ALL POINTS", 424, 11); const a = window.drawAxes(ctx, [458, 28, W - 8, 350], { x: [-0.6, SIZES.length - 0.4], y: [0, 1], xTicks: SIZES.map((_, i) => i), xFmt: (i) => SIZES[i], yTicks: [1, 1.5, 2, 3, 6].map(lift), yFmt: (v) => (v > 0.99 ? "6×+" : Math.round(10 * Math.exp(v * Math.log(6))) / 10 + "×"), xLabel: "points kept" });
+    for (const [q, k] of Object.keys(RULES).entries()) SIZES.forEach((_, i) => all[k][i].forEach((v, j) => { ctx.fillStyle = RULES[k].color; ctx.globalAlpha = k === rule ? 0.6 : 0.14; ctx.beginPath(); ctx.arc(a.sx(i + (q ? 0.18 : -0.18)) + (j % 5 - 2) * 1.6, a.sy(lift(v)), 2.4, 0, 7); ctx.fill(); })); ctx.globalAlpha = 1; ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1.2; ctx.strokeRect(a.sx(m - 0.46), 26, a.sx(m + 0.46) - a.sx(m - 0.46), 326); write("1× is as good as the full data", 458, 396); write(`${Math.round(bad * 100)}% of the draws are bad (over 1.5×)`, 424, 418, bad > 0.05 ? "#f87171" : GREEN, "600 11px JetBrains Mono, monospace");
   });
 
-  const st = stateRef.current;
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// SAMPLING" value={method} onChange={setMethod}
-        options={[{ value: "uniform", label: "Uniform" }, { value: "importance", label: "Importance" }]}
-        help="Uniform picks points at random with equal weight N/m. Importance (lightweight coreset) samples proportional to squared distance from the data mean and reweights by 1/(m·q). It spends the budget on informative points and tracks the full clustering much better." />
-      <Slider label="// CORESET SIZE (m)" min={6} max={120} step={2} value={m} onChange={setM}
-        help="How many points the coreset keeps (out of 600). Shrink it and watch the cost ratio: importance sampling degrades gracefully where uniform falls apart." />
-      <Slider label="// CLUSTERS (k)" min={2} max={6} step={1} value={k} onChange={setK}
-        help="Number of k-means clusters in the data and the model. More clusters need a slightly larger coreset to pin every centroid." />
-      <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW DATA</DemoButton>
+      <SegmentedControl label="// HOW POINTS ARE CHOSEN" value={rule} onChange={setRule} options={Object.entries(RULES).map(([value, o]) => ({ value, label: o.label }))} help="By importance: points far from the center are chosen more often and then count less." />
+      <Slider label="// SIZE OF THE SMALL SET" min={0} max={SIZES.length - 1} step={1} value={m} onChange={setM} help={`Now ${SIZES[m]} points. The steps are ${SIZES.join(", ")}.`} />
+      <SegmentedControl label="// DATA" value={shape} onChange={setShape} options={Object.entries(SHAPES).map(([value, o]) => ({ value, label: o.label }))} />
+      <DemoButton onClick={() => setDraw((v) => v + 1)} primary>DRAW AGAIN</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="COST RATIO" value={st ? st.ratio.toFixed(3) + "×" : "—"} accent={st && st.ratio < 1.05 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="POINTS USED" value={st ? st.used.toFixed(1) + "%" : "—"} accent="#a855f7" />
+        <StatReadout label="POINTS KEPT" value={SIZES[m]} accent="#60a5fa" />
+        <StatReadout label="COST AGAINST ALL POINTS" value={one.ratio.toFixed(2) + "×"} accent={one.ratio < 1.2 ? GREEN : "#f87171"} />
+        <StatReadout label="BAD DRAWS, PURE CHANCE" value={Math.round(100 * all.uniform[m].filter((v) => v > 1.5).length / DRAWS) + "%"} accent={RULES.uniform.color} />
+        <StatReadout label="BAD DRAWS, BY IMPORTANCE" value={Math.round(100 * all.weighted[m].filter((v) => v > 1.5).length / DRAWS) + "%"} accent={RULES.weighted.color} />
       </div>
-      <Legend items={[
-        { color: "#34d399", label: "full-data centroid" },
-        { color: "#a855f7", label: "coreset centroid" },
-        { color: "#e2e8f0", label: "coreset point (size ∝ weight)" },
-      ]} />
+      <Legend items={[{ color: GREEN, label: "centers from all points" }, { color: "#fff", label: "centers from the small set" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Every faint dot is one of 600 data points, and the green rings are the
-        k-means centroids fit on all of them. A coreset throws almost all the data
-        away and keeps a tiny weighted subset, the bright dots sized by weight. Fit
-        weighted k-means on just those and you get the purple centroids. When they
-        sit on top of the green rings the coreset has preserved the answer, and the
-        cost ratio near 1.0&times; says the clustering cost on the full data is
-        essentially unchanged.
+        Clustering a billion points is slow. A <b>coreset</b> is a small set of points with
+        weights that gives nearly the same result. The work is then done on a few hundred
+        points instead of all of them.
       </DemoP>
-      <DemoP>Now shrink CORESET SIZE and flip SAMPLING:</DemoP>
       <DemoUL>
         <DemoLI>
-          Uniform sampling wastes its budget on dense cluster centers and misses the
-          sparse, informative edges, so its centroids wander and the ratio climbs.
+          A set chosen by <b>pure chance</b> often misses small groups. Then their center is
+          simply not found.
         </DemoLI>
         <DemoLI>
-          Importance sampling weights each point by its squared distance from the
-          mean, so the hard points get picked more often.
+          Choosing <b>by importance</b> prefers points that would cost much if they were
+          forgotten, such as those far away from the rest.
         </DemoLI>
         <DemoLI>
-          Those picks are then down-weighted by 1/(m·q) to stay unbiased, which is
-          what keeps the clustering tight with a fraction of the points.
+          To stay fair, points that are chosen more often get a <b>smaller weight</b>. So the
+          small set still stands for the whole.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        On average both can look fine. The difference lies in the <b>bad draws</b>, and in
+        practice you draw only once. If all groups are equally large, importance brings
+        nothing.
+      </DemoP>
     </>
   );
 
@@ -235,12 +119,36 @@ function CoresetDemo() {
   );
 
   return (
-    <DemoLayout title="Coresets"
-      subtitle="Keep a tiny weighted subset of the data that reproduces the full k-means clustering. Compare uniform vs importance sampling and watch the cost ratio as you shrink the subset."
+    <DemoLayout
+      guide={GUIDE} title="Coresets"
+      subtitle="A few well chosen points can stand for a big dataset"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Gray: all 800 points. Bright dots: the small set. Bigger dots stand for more points.","Green circles: the centers from all points. White crosses: the centers from the small set.","Right: 40 draws for every size. Higher means worse."],
+  tries: [
+    { ask: "What goes wrong with pure chance?",
+      set: { "// HOW POINTS ARE CHOSEN": "Pure chance", "// SIZE OF THE SMALL SET": 3, "// DATA": "One rare group" }, do: [], after: 700, check: ["BAD DRAWS, PURE CHANCE > 35"],
+      see: "The small group in the corner has a circle but no cross. About half of the draws are bad.",
+      why: "The group holds 3% of the points. Among 24 random points there is often none of them." },
+    { ask: "Does importance help?",
+      set: { "// HOW POINTS ARE CHOSEN": "By importance", "// SIZE OF THE SMALL SET": 3, "// DATA": "One rare group" }, do: [], after: 700, check: ["BAD DRAWS, BY IMPORTANCE < 20", "COST AGAINST ALL POINTS < 1.5"],
+      see: "All four groups are found. Only about one draw in ten is bad.",
+      why: "Points far from the center are chosen more often. To be fair, each of them then counts less." },
+    { ask: "Is it always worth it?",
+      set: { "// HOW POINTS ARE CHOSEN": "Pure chance", "// SIZE OF THE SMALL SET": 3, "// DATA": "Equal groups" }, do: [], after: 700, check: ["BAD DRAWS, PURE CHANCE < 15"],
+      see: "Pure chance is almost as good.",
+      why: "No group is easy to miss. Clever sampling protects against rare things. Without them, simple is fine." },
+  ],
+  math: [String.raw`\Big|\sum_{x \in S} w_x\, d(x, C)^2 - \sum_{x \in X} d(x, C)^2\Big| \le \varepsilon \sum_{x \in X} d(x, C)^2, \qquad w_x = \frac{1}{m\, q(x)}`, "S is the small set with m points, X all points, and q the chance of being chosen. The cost must be nearly right for every choice of centers C, not only for the best."],
+  trap: "Judging a method by its average draw. The mean can look fine although one draw in ten loses a whole group.",
+  say: "The needed size depends on the number of centers and the error, not on the number of points. Coresets can be merged, so they work for streams and on many machines.",
+};
 
 window.mountDemo(<CoresetDemo />);

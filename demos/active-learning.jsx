@@ -8,221 +8,83 @@
 // reaches high accuracy with far fewer labels — the core promise of active
 // learning — because boundary-straddling points are the most informative.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const NPOOL = 180, CAP = 60, NRAND = 10;
-const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
-const rng = () => (__rng = __rng || window.repeatableRandom());
-function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-
-const dx = (x) => 30 + ((x + 3.2) / 6.4) * (W - 60);
-const dy = (y) => 44 + ((2.6 - y) / 5.2) * 256;
-
-function fitLR(pts) {                       // logistic regression by GD
-  let w0 = 0, w1 = 0, b = 0;
-  if (pts.length < 2) return { w0, w1, b };
-  const lr = 0.4;
-  for (let it = 0; it < 250; it++) {
-    let g0 = 0, g1 = 0, gb = 0;
-    pts.forEach(p => { const pr = sigmoid(w0 * p.x + w1 * p.y + b) - p.label; g0 += pr * p.x; g1 += pr * p.y; gb += pr; });
-    const n = pts.length; w0 -= lr * g0 / n; w1 -= lr * g1 / n; b -= lr * gb / n;
-  }
-  return { w0, w1, b };
+const W = 720, H = 430, MOST = 42, RUNS = 12, POOL = 240, BLUE = "#60a5fa", VIOLET = "#c084fc", GREEN = "#34d399";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, sigmoid = (v) => 1 / (1 + Math.exp(-v));
+const RULES = { unsure: { label: "Most unsure", color: "#fbbf24" }, random: { label: "Random", color: "#94a3b8" }, sure: { label: "Most sure", color: "#f87171" } };
+// Two classes with a curved border. Points close to it can belong to either.
+const point = (r, mix) => { const x = [2.4 * (2 * r() - 1), 2 * (2 * r() - 1)]; return { x, y: x[1] < 0.6 * x[0] * x[0] - 0.9 + mix * gauss(r) ? 1 : 0 }; };
+const feat = (x) => [1, x[0], x[1], x[0] * x[0], x[1] * x[1], x[0] * x[1]], score = (w, x) => feat(x).reduce((s, v, i) => s + v * w[i], 0);
+function fitModel(L) { let w = new Array(6).fill(0); for (let it = 0; it < 150; it++) { const g = w.map((v) => 0.01 * v); for (const p of L) { const f = feat(p.x), e = sigmoid(score(w, p.x)) - p.y; f.forEach((v, i) => { g[i] += e * v; }); } w = w.map((v, i) => v - 1.2 / Math.max(2, L.length) * g[i]); } return w; }
+function race(rule, seed, mix) {
+  const r = window.repeatableRandom(seed), pool = Array.from({ length: POOL }, () => point(r, mix)), test = Array.from({ length: 400 }, () => point(r, mix)), L = [pool.find((p) => p.y === 1), pool.find((p) => p.y === 0)], steps = [];
+  while (L.length <= MOST) { const w = fitModel(L), left = pool.filter((p) => !L.includes(p)), s = (p) => Math.abs(score(w, p.x)), next = rule === "random" ? left[(r() * left.length) | 0] : left.reduce((a, b) => ((rule === "unsure" ? s(b) < s(a) : s(b) > s(a)) ? b : a)); steps.push({ w, n: L.length, acc: test.filter((p) => (score(w, p.x) > 0) === !!p.y).length / test.length, next }); L.push(next); } return { pool, L, steps };
 }
 
 function ActiveLearningDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
-  const [overlap, setOverlap] = _useState(0.9);
-  const [batch, setBatch] = _useState(1);
+  const [rule, setRule] = _useState("unsure");
+  const [n, setN] = _useState(12);
+  const [mix, setMix] = _useState(0.15);
+  const [seed, setSeed] = _useState(1);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-  const st = _useRef(null);
-
-  function build() {
-    rng().restart();
-    const pool = [];
-    for (let i = 0; i < NPOOL; i++) {
-      const c = i < NPOOL / 2 ? 0 : 1;
-      const cx = c === 0 ? -1.1 : 1.1;
-      pool.push({ x: cx + overlap * randn(), y: overlap * randn() * 1.1, label: c });
-    }
-    // shared seed: one labeled point per class
-    const seedA = pool.findIndex(p => p.label === 0), seedB = pool.findIndex(p => p.label === 1);
-    const w0 = fitLR([pool[seedA], pool[seedB]]);
-    // One random learner can get lucky, so the baseline is the average of NRAND of them.
-    st.current = { pool, A: new Set([seedA, seedB]), wA: w0, hist: [],
-      Rs: Array.from({ length: NRAND }, () => new Set([seedA, seedB])), wRs: new Array(NRAND).fill(w0) };
-    record();
-  }
-  function acc(w) {
-    const s = st.current; let c = 0;
-    s.pool.forEach(p => { const pred = (w.w0 * p.x + w.w1 * p.y + w.b) > 0 ? 1 : 0; if (pred === p.label) c++; });
-    return c / s.pool.length;
-  }
-  function record() { const s = st.current; s.hist.push({ n: s.A.size, accA: acc(s.wA), accR: s.wRs.reduce((a, w) => a + acc(w), 0) / NRAND }); }
-
-  function step() {
-    const s = st.current; if (!s || s.A.size >= CAP) return;
-    for (let b = 0; b < batch && s.A.size < CAP; b++) {
-      // ACTIVE: most uncertain unlabeled point under current boundary
-      let best = -1, bestM = Infinity;
-      for (let i = 0; i < s.pool.length; i++) {
-        if (s.A.has(i)) continue;
-        const m = Math.abs(s.wA.w0 * s.pool[i].x + s.wA.w1 * s.pool[i].y + s.wA.b);
-        if (m < bestM) { bestM = m; best = i; }
-      }
-      if (best >= 0) s.A.add(best);
-      // RANDOM: a random unlabeled point, for each of the baseline learners
-      for (const R of s.Rs) {
-        const unl = []; for (let i = 0; i < s.pool.length; i++) if (!R.has(i)) unl.push(i);
-        if (unl.length) R.add(unl[(rng()() * unl.length) | 0]);
-      }
-    }
-    s.wA = fitLR([...s.A].map(i => s.pool[i]));
-    s.wRs = s.Rs.map(R => fitLR([...R].map(i => s.pool[i])));
-    record();
-  }
-
-  _useEffect(() => { build(); force(x => x + 1); /* eslint-disable-next-line */ }, [overlap]);
+  const one = _useMemo(() => race(rule, seed, mix), [rule, seed, mix]), now = one.steps[n - 2], mean = _useMemo(() => Object.fromEntries(Object.keys(RULES).map((k) => { const all = Array.from({ length: RUNS }, (_, i) => race(k, i + 1, mix).steps); return [k, all[0].map((_, i) => all.reduce((s, a) => s + a[i].acc, 0) / RUNS)]; })), [mix]), goal = Math.min(0.92, Math.max(...mean.random) - 0.01), need = (k) => { const i = mean[k].findIndex((v) => v >= goal); return i < 0 ? "over " + MOST : i + 2; };
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (n < MOST) setN(n + 1); else setRunning(false); }, 220); return () => clearTimeout(t); }, [running, n]);
 
   _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => {
-      if (now - lastRef.current >= 420) { lastRef.current = now; step(); if (st.current.A.size >= CAP) setRunning(false); force(x => x + 1); }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, batch]);
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const s = st.current; if (!s) return;
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("ACTIVE LEARNER  ·  small = unlabeled, solid = labeled, ring = next", 20, 24);
-
-    // unlabeled points colored by active prediction
-    s.pool.forEach((p, i) => {
-      if (s.A.has(i)) return;
-      const pred = (s.wA.w0 * p.x + s.wA.w1 * p.y + s.wA.b) > 0 ? 1 : 0;
-      ctx.fillStyle = pred === 1 ? "rgba(168,85,247,0.28)" : "rgba(96,165,250,0.28)";
-      ctx.beginPath(); ctx.arc(dx(p.x), dy(p.y), 3, 0, Math.PI * 2); ctx.fill();
-    });
-    // decision boundary (active): w0 x + w1 y + b = 0
-    if (Math.abs(s.wA.w1) > 1e-3) {
-      const yAt = (x) => -(s.wA.w0 * x + s.wA.b) / s.wA.w1;
-      ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.lineWidth = 1.5;
-      // Clipped: a steep boundary otherwise runs down through the chart below.
-      ctx.save(); ctx.beginPath(); ctx.rect(20, 34, W - 40, 262); ctx.clip();
-      ctx.beginPath(); ctx.moveTo(dx(-3.2), dy(yAt(-3.2))); ctx.lineTo(dx(3.2), dy(yAt(3.2))); ctx.stroke(); ctx.restore();
-    }
-    // labeled points (active) — true class, solid
-    s.A.forEach(i => {
-      const p = s.pool[i];
-      ctx.fillStyle = p.label === 1 ? "#a855f7" : "#60a5fa";
-      ctx.beginPath(); ctx.arc(dx(p.x), dy(p.y), 5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(15,23,42,0.8)"; ctx.lineWidth = 1; ctx.stroke();
-    });
-    // next pick ring
-    if (s.A.size < CAP) {
-      let best = -1, bestM = Infinity;
-      for (let i = 0; i < s.pool.length; i++) { if (s.A.has(i)) continue; const m = Math.abs(s.wA.w0 * s.pool[i].x + s.wA.w1 * s.pool[i].y + s.wA.b); if (m < bestM) { bestM = m; best = i; } }
-      if (best >= 0) { const p = s.pool[best]; ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(dx(p.x), dy(p.y), 9, 0, Math.PI * 2); ctx.stroke(); }
-    }
-
-    // learning curve
-    const cY = 318, cH = H - cY - 16, cX = 30, cW = W - 60;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("ACCURACY vs LABELS  ·  active (blue) vs average of 10 random (slate)", cX, cY - 6);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(cX, cY, cW, cH);
-    const xOf = (n) => cX + (n / CAP) * cW;
-    const yOf = (a) => cY + cH - ((a - 0.5) / 0.5) * (cH - 8) - 4;  // 0.5..1
-    [0.5, 0.75, 1].forEach(v => { ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.beginPath(); ctx.moveTo(cX, yOf(v)); ctx.lineTo(cX + cW, yOf(v)); ctx.stroke(); });
-    const plot = (key, color) => {
-      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.beginPath();
-      s.hist.forEach((h, i) => { const x = xOf(h.n), y = yOf(h[key]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke();
-    };
-    if (s.hist.length > 1) { plot("accR", "rgba(148,163,184,0.8)"); plot("accA", "#60a5fa"); }
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("50%", cX + 2, yOf(0.5) - 2); ctx.fillText("100%", cX + 2, yOf(1) + 10);
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const S = 396, HH = 330, X = (v) => (v + 2.4) / 4.8 * S, Y = (v) => 20 + (2 - v) / 4 * HH; write("PALE: NO LABEL YET. BRIGHT: LABELED. SHADING: WHAT THE MODEL BELIEVES", 0, 11); for (let i = 0; i < 44; i++) for (let j = 0; j < 36; j++) { const p = sigmoid(score(now.w, [-2.4 + 4.8 * (i + 0.5) / 44, 2 - 4 * (j + 0.5) / 36])); ctx.fillStyle = p > 0.5 ? `rgba(192,132,252,${0.05 + 0.3 * (p - 0.5)})` : `rgba(96,165,250,${0.05 + 0.3 * (0.5 - p)})`; ctx.fillRect(i * S / 44, 20 + j * HH / 36, S / 44 + 0.5, HH / 36 + 0.5); }
+    const L = new Set(one.L.slice(0, n)); for (const p of one.pool) { const on = L.has(p); ctx.fillStyle = on ? (p.y ? VIOLET : BLUE) : "rgba(203,213,225,0.32)"; ctx.beginPath(); ctx.arc(X(p.x[0]), Y(p.x[1]), on ? 5 : 2.4, 0, 7); ctx.fill(); if (on) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke(); } } ctx.strokeStyle = RULES[rule].color; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(X(now.next.x[0]), Y(now.next.x[1]), 10, 0, 7); ctx.stroke();
+    write("ring: the next question", 0, 366, RULES[rule].color); write(`This run: ${pct(now.acc)} right with ${n} labels`, 0, 392, "#e2e8f0", "600 12px JetBrains Mono, monospace");
+    write("RIGHT ON NEW POINTS, AVERAGE OF 12 RUNS", 430, 11); const a = window.drawAxes(ctx, [466, 26, W - 8, 260], { x: [2, MOST], y: [0.4, 1], xTicks: [2, 10, 20, 30, 42], yTicks: [0.4, 0.6, 0.8, 1], yFmt: pct, xLabel: "labels" }); for (const k of Object.keys(RULES)) { ctx.strokeStyle = RULES[k].color; ctx.globalAlpha = k === rule ? 1 : 0.5; ctx.lineWidth = k === rule ? 2.6 : 1.5; ctx.beginPath(); mean[k].forEach((v, i) => ctx.lineTo(a.sx(i + 2), a.sy(v))); ctx.stroke(); } ctx.globalAlpha = 1; ctx.fillStyle = RULES[rule].color; ctx.beginPath(); ctx.arc(a.sx(n), a.sy(mean[rule][n - 2]), 5.5, 0, 7); ctx.fill();
+    write(`LABELS NEEDED FOR ${pct(goal)}`, 430, 306); Object.keys(RULES).forEach((k, i) => { const y = 318 + i * 28, v = need(k), q = typeof v === "number" ? v : MOST; write(RULES[k].label, 430, y + 14, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(510, y, 150, 19); ctx.fillStyle = RULES[k].color; ctx.fillRect(510, y, 150 * q / MOST, 19); write(v, 666, y + 14, "#e2e8f0", "600 11px JetBrains Mono, monospace"); });
   });
 
-  const s = st.current;
-  const accA = s ? (s.hist.length ? s.hist[s.hist.length - 1].accA : 0) : 0;
-  const accR = s ? (s.hist.length ? s.hist[s.hist.length - 1].accR : 0) : 0;
-  const nLab = s ? s.A.size : 0;
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CLASS OVERLAP" min={0.5} max={1.6} step={0.1} value={overlap} onChange={setOverlap} tone="violet"
-        help="How much the two classes bleed into each other. More overlap makes the boundary genuinely fuzzy, and that is where the edge of active learning over random is largest, because it spends labels exactly on the ambiguous middle." />
-      <Slider label="// LABELS / STEP" min={1} max={5} step={1} value={batch} onChange={setBatch}
-        help="How many points each learner labels per step. Batch mode is realistic (you annotate in batches), though greedily picking several near the same spot is why real batch active learning adds diversity." />
-      <DemoButton onClick={() => { if (s && s.A.size >= CAP) build(); setRunning(r => !r); }} primary>{running ? "PAUSE" : (s && s.A.size >= CAP ? "RESTART" : "RUN")}</DemoButton>
-      <DemoButton onClick={() => { step(); force(x => x + 1); }}>STEP</DemoButton>
-      <DemoButton onClick={() => { rng().next(); build(); force(x => x + 1); }}>NEW DATA</DemoButton>
+      <DemoButton onClick={() => { if (!running && n >= MOST) setN(2); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "ASK FOR MORE LABELS"}</DemoButton>
+      <SegmentedControl label="// WHICH POINT TO ASK ABOUT" value={rule} onChange={setRule} options={Object.entries(RULES).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// LABELS SO FAR" min={2} max={MOST} step={1} value={n} onChange={(v) => { setRunning(false); setN(v); }} />
+      <Slider label="// HOW MUCH THE CLASSES MIX" min={0} max={1.2} step={0.05} value={mix} onChange={setMix} tone="violet" help="Near the border, points can belong to either class. A large value makes the border itself unclear." />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW DATA</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="LABELS" value={nLab + "/" + CAP} />
-        <StatReadout label="ACTIVE ACC" value={(accA * 100).toFixed(0) + "%"} accent="#60a5fa" />
+        <StatReadout label="THIS RULE, ON AVERAGE" value={Math.round(mean[rule][n - 2] * 100) + "%"} accent={RULES[rule].color} />
+        <StatReadout label="RANDOM, ON AVERAGE" value={Math.round(mean.random[n - 2] * 100) + "%"} accent="#94a3b8" />
+        <StatReadout label="LABELS NEEDED, MOST UNSURE" value={need("unsure")} accent={RULES.unsure.color} />
+        <StatReadout label="LABELS NEEDED, RANDOM" value={need("random")} accent="#94a3b8" />
       </div>
-      <StatReadout label="RANDOM ACC" value={(accR * 100).toFixed(0) + "%"} accent="#94a3b8" />
-      <Legend items={[
-        { color: "#60a5fa", label: "class 0 / active" },
-        { color: "#a855f7", label: "class 1" },
-        { color: "#fbbf24", label: "next label (most uncertain)" },
-        { color: "#94a3b8", label: "random baseline" },
-      ]} />
+      <Legend items={Object.values(RULES).map((o) => ({ color: o.color, label: o.label.toLowerCase() }))} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        The expensive thing in supervised ML is rarely compute. It is labels. Active
-        learning asks the model to choose what to label next, and the cheapest useful
-        rule is uncertainty sampling: label the point the model is least sure about,
-        which here is the unlabeled point sitting closest to the decision boundary,
-        the yellow ring.
+        Data is often cheap, but labels are not. A doctor has to look at every X-ray. In{" "}
+        <b>active learning</b>, the model chooses which example it wants to have labeled next.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Each round both learners fit the same logistic boundary on their labeled
-          sets. The blue one picks by uncertainty. The slate line is the average of
-          ten learners that pick at random, so luck does not decide the race.
+          The simplest rule: ask about the point at which the model is <b>most unsure</b>. It
+          lies close to the border between the classes.
         </DemoLI>
         <DemoLI>
-          Watch the race at the bottom. Active typically reaches by about 15 labels
-          the accuracy random needs 60 for, because every label it spends pins down
-          the ambiguous middle instead of re-confirming points deep inside a class.
+          Labels deep inside a class only confirm what the model already <b>believes</b>.
         </DemoLI>
         <DemoLI>
-          Push <b>CLASS OVERLAP</b> past 1.2 and the advantage disappears. The points
-          nearest the boundary are now mostly noise, so asking about the most uncertain
-          ones stops being informative. That is the classic failure of uncertainty
-          sampling.
+          After every label the model is trained again, and the border moves a little.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        If the classes mix strongly, the points at the border are partly luck. Then the rule
+        spends its questions on answers that teach little. And the labeled set is no longer a
+        fair sample, so keep a random test set aside.
+      </DemoP>
     </>
   );
 
@@ -256,12 +118,36 @@ function ActiveLearningDemo() {
   );
 
   return (
-    <DemoLayout title="Active Learning"
-      subtitle="Labels are expensive, so let the model pick what to label. Uncertainty sampling races random labeling and reaches high accuracy with far fewer labels."
+    <DemoLayout
+      guide={GUIDE} title="Active Learning"
+      subtitle="Let the model choose what it wants to learn next"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Pale points have no label yet. Bright ones have been labeled.","The ring marks the next question. The shading shows what the model believes.","Right: how good each rule is on average, and how many labels it needs."],
+  tries: [
+    { ask: "Does asking about doubtful points help?",
+      set: { "// WHICH POINT TO ASK ABOUT": "Most unsure", "// LABELS SO FAR": 42, "// HOW MUCH THE CLASSES MIX": 0.15 }, do: [], after: 900, check: ["LABELS NEEDED, MOST UNSURE < 21", "LABELS NEEDED, RANDOM > 21"],
+      see: "The labeled points line up along the border. The rule needs about a quarter fewer labels than chance.",
+      why: "Points near the border decide where it runs. Points far away only confirm what is known." },
+    { ask: "What if it asks where it is sure?",
+      set: { "// WHICH POINT TO ASK ABOUT": "Most sure", "// LABELS SO FAR": 42, "// HOW MUCH THE CLASSES MIX": 0.15 }, do: [], after: 900, check: ["THIS RULE, ON AVERAGE < 85", "RANDOM, ON AVERAGE > 90"],
+      see: "All questions go to the outer corners. After 42 labels it is far behind chance.",
+      why: "The answers bring no news. This is why the choice of the points matters more than their number." },
+    { ask: "When does the trick fail?",
+      set: { "// WHICH POINT TO ASK ABOUT": "Most unsure", "// LABELS SO FAR": 20, "// HOW MUCH THE CLASSES MIX": 1 }, do: [], after: 900, check: ["LABELS NEEDED, MOST UNSURE > 30"],
+      see: "Chance is now just as good, or better.",
+      why: "Near the border the labels themselves are partly luck. The model keeps asking questions that have no clear answer." },
+  ],
+  math: [String.raw`x^* = \arg\max_{x \in U} H\big(p(y \mid x)\big), \qquad H(p) = -\sum_y p_y \log p_y`, "From the unlabeled points U, take the one with the largest entropy H, which is the largest doubt. With two classes, this is the point closest to 50%."],
+  trap: "Measuring the model on the points it chose itself. They are all hard ones. Keep a separate random test set.",
+  say: "Uncertainty sampling is the baseline. In batches, choose points that are also different from each other. At the very start, random points are often better, because the model does not yet know what it does not know.",
+};
 
 window.mountDemo(<ActiveLearningDemo />);
