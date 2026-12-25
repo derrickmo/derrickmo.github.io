@@ -10,7 +10,7 @@ const {
 } = window;
 
 const S = 28, C1 = 6, C2 = 12, K = 3, NCLS = 3;
-const W = 460, H = 430;
+const W = 720, H = 276;
 const NAMES = ["Disc", "Square", "Triangle"];
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1e6) / 1e6; }; }
@@ -149,6 +149,7 @@ function GradCamDemo() {
   const randomP = _useRef(initParams(999));
   const dataRef = _useRef({ train: [], test: [] });
   const curRef = _useRef(null);
+  const histRef = _useRef([]);
   const [epoch, setEpoch] = _useState(0);
   const [busy, setBusy] = _useState(false);
   const [which, setWhich] = _useState("trained");
@@ -170,7 +171,7 @@ function GradCamDemo() {
     const cls = explain === "predicted" ? pred : s.cls;
     const cam = gradcam(p, f, cls);
 
-    const panel = 200, cell = panel / S;
+    const panel = 246, cell = panel / S;
     // input
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const g = Math.round(s.img[y * S + x] * 255);
@@ -178,7 +179,7 @@ function GradCamDemo() {
       ctx.fillRect(x * cell, 22 + y * cell, cell + 0.5, cell + 0.5);
     }
     // overlay
-    const ox = panel + 24, cs = panel / f.h;
+    const ox = panel + 14, cs = panel / f.h;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const g = Math.round(s.img[y * S + x] * 160);
       ctx.fillStyle = `rgb(${g},${g},${g})`;
@@ -195,24 +196,15 @@ function GradCamDemo() {
     ctx.strokeStyle = "rgba(52,211,153,0.85)"; ctx.lineWidth = 1.5;
     ctx.strokeRect(ox + s.box.x0 * cell, 22 + s.box.y0 * cell, (s.box.x1 - s.box.x0) * cell, (s.box.y1 - s.box.y0) * cell);
 
-    ctx.fillStyle = "#e6edfb"; ctx.font = "11px JetBrains Mono, monospace";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("INPUT", 0, 14);
-    ctx.fillText(`GRAD-CAM for "${NAMES[cls]}"`, ox, 14);
+    ctx.fillText(`WHERE IT SEES "${NAMES[cls].toUpperCase()}"`, ox, 14);
 
-    // class bars
-    const by = 22 + panel + 22;
-    ctx.font = "11px JetBrains Mono, monospace";
-    for (let k = 0; k < NCLS; k++) {
-      const y = by + k * 22;
-      ctx.fillStyle = k === s.cls ? "#34d399" : "#8fa3c8";
-      ctx.fillText(NAMES[k].padEnd(9), 0, y + 10);
-      ctx.fillStyle = k === pred ? "#c084fc" : "rgba(148,163,184,0.35)";
-      ctx.fillRect(80, y, Math.max(1, pr[k] * 240), 13);
-      ctx.fillStyle = "#e6edfb";
-      ctx.fillText(`${(pr[k] * 100).toFixed(0)}%`, 330, y + 10);
-    }
-    ctx.fillStyle = "#8fa3c8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("green = true class · violet bar = prediction · green box = where the shape is", 0, by + 78);
+    // class probabilities, and accuracy per epoch
+    const bx = 530; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8"; ctx.fillText("WHAT THE NETWORK SAYS", bx, 14);
+    for (let k = 0; k < NCLS; k++) { const y = 28 + k * 24; ctx.fillStyle = k === s.cls ? "#34d399" : "#94a3b8"; ctx.fillText(NAMES[k], bx, y + 10); ctx.fillStyle = k === pred ? "#c084fc" : "rgba(148,163,184,0.35)"; ctx.fillRect(bx + 56, y, Math.max(1, pr[k] * 96), 13); ctx.fillStyle = "#e6edfb"; ctx.fillText((pr[k] * 100).toFixed(0) + "%", bx + 158, y + 10); }
+    const h = histRef.current, a = window.drawAxes(ctx, [bx + 26, 132, 712, 238], { x: [0, Math.max(6, h.length - 1)], y: [0, 1], xTicks: [0, Math.max(6, h.length - 1)], yTicks: [0, 1 / 3, 1], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "epochs", yLabel: "TEST ACCURACY" });
+    ctx.strokeStyle = ctx.fillStyle = "#fbbf24"; ctx.lineWidth = 1.8; ctx.beginPath(); h.forEach((v, i) => (i ? ctx.lineTo(a.sx(i), a.sy(v)) : ctx.moveTo(a.sx(i), a.sy(v)))); ctx.stroke(); h.forEach((v, i) => { ctx.beginPath(); ctx.arc(a.sx(i), a.sy(v), 2.4, 0, 7); ctx.fill(); });
 
     const mass = massInBox(cam, f.h, s.box);
     const boxFrac = ((s.box.x1 - s.box.x0 + 1) * (s.box.y1 - s.box.y0 + 1)) / (S * S);
@@ -227,6 +219,7 @@ function GradCamDemo() {
       if (f.logits.indexOf(Math.max(...f.logits)) === s.cls) ok++;
     }
     setStats((st) => ({ ...st, acc: ok / Math.max(1, dataRef.current.test.length) }));
+    histRef.current.push(ok / Math.max(1, dataRef.current.test.length));
   }
 
   // Incremental, and STARTED BY THE READER. One epoch per tick keeps the page
@@ -250,13 +243,13 @@ function GradCamDemo() {
   }
   function reset() {
     trained.current = initParams(Math.floor(Math.random() * 1e6));
-    setEpoch(0); evaluate(); draw();
+    histRef.current = []; setEpoch(0); evaluate(); draw();
   }
 
   _useEffect(() => {
     const cv = canvasRef.current;
     dprRef.current = window.sizeCanvas(cv, W, H);
-    rand = rng(17);
+    rand = rng(17); histRef.current = [];
     dataRef.current = { train: Array.from({ length: 700 }, sample), test: Array.from({ length: 150 }, sample) };
     curRef.current = sample();
     evaluate(); draw();
@@ -271,7 +264,7 @@ function GradCamDemo() {
       <DemoButton onClick={newSample}>NEW IMAGE</DemoButton>
       <DemoButton onClick={reset}>RESET WEIGHTS</DemoButton>
       <SegmentedControl label="// WEIGHTS" value={which} onChange={setWhich}
-        options={[{ value: "trained", label: "Trained" }, { value: "random", label: "Randomised" }]}
+        options={[{ value: "trained", label: "Trained" }, { value: "random", label: "Randomized" }]}
         help="The Adebayo sanity check. Swap in an untrained network of the SAME architecture: if the heatmap barely changes, the method is reading the image rather than the model, and it is telling you nothing about what the network learned." />
       <SegmentedControl label="// EXPLAIN CLASS" value={explain} onChange={setExplain}
         options={[{ value: "predicted", label: "Predicted" }, { value: "true", label: "True" }]}
@@ -279,7 +272,8 @@ function GradCamDemo() {
       <StatReadout label="EPOCHS TRAINED" value={String(epoch)} accent="#fbbf24" />
       <StatReadout label="TEST ACCURACY" value={`${(stats.acc * 100).toFixed(1)}%`} accent="#34d399" />
       <StatReadout label="PREDICTION" value={`${NAMES[stats.pred]} ${(stats.conf * 100).toFixed(0)}%`} accent="#c084fc" />
-      <StatReadout label="HEATMAP MASS ON SHAPE" value={`${(stats.mass * 100).toFixed(0)}% (shape is ${(stats.box * 100).toFixed(0)}% of image)`} accent="#60a5fa" />
+      <StatReadout label="HEAT ON THE SHAPE" value={(stats.mass * 100).toFixed(0) + "%"} accent="#60a5fa" />
+      <StatReadout label="BY CHANCE" value={(stats.box * 100).toFixed(0) + "%"} accent="#94a3b8" />
       <Legend items={[{ color: "#34d399", label: "TRUE SHAPE" }, { color: "#c084fc", label: "PREDICTED" }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
         Look at the map before you press train. Then after.
@@ -353,12 +347,36 @@ function GradCamDemo() {
   );
 
   return (
-    <DemoLayout title="Grad-CAM"
-      subtitle="Train a small CNN here, then ask it where it looked, and check that the answer is about the model."
+    <DemoLayout
+      guide={GUIDE} title="Grad-CAM"
+      subtitle="Train a small network, then ask it where it looked. First check that the answer is about the network at all."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/grad-cam/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "A small CNN is trained on this page. The middle picture shows where it found evidence for its answer, from blue to red. The green frame is where the shape really is.",
+  tries: [
+    { ask: "Look at the map before training. What does it tell you?",
+      set: {  }, do: [], after: 500, check: ["TEST ACCURACY < 40%", "HEAT ON THE SHAPE < 60%"],
+      see: "It already lights up near the shape, although the network is only guessing.",
+      why: "Random filters also react to bright edges. A nice heatmap alone does not prove that a model has learned anything." },
+    { ask: "Train it for six epochs.",
+      set: {  }, do: ["TRAIN THE NETWORK"], after: 5500, check: ["TEST ACCURACY > 70%", "HEAT ON THE SHAPE > 70%"],
+      see: "Accuracy rises to about 80% and most of the heat now lies on the shape.",
+      why: "The map weights each feature map by how much it raises the score of the class. After training, the useful maps react to the object." },
+    { ask: "After training, swap in a random network. Does the map change?",
+      set: { "// WEIGHTS": "Randomized" }, do: ["TRAIN THE NETWORK"], after: 5500, check: ["HEAT ON THE SHAPE < 80%"],
+      see: "Yes, it becomes worse. That is the behavior you want.",
+      why: "This is a sanity check. Some popular saliency methods give almost the same picture for a random network. They show edges, not what the model uses." },
+  ],
+  math: [String.raw`L^c=\text{ReLU}\Big(\sum_k\alpha_k^c A^k\Big),\qquad \alpha_k^c=\frac1Z\sum_{i,j}\frac{\partial y^c}{\partial A^k_{ij}}`, "Average the gradient of the class score over each feature map, use it as the weight of that map, add up and keep the positive part."],
+  trap: "Taking the map as proof of a correct reason. It shows where, not why, and it is as coarse as the last convolutional layer.",
+  say: "Grad-CAM weights the last convolutional maps by the average gradient of the class score. It is cheap, needs no retraining and depends on the class. I use it to find shortcuts, such as a model that looks at the snow instead of the wolf. I always run the random-weights check.",
+};
 
 window.mountDemo(<GradCamDemo />);

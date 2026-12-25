@@ -5,114 +5,71 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, Toggle, DemoButton, StatReadout, ControlGroup, Legend,
 } = window;
 
-const W = 168, H = 132, SCALE = 2.1;
+const W = 168, H = 96, K = 4;
 
-// fixed random texture T(x,y) = sum of sinusoids, normalized to [0,1]
-function makeTexture() {
-  const comps = [];
-  let seed = 12345;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  for (let k = 0; k < 6; k++) {
-    const ang = rnd() * Math.PI, freq = 0.05 + rnd() * 0.16;
-    comps.push({ fx: Math.cos(ang) * freq, fy: Math.sin(ang) * freq, ph: rnd() * Math.PI * 2, a: 0.5 + rnd() * 0.5 });
+// Patterns to move. Spots change brightness in every direction; stripes only across their length.
+function makeTexture(kind) {
+  if (kind === "stripes") { const a = 1.44, f = 0.42; return (x, y) => 0.5 + 0.42 * Math.sin(f * (Math.cos(a) * x + Math.sin(a) * y)); }
+  const comps = [], rnd = window.repeatableRandom(12);
+  for (let k = 0; k < 9; k++) { const ang = rnd() * Math.PI, freq = 0.14 + rnd() * 0.3; comps.push({ fx: Math.cos(ang) * freq, fy: Math.sin(ang) * freq, ph: rnd() * Math.PI * 2 }); }
+  return (x, y) => { let v = 0; for (const c of comps) v += Math.sin(c.fx * x + c.fy * y + c.ph); return 0.5 + 0.5 * Math.tanh(v / 2.6); };
+}
+const halve = ({ b, w, h }) => { const W2 = w >> 1, H2 = h >> 1, o = new Float32Array(W2 * H2); for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) { const i = 2 * y * w + 2 * x; o[y * W2 + x] = (b[i] + b[i + 1] + b[i + w] + b[i + w + 1]) / 4; } return { b: o, w: W2, h: H2 }; };
+const smp = ({ b, w, h }, x, y) => { x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y)); const i = x | 0, j = y | 0, u = x - i, v = y - j, k = j * w + i; return (b[k] * (1 - u) + b[k + 1] * u) * (1 - v) + (b[k + w] * (1 - u) + b[k + w + 1] * u) * v; };
+// One Lucas-Kanade step around (gx, gy), starting from the guess (u0, v0).
+function lk(A, B, gx, gy, win, u0, v0) {
+  let a = 0, b = 0, c = 0, p = 0, q = 0;
+  for (let dy = -win; dy <= win; dy++) for (let dx = -win; dx <= win; dx++) {
+    const x = gx + dx, y = gy + dy; if (x < 1 || y < 1 || x >= A.w - 1 || y >= A.h - 1) continue; const i = y * A.w + x;
+    const Ix = (A.b[i + 1] - A.b[i - 1]) / 2, Iy = (A.b[i + A.w] - A.b[i - A.w]) / 2, It = smp(B, x + u0, y + v0) - A.b[i];
+    a += Ix * Ix; b += Ix * Iy; c += Iy * Iy; p += Ix * It; q += Iy * It;
   }
-  let amp = 0; for (const c of comps) amp += c.a;
-  return (x, y) => {
-    let v = 0; for (const c of comps) v += c.a * Math.sin(c.fx * x + c.fy * y + c.ph);
-    return 0.5 + 0.5 * (v / amp);
-  };
+  a += 1e-4; c += 1e-4;                       // keeps the system solvable; picks the shortest answer when there are many
+  const det = a * c - b * b; return [u0 + (-p * c + q * b) / det, v0 + (-q * a + p * b) / det];
 }
 
 function OpticalFlowDemo() {
   const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
 
   const [speed, setSpeed] = _useState(1.6);
   const [angle, setAngle] = _useState(25);   // degrees
-  const [win, setWin] = _useState(5);         // LK window radius
+  const [win, setWin] = _useState(6);         // LK window radius
   const [showDiff, setShowDiff] = _useState(false);
+  const [kind, setKind] = _useState("spots");
+  const [pyr, setPyr] = _useState(false);
+  const [mean, setMean] = _useState([0, 0]);
   // A11Y-0002: this loop starts on its own, so it starts PAUSED when the reader
   // has asked for reduced motion. The PLAY control is right there either way.
   const [playing, setPlaying] = _useState(!window.__DM_REDUCED_MOTION);
   const [err, setErr] = _useState(0);
 
   // refs mirror control state so the single rAF loop reads fresh values
-  const cfg = _useRef({ speed, angle, win, showDiff, playing });
-  _useEffect(() => { cfg.current = { speed, angle, win, showDiff, playing }; }, [speed, angle, win, showDiff, playing]);
+  const cfg = _useRef({ speed, angle, win, showDiff, playing, kind, pyr });
+  _useEffect(() => { cfg.current = { speed, angle, win, showDiff, playing, kind, pyr }; }, [speed, angle, win, showDiff, playing, kind, pyr]);
 
   _useEffect(() => {
-    const tex = makeTexture();
-    const ctx = cvRef.current.getContext("2d");
-    let raf, shift = 0, prev = null;
-    const cur = new Float32Array(W * H);
-    const errEMA = { v: 0 };
-
-    function render(buf, shiftx, shifty) {
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
-        buf[y * W + x] = tex(x - shiftx, y - shifty);
-    }
-
-    function frame() {
-      const { speed, angle, win, showDiff, playing } = cfg.current;
-      const a = angle * Math.PI / 180;
-      const vx = Math.cos(a) * speed, vy = Math.sin(a) * speed;
-      if (playing) shift += 1;
-      const shiftx = vx * shift, shifty = vy * shift;
-      render(cur, shiftx, shifty);
-
-      // paint the texture (or the temporal difference It)
-      const im = ctx.createImageData(W, H); const d = im.data;
-      for (let i = 0; i < W * H; i++) {
-        let r, g, b;
-        if (showDiff && prev) {
-          const it = (cur[i] - prev[i]) * 4;             // amplify
-          if (it > 0) { r = 30; g = 60; b = 60 + Math.min(195, it * 255); }
-          else { r = 60 + Math.min(195, -it * 255); g = 40; b = 40; }
-        } else { const v = cur[i] * 255; r = g = b = v; }
-        d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
+    const tex = { spots: makeTexture("spots"), stripes: makeTexture("stripes") }, ctx = cvRef.current.getContext("2d"), due = window.makePacer(), t0 = [0, 0];
+    let raf, shift = [0, 0], tick = 0; const cur = new Float32Array(W * H), nxt = new Float32Array(W * H);
+    const render = (buf, f, [sx, sy]) => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) buf[y * W + x] = f(x - sx, y - sy); };
+    function frame(now) {
+      raf = requestAnimationFrame(frame); if (!due(now, 15)) return;
+      const { speed, angle, win, showDiff, playing, kind, pyr } = cfg.current, a = angle * Math.PI / 180, vx = Math.cos(a) * speed, vy = Math.sin(a) * speed;
+      if (playing) shift = [shift[0] + vx, shift[1] + vy];
+      render(cur, tex[kind], shift); render(nxt, tex[kind], [shift[0] + vx, shift[1] + vy]);
+      window.paintPixels(ctx, W, H, K, (i) => { if (!showDiff) return 25 + cur[i] * 190; const d = (nxt[i] - cur[i]) * 3; return d > 0 ? [11, 18 + Math.min(1, d) * 110, 40 + Math.min(1, d) * 210] : [11 + Math.min(1, -d) * 230, 18 + Math.min(1, -d) * 90, 40]; });
+      const A = [{ b: cur, w: W, h: H }], B = [{ b: nxt, w: W, h: H }]; if (pyr) for (let i = 0; i < 2; i++) { A.push(halve(A[i])); B.push(halve(B[i])); }
+      const arrow = (x, y, u, v, col, w) => { const L = Math.hypot(u, v) * 3, ang = Math.atan2(v, u); ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = w; const ex = x + u * 3, ey = y + v * 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); if (L > 1) { ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - 3 * Math.cos(ang - 0.45), ey - 3 * Math.sin(ang - 0.45)); ctx.lineTo(ex - 3 * Math.cos(ang + 0.45), ey - 3 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill(); } };
+      let e = 0, n = 0, mu = 0, mv = 0;
+      for (let gy = 16; gy <= 80; gy += 16) for (let gx = 20; gx <= 148; gx += 16) {
+        let u = 0, v = 0; for (let l = A.length - 1; l >= 0; l--) { const k = 1 << l; [u, v] = lk(A[l], B[l], Math.round(gx / k), Math.round(gy / k), win, u / k, v / k); u *= k; v *= k; }
+        e += Math.hypot(u - vx, v - vy); mu += u; mv += v; n++;
+        const m = Math.hypot(u, v), s = m > 9 ? 9 / m : 1;
+        arrow(gx, gy, vx, vy, "#34d399", 2.2); arrow(gx, gy, u * s, v * s, "#c084fc", 1.1);
       }
-      ctx.putImageData(im, 0, 0);
-
-      // estimate LK flow at grid points and draw arrows
-      if (prev) {
-        let sumErr = 0, n = 0;
-        const step = 22, scale = 3.2;
-        ctx.lineWidth = 1.4; ctx.strokeStyle = "rgba(168,85,247,0.95)"; ctx.fillStyle = "rgba(168,85,247,0.95)";
-        for (let gy = step; gy < H - step + 1; gy += step) for (let gx = step; gx < W - step + 1; gx += step) {
-          let Axx = 0, Axy = 0, Ayy = 0, bx = 0, by = 0;
-          for (let dy = -win; dy <= win; dy++) for (let dx = -win; dx <= win; dx++) {
-            const x = gx + dx, y = gy + dy;
-            if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
-            const Ix = (cur[y * W + x + 1] - cur[y * W + x - 1]) * 0.5;
-            const Iy = (cur[(y + 1) * W + x] - cur[(y - 1) * W + x]) * 0.5;
-            const It = cur[y * W + x] - prev[y * W + x];
-            Axx += Ix * Ix; Axy += Ix * Iy; Ayy += Iy * Iy; bx += Ix * It; by += Iy * It;
-          }
-          const det = Axx * Ayy - Axy * Axy;
-          if (Math.abs(det) < 1e-4) continue;
-          // solve [Axx Axy; Axy Ayy] [u;v] = -[bx; by]
-          const u = (-bx * Ayy + by * Axy) / det;
-          const v = (-by * Axx + bx * Axy) / det;
-          // accuracy vs known true motion (per-frame displacement = (vx,vy))
-          sumErr += Math.hypot(u - vx, v - vy); n++;
-          const ex = gx + u * scale, ey = gy + v * scale;
-          ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(ex, ey); ctx.stroke();
-          const ah = Math.atan2(v, u);
-          ctx.beginPath(); ctx.moveTo(ex, ey);
-          ctx.lineTo(ex - 4 * Math.cos(ah - 0.4), ey - 4 * Math.sin(ah - 0.4));
-          ctx.lineTo(ex - 4 * Math.cos(ah + 0.4), ey - 4 * Math.sin(ah + 0.4));
-          ctx.closePath(); ctx.fill();
-        }
-        if (n) { errEMA.v = errEMA.v * 0.9 + (sumErr / n) * 0.1; }
-      }
-      const tmp = prev || new Float32Array(W * H);
-      tmp.set(cur); prev = tmp;
-      // surface the error roughly twice a second
-      if ((shift & 7) === 0) setErr(errEMA.v);
-      raf = requestAnimationFrame(frame);
+      if (tick++ % 5 === 0) { setErr(e / n); setMean([mu / n, mv / n]); }
     }
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
@@ -121,19 +78,16 @@ function OpticalFlowDemo() {
   const a = angle * Math.PI / 180;
   const trueVx = (Math.cos(a) * speed).toFixed(2), trueVy = (Math.sin(a) * speed).toFixed(2);
 
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)" }}>{showDiff ? "TEMPORAL DIFFERENCE It + FLOW" : "MOVING TEXTURE + ESTIMATED FLOW"}</span>
-      <canvas ref={cvRef} width={W} height={H}
-        style={{ width: W * (mobile ? 1.6 : SCALE), height: H * (mobile ? 1.6 : SCALE), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)", background: "#000" }} />
-      <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>arrows = LK estimate · true motion = ({trueVx}, {trueVy}) px/frame</span>
-    </div>
-  );
+  const stage = <window.PixelPanes panes={[{ label: showDiff ? "CHANGE FROM ONE FRAME TO THE NEXT" : "A MOVING PATTERN. GREEN = TRUE MOTION, VIOLET = ESTIMATE", ref: cvRef, w: W, h: H, k: K, min: 300 }]} />;
 
   const controls = (
     <ControlGroup>
       <DemoButton onClick={() => setPlaying(p => !p)} tone="violet" primary>{playing ? "PAUSE" : "PLAY"}</DemoButton>
-      <Slider label="// SPEED" min={0.2} max={3.5} step={0.1} value={speed} onChange={setSpeed} suffix=" px/f" tone="violet"
+      <SegmentedControl label="// PATTERN" value={kind} onChange={setKind} options={[{ value: "spots", label: "Spots" }, { value: "stripes", label: "Stripes" }]}
+        help="Stripes look the same when they slide along their own length. No method can see that part of the motion through a small window." />
+      <Toggle label="// COARSE TO FINE" checked={pyr} onChange={setPyr}
+        help="Estimate on a small version of the frames first, where the motion is short, then refine at full size." />
+      <Slider label="// SPEED" min={0.2} max={8} step={0.2} value={speed} onChange={setSpeed} suffix=" px/f" tone="violet"
         help="Magnitude of the true per-frame translation. Lucas-Kanade assumes small motion (it linearizes brightness), so very large speeds break the estimate, the classic LK limitation that pyramids fix." />
       <Slider label="// DIRECTION" min={0} max={359} step={1} value={angle} onChange={setAngle} suffix="deg" tone="blue"
         help="Angle of the true motion. Watch every estimated arrow swing to match. Uniform translation gives a uniform flow field." />
@@ -141,8 +95,10 @@ function OpticalFlowDemo() {
         help="Radius of the neighborhood summed into the 2x2 system. Larger windows are steadier but blur motion boundaries and assume the whole window moves together." />
       <Toggle label="// SHOW It (frame difference)" checked={showDiff} onChange={setShowDiff} tone="blue"
         help="Color the temporal brightness change It between consecutive frames: red where it darkened, blue where it brightened. It is the raw signal that drives the flow solve." />
-      <StatReadout label="MEAN FLOW ERROR" value={err.toFixed(3) + " px"} accent={err < 0.3 ? "var(--blue-lt)" : "var(--violet-lt)"} />
-      <Legend items={[{ label: "estimated flow", color: "#a855f7" }]} />
+      <StatReadout label="AVERAGE ERROR" value={err.toFixed(2) + " px"} accent={err < 0.3 ? "#34d399" : "#f87171"} />
+      <StatReadout label="TRUE MOTION" value={trueVx + ", " + trueVy} accent="#34d399" />
+      <StatReadout label="ESTIMATE" value={mean[0].toFixed(2) + ", " + mean[1].toFixed(2)} accent="#c084fc" />
+      <Legend items={[{ label: "true motion", color: "#34d399" }, { label: "estimated motion", color: "#c084fc" }]} />
     </ControlGroup>
   );
 
@@ -201,8 +157,9 @@ function OpticalFlowDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Optical Flow (Lucas-Kanade)"
-      subtitle="Estimate per-point motion between frames by assuming brightness is conserved and solving the 2x2 least-squares system in a local window."
+      subtitle="Work out how things move from two frames, looking through a small window at each point."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -210,5 +167,28 @@ function OpticalFlowDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The pattern moves by the green arrows. The violet arrows are what the method estimates from two frames, using only a small window around each point.",
+  tries: [
+    { ask: "Switch to stripes. Why does the method get the direction wrong?",
+      set: { "// PATTERN": "Stripes" }, do: ["PLAY"], after: 1800, check: ["AVERAGE ERROR > 0.8"],
+      see: "It reports only the motion across the stripes. All arrows are wrong in the same way.",
+      why: "If stripes slide along themselves, nothing changes in the window. This is the aperture problem, and no method can solve it from one window." },
+    { ask: "Back to spots, but move 6 pixels per frame.",
+      set: { "// PATTERN": "Spots", "// SPEED": 6 }, do: ["PLAY"], after: 1800, check: ["AVERAGE ERROR > 2"],
+      see: "The arrows point all over the place.",
+      why: "The method treats brightness as a straight line around each pixel. After 6 pixels it is on a different spot of the pattern." },
+    { ask: "Same speed, but go from coarse to fine.",
+      set: { "// PATTERN": "Spots", "// SPEED": 6, "// COARSE TO FINE": true }, do: ["PLAY"], after: 1800, check: ["AVERAGE ERROR < 0.6"],
+      see: "Nearly perfect again.",
+      why: "In a picture a quarter of the size, 6 pixels are only 1.5. That estimate is the starting point for the next larger picture." },
+  ],
+  math: [String.raw`I_xu+I_yv+I_t=0`, "Brightness is carried along with the motion. That is one equation for two unknowns, so Lucas-Kanade combines all pixels in a window."],
+  trap: "Assuming that motion is all that changes brightness. Shadows, reflections and changing light break the basic assumption and look like motion.",
+  say: "Lucas-Kanade solves a small least squares problem per window. It fails for large motion, which pyramids fix, and where the window has structure in one direction only. The matrix is the same one as in Harris, so corners are the points that can be tracked. For dense flow today I would use a network such as RAFT.",
+};
 
 window.mountDemo(<OpticalFlowDemo />);

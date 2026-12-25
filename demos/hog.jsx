@@ -5,10 +5,10 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, StatReadout, ControlGroup, Legend,
 } = window;
 
-const W = 128, H = 160, SCALE = 2;
+const W = 128, H = 160, K = 5;
 const at = (x, y) => Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x));
 
 // a simple standing-figure silhouette — the textbook HOG / pedestrian subject
@@ -32,14 +32,17 @@ function buildGray() {
 function HogDemo() {
   const srcRef = _useRef(null);
   const hogRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
 
   const [cell, setCell] = _useState(8);
   const [bins, setBins] = _useState(9);
   const [blockNorm, setBlockNorm] = _useState(true);
   const [showMag, setShowMag] = _useState(false);
+  const [light, setLight] = _useState(100);   // percent of the full contrast
+  const [pick, setPick] = _useState([99, 76]);
+  const histRef = _useRef(null);
 
-  const gray = _useMemo(() => buildGray(), []);
+  const base = _useMemo(() => buildGray(), []);
+  const gray = _useMemo(() => base.map((v) => v * light / 100), [base, light]);
 
   const { mag, ori } = _useMemo(() => {
     const mag = new Float32Array(W * H), ori = new Float32Array(W * H);
@@ -74,59 +77,55 @@ function HogDemo() {
     return { cells, nx, ny };
   }, [mag, ori, cell, bins]);
 
+  const pc = Math.min(nx - 1, Math.floor(pick[0] / cell)), pr = Math.min(ny - 1, Math.floor(pick[1] / cell));   // the marked cell
+
   // left canvas: image (or gradient magnitude)
   _useEffect(() => {
     const c = srcRef.current.getContext("2d");
-    const im = c.createImageData(W, H);
     let mx = 1e-6; for (let i = 0; i < W * H; i++) if (mag[i] > mx) mx = mag[i];
-    for (let i = 0; i < W * H; i++) {
-      const v = showMag ? Math.min(255, (mag[i] / mx) * 255 * 1.5) : gray[i] * 255;
-      im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255;
-    }
-    c.putImageData(im, 0, 0);
-  }, [gray, mag, showMag]);
+    window.paintPixels(c, W, H, K, (i) => (showMag ? Math.min(255, (mag[i] / mx) * 255 * 1.5) : gray[i] * 255));
+  }, [gray, mag, showMag, pc, pr, cell]);
 
-  // right canvas: HOG spoke glyphs per cell
+  // Block normalization: every 2 x 2 group of cells is scaled to unit length, and a cell takes part
+  // in up to four of them. The small constant keeps flat areas from being blown up.
+  const { view, drift } = _useMemo(() => {
+    const run = (src) => {
+      const out = src.map(() => new Float32Array(bins)), all = [];
+      if (!blockNorm) { src.forEach((q, i) => { out[i].set(q); all.push(...q); }); return { out, all }; }
+      const cnt = new Float32Array(src.length);
+      for (let y = 0; y + 1 < ny; y++) for (let x = 0; x + 1 < nx; x++) { const ids = [y * nx + x, y * nx + x + 1, (y + 1) * nx + x, (y + 1) * nx + x + 1]; let s = 0; for (const i of ids) for (const v of src[i]) s += v * v; const d = Math.sqrt(s + 0.3); for (const i of ids) { cnt[i]++; for (let b = 0; b < bins; b++) { const v = src[i][b] / d; out[i][b] += v; all.push(v); } } }
+      out.forEach((h, i) => { for (let b = 0; b < bins; b++) h[b] /= cnt[i] || 1; }); return { out, all };
+    };
+    const now = run(cells.map((q) => q.hist)), full = run(cells.map((q) => q.hist.map((v) => v * 100 / light)));
+    let d = 0, s = 0; full.all.forEach((v, i) => { d += (v - now.all[i]) ** 2; s += v * v; });
+    return { view: now.out, drift: Math.sqrt(d / Math.max(1e-9, s)) };
+  }, [cells, nx, ny, bins, blockNorm, light]);
+  const hist = view[pr * nx + pc] || view[0];
+
+  // middle: one star per cell, drawn along the edges (across the gradient). Right: the marked cell.
   _useEffect(() => {
-    const c = hogRef.current.getContext("2d");
-    c.fillStyle = "#05060f"; c.fillRect(0, 0, W, H);
-    const binW = 180 / bins, half = cell * 0.5;
-    // global max bin (for the un-normalized view)
-    let gmax = 1e-6;
-    for (const cl of cells) for (let b = 0; b < bins; b++) if (cl.hist[b] > gmax) gmax = cl.hist[b];
-    for (const cl of cells) {
-      const ox = cl.cx * cell + half, oy = cl.cy * cell + half;
-      let scaleDen = gmax;
-      if (blockNorm) { let nrm = 0; for (let b = 0; b < bins; b++) nrm += cl.hist[b] * cl.hist[b]; scaleDen = Math.sqrt(nrm) + 1e-6; }
-      for (let b = 0; b < bins; b++) {
-        const strength = cl.hist[b] / scaleDen;          // 0..~1
-        if (strength < 0.04) continue;
-        const ang = (b + 0.5) * binW * Math.PI / 180;
-        const len = Math.min(half, strength * half * (blockNorm ? 1.0 : 1.2));
-        const dx = Math.cos(ang) * len, dy = Math.sin(ang) * len;
-        c.strokeStyle = `rgba(168,85,247,${Math.min(1, 0.25 + strength)})`;
-        c.lineWidth = 1;
-        c.beginPath(); c.moveTo(ox - dx, oy - dy); c.lineTo(ox + dx, oy + dy); c.stroke();
-      }
-    }
-    // faint cell grid
-    c.strokeStyle = "rgba(96,165,250,0.12)"; c.lineWidth = 0.5;
-    for (let cx = 0; cx <= nx; cx++) { c.beginPath(); c.moveTo(cx * cell, 0); c.lineTo(cx * cell, ny * cell); c.stroke(); }
-    for (let cy = 0; cy <= ny; cy++) { c.beginPath(); c.moveTo(0, cy * cell); c.lineTo(nx * cell, cy * cell); c.stroke(); }
-  }, [cells, nx, ny, cell, bins, blockNorm]);
+    const c = hogRef.current.getContext("2d"), binW = 180 / bins, half = cell / 2; c.setTransform(K, 0, 0, K, 0, 0); c.fillStyle = "#05060f"; c.fillRect(0, 0, W, H);
+    const top = blockNorm ? 0.6 : 2.6 * cell * 0.5;
+    view.forEach((h, i) => { const ox = (i % nx) * cell + half, oy = Math.floor(i / nx) * cell + half; for (let b = 0; b < bins; b++) { const s = Math.min(1, h[b] / top); if (s < 0.03) continue; const a = ((b + 0.5) * binW + 90) * Math.PI / 180, L = half * 0.95; c.strokeStyle = `rgba(192,132,252,${0.12 + 0.88 * s})`; c.lineWidth = 0.4 + 0.7 * s; c.beginPath(); c.moveTo(ox - Math.cos(a) * L, oy - Math.sin(a) * L); c.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); c.stroke(); } });
+    for (const ref of [hogRef, srcRef]) { const g = ref.current.getContext("2d"); g.setTransform(K, 0, 0, K, 0, 0); g.strokeStyle = "#fbbf24"; g.lineWidth = 0.8; g.strokeRect(pc * cell, pr * cell, cell, cell); }
+    const g = histRef.current.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 240, 300);
+    const hi = Math.max(blockNorm ? 0.5 : 1, ...hist), a = window.drawAxes(g, [34, 26, 230, 150], { x: [0, 180], y: [0, hi], xTicks: [0, 90, 180], yTicks: [0, hi], yFmt: (v) => v.toFixed(1), xLabel: "direction of the change, degrees", yLabel: "VOTES IN THIS CELL" });
+    g.fillStyle = "#c084fc"; hist.forEach((v, b) => g.fillRect(a.sx(b * binW) + 1, a.sy(v), 196 / bins - 2, 150 - a.sy(v)));
+    // the cell itself, enlarged
+    const z = 110 / cell; for (let y = 0; y < cell; y++) for (let x = 0; x < cell; x++) { const v = Math.round(gray[at(pc * cell + x, pr * cell + y)] * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(34 + x * z, 186 + y * z, z + 0.5, z + 0.5); }
+    g.strokeStyle = "#fbbf24"; g.lineWidth = 1.5; g.strokeRect(34, 186, 110, 110); g.fillStyle = "#94a3b8"; g.font = "9px JetBrains Mono, monospace"; g.fillText("ITS PIXELS", 152, 194);
+  }, [view, hist, nx, ny, cell, bins, blockNorm, pc, pr, gray, showMag]);
 
-  const featureDim = nx * ny * bins;
+  const featureDim = blockNorm ? (nx - 1) * (ny - 1) * 4 * bins : nx * ny * bins;
+  const onPick = (e) => { if (e.type === "pointermove" && !e.buttons) return; setPick(window.pixelAt(e, W, H)); };
 
+  const on = { onPointerDown: onPick, onPointerMove: onPick };
   const stage = (
-    <div style={{ display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center", alignItems: "flex-start" }}>
-      {[[showMag ? "GRADIENT MAGNITUDE" : "IMAGE", srcRef], ["HOG DESCRIPTOR", hogRef]].map(([label, ref]) => (
-        <div key={label} style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-          <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</span>
-          <canvas ref={ref} width={W} height={H}
-            style={{ width: W * (mobile ? 1.6 : SCALE), height: H * (mobile ? 1.6 : SCALE), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)", background: "#000" }} />
-        </div>
-      ))}
-    </div>
+    <window.PixelPanes panes={[
+      { label: showMag ? "GRADIENT STRENGTH" : "IMAGE: CLICK A CELL", ref: srcRef, w: W, h: H, k: K, min: 200, on },
+      { label: "WHAT HOG KEEPS", ref: hogRef, w: W, h: H, k: K, min: 200, on },
+      { label: "THE MARKED CELL", ref: histRef, w: 240, h: 300, k: 2, min: 200 },
+    ]} />
   );
 
   const controls = (
@@ -135,14 +134,16 @@ function HogDemo() {
         help="Pixels per cell. Each cell becomes one orientation histogram. Smaller cells capture fine shape but make a longer, noisier descriptor; larger cells are coarser but more robust." />
       <Slider label="// ORIENTATION BINS" min={4} max={12} step={1} value={bins} onChange={setBins} tone="blue"
         help="Number of angle buckets spanning 0-180 degrees (unsigned gradients). 9 bins is the classic Dalal-Triggs choice. More bins resolve angle finer at the cost of descriptor length." />
+      <Slider label="// CONTRAST" min={10} max={100} step={5} value={light} onChange={setLight} suffix="%"
+        help="Darken the whole picture, as in bad light." />
       <Toggle label="// BLOCK NORMALIZE (L2)" checked={blockNorm} onChange={setBlockNorm} tone="violet"
-        help="Normalize each cell's histogram to unit length. This is what makes HOG robust to lighting and contrast: only the SHAPE of the orientation distribution
-        matters, not the absolute gradient strength. Off = raw magnitudes, so bright edges dominate." />
+        help="Scale every 2 × 2 group of cells to unit length. Only the mix of directions counts then, not how strong the light is." />
       <Toggle label="// SHOW GRADIENT MAGNITUDE" checked={showMag} onChange={setShowMag} tone="blue"
         help="Swap the left panel between the original image and its gradient magnitude, the raw edge energy HOG summarizes." />
       <StatReadout label="DESCRIPTOR LENGTH" value={featureDim} accent="var(--violet-lt)" />
+      <StatReadout label="CHANGED BY THE LIGHT" value={(drift * 100).toFixed(0) + "%"} accent={drift < 0.2 ? "#34d399" : "#f87171"} />
       <StatReadout label="CELL GRID" value={`${nx} x ${ny}`} accent="var(--blue-lt)" />
-      <Legend items={[{ label: "orientation spoke (len = energy)", color: "#a855f7" }]} />
+      <Legend items={[{ label: "edge direction, brighter = stronger", color: "#a855f7" }]} />
     </ControlGroup>
   );
 
@@ -165,10 +166,9 @@ function HogDemo() {
           directions.
         </DemoLI>
         <DemoLI>
-          The crucial step is <b>block normalization</b>. Toggle it off and bright,
-          high-contrast edges dominate. Toggle it on and each cell is rescaled to
-          unit length, so only the <i>shape</i> of the orientation distribution
-          survives, not the lighting.
+          The crucial step is <b>block normalization</b>. Every group of 2 × 2 cells is
+          scaled to unit length, so only the mix of directions counts and not how strong
+          the light is.
         </DemoLI>
       </DemoUL>
       <DemoP>
@@ -202,8 +202,9 @@ function HogDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Histogram of Oriented Gradients"
-      subtitle="Summarize an image by where its edges point. Per-cell orientation histograms, block-normalized into the descriptor behind classic object detection."
+      subtitle="Throw away the pixels and keep only which way the edges point. It is enough to recognize a person."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -211,5 +212,28 @@ function HogDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Middle: in each cell, the directions of the edges. Right: the histogram of the marked cell. Click any cell to inspect it. No pixel values are kept, only this.",
+  tries: [
+    { ask: "Dim the light to 30%. How much does the description change?",
+      set: { "// CONTRAST": 30, "// BLOCK NORMALIZE (L2)": true }, do: [], after: 500, check: ["CHANGED BY THE LIGHT < 30%"],
+      see: "Little. The outline of the figure stays as clear as before.",
+      why: "Every block is scaled to unit length, so only the mix of directions is left." },
+    { ask: "Same light without the normalization.",
+      set: { "// CONTRAST": 30, "// BLOCK NORMALIZE (L2)": false }, do: [], after: 500, check: ["CHANGED BY THE LIGHT = 70%"],
+      see: "All values shrink by 70%, exactly as much as the light.",
+      why: "Gradients are differences of brightness, so they scale with it. A classifier trained by day would fail at dusk." },
+    { ask: "Use cells of 20 pixels.",
+      set: { "// CELL SIZE": 20 }, do: [], after: 500, check: ["DESCRIPTOR LENGTH < 1500"],
+      see: "The description gets short, but head and arms can hardly be told apart.",
+      why: "Everything in a cell goes into one histogram and its position is lost. That gives tolerance to small shifts at the price of detail." },
+  ],
+  math: [String.raw`v\leftarrow\frac{v}{\sqrt{\|v\|^2+\epsilon^2}}`, "Normalize each block of 2 × 2 cells. The small ε keeps noise in flat areas from being amplified."],
+  trap: "Expecting invariance to rotation or size. HOG describes an upright object at a fixed scale. A detector has to slide it over an image pyramid.",
+  say: "HOG describes a window by histograms of gradient directions in small cells, normalized over blocks. With a linear SVM it was the standard pedestrian detector from 2005 until CNNs. For a 64 by 128 window it gives 3,780 numbers. The first layers of a CNN learn similar edge detectors.",
+};
 
 window.mountDemo(<HogDemo />);

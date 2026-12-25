@@ -8,7 +8,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 470, H = 470, GRID = 65;    // odd, so there is a true centre pixel
+const W = 720, H = 392, GRID = 65;    // odd, so there is a true centre pixel
 
 // jump_out = jump_in * s ; rf_out = rf_in + (effective_k - 1) * jump_in
 // with effective_k = d*(k-1)+1. Dilation enlarges the kernel's REACH without adding
@@ -83,7 +83,7 @@ function RFDemo() {
     const inf1 = influence(layers, GRID);
 
     // Top: the input plane, with influence as brightness and the theoretical RF boxed.
-    const top = 300, cell = top / GRID;
+    const top = 370, cell = top / GRID, ox0 = 18; ctx.save(); ctx.translate(0, ox0);
     const peak = Math.max(...inf1);
     for (let gy = 0; gy < GRID; gy++) for (let gx = 0; gx < GRID; gx++) {
       const v = (inf1[gx] * inf1[gy]) / (peak * peak);       // separable, so outer product
@@ -100,27 +100,20 @@ function RFDemo() {
     ctx.setLineDash([]);
     ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, top, top);
-    ctx.fillStyle = "#e6edfb"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText(`INPUT PLANE ${GRID}x${GRID}px`, 6, top + 16);
-    ctx.fillStyle = "#c084fc";
-    ctx.fillText(`dashed = theoretical RF ${last.rf}x${last.rf}`, 6, top + 32);
-    ctx.fillStyle = "#60a5fa";
-    ctx.fillText(`brightness = actual influence`, 6, top + 48);
+    ctx.restore(); ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("THE INPUT, " + GRID + " × " + GRID + " PIXELS", 0, 11);
 
-    // Bottom: per-layer growth, as bars.
-    const bx = 8, by = top + 62, bw = W - 16, maxRF = Math.max(last.rf, 3);
-    rows.forEach((r, i) => {
-      const y = by + i * 20;
-      if (y > H - 14) return;
-      const w = Math.max(2, (r.rf / maxRF) * (bw - 168));
-      ctx.fillStyle = "rgba(96,165,250,0.5)";
-      ctx.fillRect(bx + 150, y, w, 13);
-      ctx.fillStyle = "var(--muted)"; ctx.fillStyle = "#8fa3c8";
-      ctx.font = "10px JetBrains Mono, monospace";
-      ctx.fillText(`L${i + 1}  k${r.k} s${r.s} d${r.d}`, bx, y + 10);
-      ctx.fillStyle = "#e6edfb";
-      ctx.fillText(`rf ${r.rf}`, bx + 100, y + 10);
-    });
+    // Right: one row of pixels per layer, and every one that reaches the output unit.
+    const X = 404, XW = W - X - 4, Y0 = 44, Y1 = H - 20, n = rows.length, sx = (p) => X + XW / 2 + p / 64 * XW, yOf = (l) => Y0 + (l / n) * (Y1 - Y0);
+    ctx.fillText("ONE ROW, FROM THE OUTPUT DOWN TO THE INPUT", X, 11);
+    let set = [0], used = 1; const levels = [[0]];
+    for (let l = n - 1; l >= 0; l--) {
+      const r = rows[l], jb = l ? rows[l - 1].jump : 1, next = new Set(), y = yOf(n - 1 - l), y2 = yOf(n - l);
+      ctx.strokeStyle = "rgba(96,165,250,0.28)"; ctx.lineWidth = 0.8; ctx.beginPath();
+      for (const p of set) for (let i = 0; i < r.k; i++) { const q = p + (i - (r.k - 1) / 2) * r.d * jb; next.add(q); if (Math.abs(q) <= 34 && Math.abs(p) <= 34) { ctx.moveTo(sx(p), y); ctx.lineTo(sx(q), y2); } }
+      ctx.stroke(); set = [...next]; levels.push(set); used = set.length;
+    }
+    levels.forEach((s, l) => { const y = yOf(l), last0 = l === levels.length - 1; ctx.fillStyle = last0 ? "#c084fc" : "#60a5fa"; for (const p of s) if (Math.abs(p) <= 33) { ctx.beginPath(); ctx.arc(sx(p), y, s.length > 30 ? 1.8 : 2.8, 0, 7); ctx.fill(); }
+      ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; const r = rows[n - 1 - l]; ctx.fillText(l === 0 ? "output" : last0 ? "input" : "", X, y + (last0 ? 14 : -8)); if (r) { ctx.textAlign = "right"; ctx.fillText("layer " + (n - l) + ": sees " + r.rf + " px", W - 4, y - 8); ctx.textAlign = "left"; } });
 
     // The region carrying most of the influence — Luo et al.'s effective RF.
     let acc = 0, effHalf = 0;
@@ -131,7 +124,7 @@ function RFDemo() {
       if (acc >= 0.85 * total) { effHalf = r; break; }
     }
     const params = layers.reduce((s, L) => s + L.k * L.k, 0);
-    setStats({ rf: last.rf, jump: last.jump, params, eff: effHalf * 2 + 1, rows });
+    setStats({ rf: last.rf, jump: last.jump, params, eff: effHalf * 2 + 1, rows, used: Math.min(1, used / last.rf) ** 2 });
   }
 
   _useEffect(() => {
@@ -164,10 +157,11 @@ function RFDemo() {
             help="Spacing between kernel taps. Enlarges the reach without adding a single parameter or losing resolution - the reason dilated convolutions exist for segmentation." />
         </>
       )}
-      <StatReadout label="THEORETICAL RF" value={`${stats.rf} x ${stats.rf} px`} accent="#c084fc" />
-      <StatReadout label="EFFECTIVE RF (85% of influence)" value={`${stats.eff} x ${stats.eff} px`} accent="#60a5fa" />
-      <StatReadout label="JUMP (EFFECTIVE STRIDE)" value={`${stats.jump} px`} accent="#34d399" />
-      <StatReadout label="KERNEL PARAMS / CHANNEL PAIR" value={String(stats.params)} accent="#fbbf24" />
+      <StatReadout label="RECEPTIVE FIELD" value={`${stats.rf} x ${stats.rf} px`} accent="#c084fc" />
+      <StatReadout label="WHERE 85% OF INFLUENCE IS" value={`${stats.eff} x ${stats.eff} px`} accent="#60a5fa" />
+      <StatReadout label="STEP BETWEEN OUTPUTS" value={`${stats.jump} px`} accent="#34d399" />
+      <StatReadout label="WEIGHTS PER CHANNEL PAIR" value={String(stats.params)} accent="#fbbf24" />
+      <StatReadout label="PIXELS INSIDE THAT COUNT" value={((stats.used || 1) * 100).toFixed(0) + "%"} accent="#f472b6" />
       <Legend items={[{ color: "#c084fc", label: "THEORETICAL" }, { color: "#60a5fa", label: "INFLUENCE" }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
         The dashed box is what the unit can see. The glow is what it actually uses.
@@ -238,12 +232,36 @@ function RFDemo() {
   );
 
   return (
-    <DemoLayout title="Receptive Field"
-      subtitle="How far back one unit can see, and how much less of that it actually uses."
+    <DemoLayout
+      guide={GUIDE} title="Receptive Field"
+      subtitle="How much of the picture can one neuron see, and how much of that does it really use?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/cnn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: the input pixels that reach one output unit, brighter where they count more. The dashed box is the receptive field. Right: the same thing for one row, traced from the output down to the input.",
+  tries: [
+    { ask: "Five ordinary 3 × 3 layers. How far does one output see?",
+      set: { "// DEPTH": 5, "// STRIDE": 1, "// DILATION": 1 }, do: [], after: 300, check: ["RECEPTIVE FIELD has 11"],
+      see: "Only 11 pixels, and most of the influence comes from the middle.",
+      why: "Each layer adds 2 pixels. There are many paths from the center to the output and only one from each corner." },
+    { ask: "Same five layers, each with stride 2.",
+      set: { "// DEPTH": 5, "// STRIDE": 2, "// DILATION": 1 }, do: [], after: 300, check: ["RECEPTIVE FIELD has 63"],
+      see: "63 pixels with the same number of weights.",
+      why: "After each stride a step in the next layer covers twice as many input pixels. Growth becomes exponential, but the output gets coarse." },
+    { ask: "Three layers, all with dilation 4. Look closely at the left picture.",
+      set: { "// DEPTH": 3, "// STRIDE": 1, "// DILATION": 4 }, do: [], after: 300, check: ["PIXELS INSIDE THAT COUNT < 20%"],
+      see: "The field is 25 pixels wide, but only 8% of the pixels inside are ever read.",
+      why: "All layers skip the same positions, so holes remain. Real networks use dilations such as 1, 2, 4 or 1, 2, 5 to fill them." },
+  ],
+  math: [String.raw`r_l=r_{l-1}+(k_l-1)\,d_l\,j_{l-1},\qquad j_l=j_{l-1}s_l`, "Each layer adds its reach (k−1)·d, measured in input pixels. The step j grows with every stride."],
+  trap: "Trusting the theoretical number. The part that really matters is much smaller and grows roughly with the square root of depth. Make the field clearly larger than your object.",
+  say: "The receptive field is the part of the input that one unit can see. Depth grows it linearly, stride and pooling multiply it, and dilation enlarges it without extra weights or loss of resolution. If a model misses large objects, this is the first thing I calculate.",
+};
 
 window.mountDemo(<RFDemo />);

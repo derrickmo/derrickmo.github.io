@@ -8,7 +8,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const N = 96, W = 460, H = 470;
+const N = 96, W = 700, H = 432;
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1e6) / 1e6; }; }
 
@@ -76,7 +76,7 @@ function IntegralDemo() {
 
     const img = makeScene(scene);
     const S = integral(img);
-    const panel = 218, cell = panel / N;
+    const panel = 338, cell = panel / N;
 
     const paint = (arr, ox, oy, norm) => {
       const im = ctx.createImageData(N, N);
@@ -96,9 +96,9 @@ function IntegralDemo() {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) flat[y * N + x] = S[(y + 1) * (N + 1) + (x + 1)];
     paint(flat, panel + 24, 22, S[(N) * (N + 1) + N]);
 
-    ctx.fillStyle = "#e6edfb"; ctx.font = "11px JetBrains Mono, monospace";
+    ctx.fillStyle = "#e6edfb"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("IMAGE", 0, 14);
-    ctx.fillText("INTEGRAL IMAGE (running sum)", panel + 24, 14);
+    ctx.fillText("INTEGRAL IMAGE: SUM OF EVERYTHING ABOVE AND LEFT", panel + 24, 14);
 
     const x0 = Math.max(0, Math.min(N - bw, cx.current - (bw >> 1)));
     const y0 = Math.max(0, Math.min(N - bh, cy.current - (bh >> 1)));
@@ -111,19 +111,13 @@ function IntegralDemo() {
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2;
     ctx.strokeRect(x0 * cell, 22 + y0 * cell, bw * cell, bh * cell);
 
-    if (mode === "haar") {
-      // two-rectangle feature: left box minus right box, both from the same table
-      const half = bw >> 1;
-      const left = boxSum(S, x0, y0, x0 + half - 1, y1);
-      const right = boxSum(S, x0 + half, y0, x1, y1);
-      ctx.fillStyle = "rgba(96,165,250,0.30)";
-      ctx.fillRect(x0 * cell, 22 + y0 * cell, half * cell, bh * cell);
-      ctx.fillStyle = "rgba(248,113,113,0.30)";
-      ctx.fillRect((x0 + half) * cell, 22 + y0 * cell, (bw - half) * cell, bh * cell);
-      setStats({ brute: b.s, ops: b.ops, fast: q, haar: left - right });
-    } else {
-      setStats({ brute: b.s, ops: b.ops, fast: q, haar: null });
-    }
+    if (mode !== "box") {
+      const v = mode === "haarv", half = (v ? bh : bw) >> 1;
+      const p = v ? boxSum(S, x0, y0, x1, y0 + half - 1) : boxSum(S, x0, y0, x0 + half - 1, y1), r = v ? boxSum(S, x0, y0 + half, x1, y1) : boxSum(S, x0 + half, y0, x1, y1);
+      ctx.fillStyle = "rgba(96,165,250,0.35)"; v ? ctx.fillRect(x0 * cell, 22 + y0 * cell, bw * cell, half * cell) : ctx.fillRect(x0 * cell, 22 + y0 * cell, half * cell, bh * cell);
+      ctx.fillStyle = "rgba(248,113,113,0.35)"; v ? ctx.fillRect(x0 * cell, 22 + (y0 + half) * cell, bw * cell, (bh - half) * cell) : ctx.fillRect((x0 + half) * cell, 22 + y0 * cell, (bw - half) * cell, bh * cell);
+      setStats({ brute: b.s, ops: b.ops, fast: q, haar: p - r });
+    } else setStats({ brute: b.s, ops: b.ops, fast: q, haar: null });
 
     // the four corners the lookup actually touches, on the integral panel
     const ox = panel + 24;
@@ -138,24 +132,18 @@ function IntegralDemo() {
     ctx.strokeStyle = "rgba(52,211,153,0.6)"; ctx.lineWidth = 1.5;
     ctx.strokeRect(ox + x0 * cell, 22 + y0 * cell, bw * cell, bh * cell);
 
-    // the arithmetic, spelled out
-    const ty = 22 + panel + 26;
-    ctx.font = "12px JetBrains Mono, monospace";
-    ctx.fillStyle = "#8fa3c8";
-    ctx.fillText("sum(rect)  =  D + A  −  B  −  C", 0, ty);
-    ctx.fillStyle = "#e6edfb";
-    ctx.fillText(`           =  ${q.toFixed(2)}`, 0, ty + 20);
-    ctx.fillStyle = "#8fa3c8";
-    ctx.fillText(`brute force over ${b.ops} pixels  =  ${b.s.toFixed(2)}`, 0, ty + 44);
-    ctx.fillStyle = Math.abs(b.s - q) < 1e-6 ? "#34d399" : "#f87171";
-    ctx.fillText(Math.abs(b.s - q) < 1e-6 ? "agree to floating point" : "MISMATCH", 0, ty + 64);
+    // the arithmetic, spelled out with the values at the four corners
+    const at = (gx, gy) => S[gy * (N + 1) + gx], V = [["D", at(x1 + 1, y1 + 1), "#34d399", ""], ["B", at(x1 + 1, y0), "#f87171", "−"], ["C", at(x0, y1 + 1), "#f87171", "−"], ["A", at(x0, y0), "#34d399", "+"]];
+    const ty = 22 + panel + 24; ctx.textAlign = "center"; V.forEach(([t, v, col, s], i) => { const X = 60 + i * 126; ctx.fillStyle = "#94a3b8"; ctx.font = "600 18px JetBrains Mono, monospace"; if (s) ctx.fillText(s, X - 63, ty + 26); ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = col; ctx.fillText(t, X, ty); ctx.font = "600 17px JetBrains Mono, monospace"; ctx.fillText(v.toFixed(1), X, ty + 24); });
+    ctx.fillStyle = "#94a3b8"; ctx.font = "600 18px JetBrains Mono, monospace"; ctx.fillText("=", 505, ty + 26); ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("SUM OF THE BOX", 600, ty); ctx.fillStyle = "#fbbf24"; ctx.font = "700 24px Space Grotesk, sans-serif"; ctx.fillText(q.toFixed(1), 600, ty + 27);
+    ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b"; ctx.fillText("adding all " + b.ops + " pixels gives " + b.s.toFixed(1), 600, ty + 44); ctx.textAlign = "left";
   }
 
   function onDown(e) {
     const r = canvasRef.current.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width * W;
     const py = (e.clientY - r.top) / r.height * H - 22;
-    const panel = 218, cell = panel / N;
+    const panel = 338, cell = panel / N;
     if (px < panel && py > 0 && py < panel) {
       cx.current = Math.round(px / cell); cy.current = Math.round(py / cell); draw();
     }
@@ -176,8 +164,8 @@ function IntegralDemo() {
   const controls = (
     <ControlGroup>
       <SegmentedControl label="// MODE" value={mode} onChange={setMode}
-        options={[{ value: "box", label: "Box sum" }, { value: "haar", label: "Haar feature" }]}
-        help="Box sum shows one rectangle and the four corners its value comes from. Haar splits the rectangle in two and takes the difference - the primitive Viola-Jones detection is built from." />
+        options={[{ value: "box", label: "Box sum" }, { value: "haar", label: "Left − right" }, { value: "haarv", label: "Top − bottom" }]}
+        help="Box sum shows one rectangle and the four corners its value comes from. The other two subtract one half from the other: the simple features that Viola-Jones face detection is built from." />
       <SegmentedControl label="// SCENE" value={scene} onChange={setScene}
         options={[{ value: "face", label: "Face-like" }, { value: "edge", label: "Edge" }, { value: "noise", label: "Noise" }]}
         help="The face-like scene has a dark eye band under a bright forehead, which is exactly the intensity pattern the first Haar feature in a real cascade looks for." />
@@ -188,8 +176,8 @@ function IntegralDemo() {
       <StatReadout label="BRUTE-FORCE ADDITIONS" value={String(stats.ops)} accent="#f87171" />
       <StatReadout label="INTEGRAL LOOKUPS" value="4 reads, 3 adds" accent="#34d399" />
       <StatReadout label="SPEEDUP" value={`${(stats.ops / 4).toFixed(0)}x`} accent="#60a5fa" />
-      {stats.haar !== null && (
-        <StatReadout label="HAAR RESPONSE (LEFT − RIGHT)" value={stats.haar.toFixed(1)} accent="#c084fc" />
+      {stats.haar != null && (
+        <StatReadout label="DIFFERENCE" value={stats.haar.toFixed(1)} accent="#c084fc" />
       )}
       <Legend items={[{ color: "#34d399", label: "ADD (A, D)" }, { color: "#f87171", label: "SUBTRACT (B, C)" }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
@@ -252,12 +240,36 @@ function IntegralDemo() {
   );
 
   return (
-    <DemoLayout title="Integral Images & Haar Features"
-      subtitle="Precompute once, then sum any rectangle in four reads. This is the trick that made real-time face detection possible."
+    <DemoLayout
+      guide={GUIDE} title="Integral Images & Haar Features"
+      subtitle="One pass over the picture, and afterwards the sum of any box costs four lookups. The trick behind the first real-time face detector."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: a picture with a box. Right: at every pixel, the sum of everything above and to the left. The four marked values are all you need for the sum inside the box. Click the picture to move it.",
+  tries: [
+    { ask: "Make the box as large as possible: 80 × 80.",
+      set: { "// RECT WIDTH": 80, "// RECT HEIGHT": 80 }, do: [], after: 300, check: ["BRUTE-FORCE ADDITIONS = 6400"],
+      see: "Adding pixel by pixel takes 6,400 steps. The table still needs 4 values, and the results agree.",
+      why: "D holds everything up to the lower right corner. Take away the strips B and C, then add A, because it was removed twice." },
+    { ask: "Subtract the lower half from the upper half, right over the eyes.",
+      set: { "// MODE": "Top − bottom", "// RECT WIDTH": 50, "// RECT HEIGHT": 28 }, do: [[0.23, 0.42]], after: 300, check: ["DIFFERENCE < -100"],
+      see: "A large negative number: the eyes are darker than the cheeks.",
+      why: "That is a face detector's first question. It is cheap enough to ask at every position and size in a picture." },
+    { ask: "Try the same feature on random noise.",
+      set: { "// MODE": "Top − bottom", "// SCENE": "Noise", "// RECT WIDTH": 50, "// RECT HEIGHT": 28 }, do: [], after: 300, check: ["DIFFERENCE < 30", "DIFFERENCE > -30"],
+      see: "Close to zero.",
+      why: "Both halves have the same average. One weak test like this rejects half of all wrong places, and a cascade of them rejects nearly all." },
+  ],
+  math: [String.raw`\sum_{\text{box}}=S(D)-S(B)-S(C)+S(A)`, "Four reads and three additions for any box size. Building the table takes one pass over the picture."],
+  trap: "Number overflow. The last entry is the sum of the whole picture, which does not fit into 8 or 16 bits. With 32-bit floats, large pictures lose precision.",
+  say: "An integral image, or summed-area table, gives the sum of any rectangle in constant time after one pass. Viola and Jones used it for real-time face detection in 2001, together with boosting and a cascade. The same idea as prefix sums in one dimension.",
+};
 
 window.mountDemo(<IntegralDemo />);

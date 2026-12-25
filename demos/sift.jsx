@@ -11,7 +11,7 @@ const {
 } = window;
 
 const TAU = Math.PI * 2;
-const SZ = 130, W = 470, H = 470;
+const SZ = 130, W = 720, H = 372;
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1e6) / 1e6; }; }
 
@@ -222,7 +222,7 @@ function SiftDemo() {
     const fa = features(A, ori, 0.004, edgeR), fb = features(B, ori, 0.004, edgeR);
     const ms = match(fa.feats, fb.feats, ratio);
 
-    const panel = 210, cell = panel / SZ, gap = 30, oxB = panel + gap;
+    const panel = 346, cell = panel / SZ, gap = 28, oxB = panel + gap;
     const paint = (img, ox) => {
       const im = ctx.createImageData(SZ, SZ);
       for (let i = 0; i < SZ * SZ; i++) {
@@ -243,8 +243,9 @@ function SiftDemo() {
       ctx.beginPath(); ctx.moveTo(px, py);
       ctx.lineTo(px + Math.cos(kp.theta) * r, py + Math.sin(kp.theta) * r); ctx.stroke();
     };
-    fa.feats.forEach((k) => drawKp(k, 0, "rgba(96,165,250,0.75)"));
-    fb.feats.forEach((k) => drawKp(k, oxB, "rgba(96,165,250,0.75)"));
+    const usedA = new Set(ms.map((m) => m.i)), usedB = new Set(ms.map((m) => m.j));
+    fa.feats.forEach((k, i) => drawKp(k, 0, usedA.has(i) ? "rgba(96,165,250,0.95)" : "rgba(148,163,184,0.28)"));
+    fb.feats.forEach((k, i) => drawKp(k, oxB, usedB.has(i) ? "rgba(96,165,250,0.95)" : "rgba(148,163,184,0.28)"));
 
     // ground truth is exact, because we generated the transform
     const rr = (rot * Math.PI) / 180, cs = Math.cos(rr), sn = Math.sin(rr), c = SZ / 2;
@@ -263,22 +264,10 @@ function SiftDemo() {
       ctx.stroke();
     }
 
-    ctx.fillStyle = "#e6edfb"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("REFERENCE", 0, 14);
-    ctx.fillText(`ROTATED ${rot}°  SCALED ${scl.toFixed(2)}x`, oxB, 14);
-    const ty = 22 + panel + 26;
-    ctx.font = "12px JetBrains Mono, monospace";
-    ctx.fillStyle = "#8fa3c8";
-    ctx.fillText(`${ms.length} matches survived the ratio test`, 0, ty);
-    ctx.fillStyle = "#34d399";
-    ctx.fillText(`${ok} correct`, 0, ty + 20);
-    ctx.fillStyle = "#f87171";
-    ctx.fillText(`${ms.length - ok} wrong`, 110, ty + 20);
-    ctx.fillStyle = "#8fa3c8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("circle radius = keypoint SCALE · tick = its orientation", 0, ty + 44);
-    ctx.fillText("correct = lands within 6px of where the known transform sends it", 0, ty + 60);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
+    ctx.fillText("ORIGINAL", 0, 14); ctx.fillText("TURNED BY " + rot + "°, " + scl.toFixed(2) + " TIMES AS LARGE", oxB, 14);
 
-    setStats({ ka: fa.feats.length, kb: fb.feats.length, m: ms.length,
+    setStats({ ka: fa.feats.length, kb: fb.feats.length, m: ms.length, bad: ms.length - ok,
                prec: ms.length ? ok / ms.length : 0, rejEdge: fa.rejectedEdge });
   }
 
@@ -294,10 +283,10 @@ function SiftDemo() {
   const controls = (
     <ControlGroup>
       <Slider label="// ROTATION (deg)" min={0} max={180} step={5} value={rot} onChange={setRot}
-        help="Rotate the second image. With orientation normalisation on, matching barely notices; turn it off and this slider destroys the descriptor." />
+        help="Rotate the second image. With orientation normalization on, matching barely notices; turn it off and this slider destroys the descriptor." />
       <Slider label="// SCALE" min={0.7} max={1.6} step={0.05} value={scl} onChange={setScl}
         help="Resize the second image. Scale invariance comes from a different mechanism - searching the scale space and describing each keypoint in units of ITS OWN sigma - so it survives whether or not orientation is on." />
-      <SegmentedControl label="// ORIENTATION NORMALISATION" value={useOri} onChange={setUseOri}
+      <SegmentedControl label="// ORIENTATION NORMALIZATION" value={useOri} onChange={setUseOri}
         options={[{ value: "yes", label: "On" }, { value: "no", label: "Off" }]}
         help="Whether the descriptor is read in a frame rotated to the keypoint's own dominant gradient direction. This one switch IS rotation invariance: at 45 degrees and a ratio of 0.8 it keeps 39 matches, all correct, and without it 2 survive and both are wrong." />
       <Slider label="// LOWE RATIO" min={0.5} max={1} step={0.05} value={ratio} onChange={setRatio}
@@ -306,9 +295,9 @@ function SiftDemo() {
         help="Reject keypoints whose curvature ratio exceeds this - points lying along an edge rather than at a blob. They look strong but slide along the edge between frames, so keeping them adds unreliable matches." />
       <StatReadout label="KEYPOINTS" value={`${stats.ka} / ${stats.kb}`} accent="#60a5fa" />
       <StatReadout label="MATCHES KEPT" value={String(stats.m)} accent="#c084fc" />
-      <StatReadout label="PRECISION" value={`${(stats.prec * 100).toFixed(0)}%`} accent="#34d399" />
+      <StatReadout label="WRONG MATCHES" value={String(stats.bad || 0)} accent="#f87171" />
       <StatReadout label="REJECTED AS EDGES" value={String(stats.rejEdge)} accent="#fbbf24" />
-      <Legend items={[{ color: "#34d399", label: "CORRECT" }, { color: "#f87171", label: "WRONG" }, { color: "#60a5fa", label: "KEYPOINT" }]} />
+      <Legend items={[{ color: "#34d399", label: "CORRECT" }, { color: "#f87171", label: "WRONG" }, { color: "#60a5fa", label: "matched keypoint, size = its scale" }, { color: "#64748b", label: "no match" }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
         Set rotation to 45 and toggle orientation normalisation.
       </div>
@@ -377,12 +366,36 @@ function SiftDemo() {
   );
 
   return (
-    <DemoLayout title="SIFT"
-      subtitle="Find the same point in two images at different scale and angle, and see exactly which step buys which invariance."
+    <DemoLayout
+      guide={GUIDE} title="SIFT"
+      subtitle="Find the same point in two pictures, even after one was turned and resized."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The same scene twice, the second one turned and resized. Circles are keypoints, and their size is the scale at which they were found. Green lines are correct matches, red ones are wrong.",
+  tries: [
+    { ask: "Turn the second picture by 120°.",
+      set: { "// ROTATION (deg)": 120 }, do: [], after: 900, check: ["MATCHES KEPT > 20", "WRONG MATCHES < 5"],
+      see: "Most matches survive and nearly all are correct.",
+      why: "Each keypoint finds its own main direction first, and is then described relative to it. If the picture turns, the description turns with it." },
+    { ask: "Switch that step off, at 45°.",
+      set: { "// ORIENTATION NORMALIZATION": "Off" }, do: [], after: 900, check: ["MATCHES KEPT < 10"],
+      see: "Almost all matches are lost, and the few that remain are wrong.",
+      why: "The descriptions are now read along fixed axes, so the same corner looks different after turning." },
+    { ask: "Accept every closest match: ratio 1.",
+      set: { "// LOWE RATIO": 1 }, do: [], after: 900, check: ["WRONG MATCHES > 10"],
+      see: "Many more matches, and about a third of them are wrong.",
+      why: "Every point has a closest partner, even if it has no true one. The ratio test keeps a match only if the best is clearly better than the second best." },
+  ],
+  math: [String.raw`\frac{\|f-f_1\|}{\|f-f_2\|}<0.8`, "Compare the distance to the best and to the second best candidate. Close to 1 means the match is ambiguous."],
+  trap: "Using the matches directly. Some are always wrong, so the next step is RANSAC to find a transformation that most of them agree on.",
+  say: "SIFT finds blobs in scale space, gives each one a scale and an orientation, and describes it by 128 numbers of gradient histograms. That makes it invariant to scale and rotation and robust to light. ORB is a fast free alternative. Learned features such as SuperPoint do better on hard viewpoint changes.",
+};
 
 window.mountDemo(<SiftDemo />);

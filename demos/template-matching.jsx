@@ -11,7 +11,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 380, IW = 60, IH = 40, TS = 9; // image + template size
+const W = 720, H = 340, IW = 60, IH = 40, TS = 9; // image + template size
 function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function gauss(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
@@ -23,17 +23,18 @@ function makeTemplate() {
   return t;
 }
 
-function makeImage(seed, noise, bright, nTargets) {
+function makeImage(seed, noise, shadow, nTargets, deg) {
   const rng = mulberry32(seed), img = Array.from({ length: IH }, () => new Array(IW).fill(0));
   for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) img[y][x] = 0.35 + gauss(rng) * 0.08; // textured background
   const T = makeTemplate(), locs = [];
   for (let k = 0; k < nTargets; k++) {
-    const px = 4 + Math.floor(rng() * (IW - TS - 8)), py = 4 + Math.floor(rng() * (IH - TS - 8));
-    for (let dy = 0; dy < TS; dy++) for (let dx = 0; dx < TS; dx++) img[py + dy][px + dx] = T[dy][dx];
+    let px, py, tries = 0; do { px = 3 + Math.floor(rng() * (IW - TS - 6)); py = 3 + Math.floor(rng() * (IH - TS - 6)); } while (tries++ < 200 && locs.some(([a, b]) => Math.abs(a - px - 4) < TS + 3 && Math.abs(b - py - 4) < TS + 3));
+    const ca = Math.cos(deg * Math.PI / 180), sa = Math.sin(deg * Math.PI / 180), mid = (TS - 1) / 2;
+    for (let dy = 0; dy < TS; dy++) for (let dx = 0; dx < TS; dx++) { const u = Math.round((dx - mid) * ca + (dy - mid) * sa + mid), v = Math.round(-(dx - mid) * sa + (dy - mid) * ca + mid); img[py + dy][px + dx] = u >= 0 && v >= 0 && u < TS && v < TS ? T[v][u] : 0.15; }
     locs.push([px + (TS - 1) / 2, py + (TS - 1) / 2]);
   }
-  // global brightness shift + noise (NCC should survive the brightness shift; SSD won't)
-  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) img[y][x] = Math.max(0, Math.min(1, img[y][x] * (1 + bright) + gauss(rng) * noise));
+  // a shadow that deepens toward the right, plus noise
+  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) img[y][x] = Math.max(0, Math.min(1, img[y][x] * (1 - shadow * Math.min(1, x / (0.55 * IW))) + gauss(rng) * noise));
   return { img, locs };
 }
 
@@ -69,8 +70,9 @@ function TemplateMatchingDemo() {
   const dprRef = _useRef(1);
   const [method, setMethod] = _useState("ncc");
   const [noise, setNoise] = _useState(0.06);
-  const [bright, setBright] = _useState(0.3);
+  const [bright, setBright] = _useState(0.6);
   const [nTargets, setNTargets] = _useState(3);
+  const [deg, setDeg] = _useState(0);
   const [seed, setSeed] = _useState(2);
   const [, setTick] = _useState(0);
   const metricRef = _useRef({ found: 0, total: 0 });
@@ -80,27 +82,30 @@ function TemplateMatchingDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    const { img, locs } = makeImage(seed, noise, bright, nTargets), T = makeTemplate();
+    const { img, locs } = makeImage(seed, noise, bright, nTargets, deg), T = makeTemplate();
     const map = scoreMap(img, T, method), pk = peaks(map, method, nTargets);
-    const px = 4.2, py = 4.2, ix = 30, iy = 50, mx = 290, my = 50;
+    const px = 5.85, py = 5.85, ix = 0, iy = 22, mx = W - IW * 5.85, my = 22, rr = (TS - 1) / 2;
     // image panel
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText("IMAGE + detections", ix, 42);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText("PICTURE AND THE BEST MATCHES", ix, 12);
     for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { const g = Math.round(img[y][x] * 255); ctx.fillStyle = `rgb(${g},${g},${g})`; ctx.fillRect(ix + x * px, iy + y * py, px + 0.5, py + 0.5); }
     // ground-truth (faint green) + detections (boxes)
-    for (const [lx, ly] of locs) { ctx.strokeStyle = "rgba(52,211,153,0.4)"; ctx.lineWidth = 1; ctx.strokeRect(ix + (lx - TS / 2) * px, iy + (ly - TS / 2) * py, TS * px, TS * py); }
+    for (const [lx, ly] of locs) { ctx.strokeStyle = "rgba(52,211,153,0.4)"; ctx.lineWidth = 1; ctx.strokeRect(ix + (lx - rr) * px, iy + (ly - rr) * py, TS * px, TS * py); }
     let found = 0;
     pk.forEach(([cx, cy], i) => {
       const ok = locs.some(([lx, ly]) => Math.abs(lx - cx) < 3 && Math.abs(ly - cy) < 3); if (ok) found++;
-      ctx.strokeStyle = ok ? "#34d399" : "#f87171"; ctx.lineWidth = 1.8; ctx.strokeRect(ix + (cx - TS / 2) * px, iy + (cy - TS / 2) * py, TS * px, TS * py);
+      ctx.strokeStyle = ok ? "#34d399" : "#f87171"; ctx.lineWidth = 2.4; ctx.strokeRect(ix + (cx - rr) * px, iy + (cy - rr) * py, TS * px, TS * py);
     });
-    metricRef.current = { found, total: nTargets };
+    
     // score map panel
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillText(method === "ncc" ? "NCC score map" : "SSD score map (inverted)", mx, 42);
-    let lo = Infinity, hi = -Infinity; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { const v = map[y][x]; if (isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
-    for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { let v = map[y][x]; if (!isFinite(v)) { ctx.fillStyle = "#05070d"; } else { let t = (v - lo) / (hi - lo + 1e-9); if (method === "ssd") t = 1 - t; ctx.fillStyle = `rgb(${Math.round(20 + t * 40)},${Math.round(30 + t * 135)},${Math.round(60 + t * 195)})`; } ctx.fillRect(mx + x * px, my + y * py, px + 0.5, py + 0.5); }
-    // template preview
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillText("template", ix, 322); const ts = 8;
-    for (let i = 0; i < TS; i++) for (let j = 0; j < TS; j++) { const g = Math.round(T[i][j] * 255); ctx.fillStyle = `rgb(${g},${g},${g})`; ctx.fillRect(ix + j * ts, 328 + i * ts, ts, ts); }
+    ctx.fillStyle = "#94a3b8"; ctx.fillText(method === "ncc" ? "SCORE AT EVERY POSITION: 1 = PERFECT" : "DIFFERENCE AT EVERY POSITION: BRIGHT = SMALL", mx, 12);
+    const inside = (x, y) => x >= rr && y >= rr && x < IW - rr && y < IH - rr;
+    let lo = Infinity, hi = -Infinity; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) if (inside(x, y)) { const v = map[y][x]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    window.paintSurface(ctx, mx, my, IW * px, IH * py, (X, Y) => { const x = Math.min(IW - 1, Math.floor(X / px)), y = Math.min(IH - 1, Math.floor(Y / py)); if (!inside(x, y)) return 0; const v = map[y][x]; return method === "ssd" ? 1 - (v - lo) / (hi - lo + 1e-9) : Math.max(0, v); }, { lines: 0, step: px / 2 });
+    // the score of a real target against the best score anywhere else
+    const near = (x, y) => locs.some(([a, b]) => Math.abs(a - x) < 4 && Math.abs(b - y) < 4); let rest = method === "ncc" ? -1 : Infinity; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) if (inside(x, y) && !near(x, y)) rest = method === "ncc" ? Math.max(rest, map[y][x]) : Math.min(rest, map[y][x]);
+    const own = locs.map(([a, b]) => { let q = method === "ncc" ? -1 : Infinity; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = map[b + dy] && map[b + dy][a + dx]; if (v != null) q = method === "ncc" ? Math.max(q, v) : Math.min(q, v); } return q; });
+    metricRef.current = { found, total: nTargets, own: method === "ncc" ? Math.min(...own) : Math.max(...own), rest };
+    const ts = 7, ty = 22 + IH * py + 14; ctx.fillStyle = "#94a3b8"; ctx.fillText("THE TEMPLATE", ix, ty + 10); for (let i = 0; i < TS; i++) for (let j = 0; j < TS; j++) { const g = Math.round(T[i][j] * 255); ctx.fillStyle = `rgb(${g},${g},${g})`; ctx.fillRect(ix + 84 + j * ts, ty + i * ts, ts + 0.3, ts + 0.3); }
   }
 
   _useEffect(() => {
@@ -108,7 +113,7 @@ function TemplateMatchingDemo() {
     dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
-  _useEffect(() => { setTick(v => v + 1); draw(); }, [method, noise, bright, nTargets, seed]);
+  _useEffect(() => { setTick(v => v + 1); draw(); }, [method, noise, bright, nTargets, seed, deg]);
 
   const m = metricRef.current;
   const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
@@ -118,10 +123,12 @@ function TemplateMatchingDemo() {
       <SegmentedControl label="// SCORE" value={method} onChange={setMethod}
         options={[{ value: "ncc", label: "NCC" }, { value: "ssd", label: "SSD" }]}
         help="How each window is scored. SSD = sum of squared pixel differences (sensitive to brightness/contrast). NCC = normalized cross-correlation (subtracts the mean, divides by the norm) so it matches the PATTERN regardless of brightness - turn the brightness shift up and watch SSD fail while NCC holds." />
-      <Slider label="// BRIGHTNESS SHIFT" min={-0.4} max={0.6} step={0.05} value={bright} onChange={setBright}
-        help="A global brightness/contrast change applied to the whole image. NCC is invariant to it; SSD treats a brighter copy of the template as a poor match." />
+      <Slider label="// SHADOW" min={0} max={0.9} step={0.05} value={bright} onChange={setBright}
+        help="Darkens the picture toward the right edge. The pattern stays the same, only the light changes." />
       <Slider label="// NOISE" min={0} max={0.2} step={0.01} value={noise} onChange={setNoise}
         help="Pixel noise added to the image. Both scores degrade with noise, but matching survives moderate amounts because it integrates over the whole patch." />
+      <Slider label="// TARGETS ROTATED BY" min={0} max={45} step={5} value={deg} onChange={setDeg} suffix="°"
+        help="Turn the objects in the picture while the template stays upright." />
       <Slider label="// TARGETS" min={1} max={5} step={1} value={nTargets} onChange={setNTargets}
         help="How many copies of the template are hidden in the image (faint green = ground truth). The top peaks of the score map are reported as detections." />
       <div style={{ display: "flex", gap: 8 }}>
@@ -129,10 +136,11 @@ function TemplateMatchingDemo() {
         <DemoButton onClick={() => { setMethod("ncc"); setBright(0.3); setNoise(0.06); setNTargets(3); }}>RESET</DemoButton>
       </div>
       <StatReadout label="DETECTED" value={`${m.found} / ${m.total}`} accent={m.found === m.total ? "#34d399" : "#fb923c"} />
+      <StatReadout label={method === "ncc" ? "WEAKEST REAL TARGET" : "LARGEST DIFFERENCE, REAL"} value={m.own != null ? m.own.toFixed(2) : "-"} accent="#34d399" />
+      <StatReadout label={method === "ncc" ? "BEST FALSE MATCH" : "SMALLEST DIFFERENCE, FALSE"} value={m.rest != null ? m.rest.toFixed(2) : "-"} accent="#f87171" />
       <Legend items={[
         { color: "#34d399", label: "correct detection" },
         { color: "#f87171", label: "false peak" },
-        { color: "#3b82f6", label: "high match score" },
       ]} />
     </ControlGroup>
   );
@@ -154,8 +162,8 @@ function TemplateMatchingDemo() {
           absolute level, making it invariant to brightness and contrast.
         </DemoLI>
         <DemoLI>
-          Crank the <b>brightness shift</b> with SSD selected and detections
-          collapse. Switch to NCC and they snap back.
+          Put a <b>shadow</b> over the picture. SSD starts to prefer bright background
+          to a dimmed target, while NCC barely changes.
         </DemoLI>
       </DemoUL>
       <DemoP>
@@ -189,8 +197,9 @@ function TemplateMatchingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Template Matching (NCC)"
-      subtitle="Slide a template over an image and score every position - and see why normalized correlation beats raw differences under a brightness change."
+      subtitle="Slide a small picture over a large one and look for the best fit. Then change the light, or turn the object."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -198,5 +207,28 @@ function TemplateMatchingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: the picture with the best matches framed, green if correct. Right: the score at every position. Under a shadow the pattern stays the same while the pixel values change.",
+  tries: [
+    { ask: "Deep shadow, simple pixel differences.",
+      set: { "// SHADOW": 0.85, "// SCORE": "SSD" }, do: [], after: 300, check: ["DETECTED has / 3", "LARGEST DIFFERENCE, REAL > 5"],
+      see: "It misses targets in the dark and frames empty background instead.",
+      why: "A dark target differs more from the template than plain gray does. The score measures brightness as much as shape." },
+    { ask: "Same shadow, normalized correlation.",
+      set: { "// SHADOW": 0.85, "// SCORE": "NCC" }, do: [], after: 300, check: ["DETECTED has 3 / 3"],
+      see: "All targets are found.",
+      why: "Each window has its mean removed and is scaled to unit length. A darker copy of the pattern then gives the same numbers." },
+    { ask: "Turn the targets by 30°.",
+      set: { "// TARGETS ROTATED BY": 30 }, do: [], after: 300, check: ["WEAKEST REAL TARGET < 0.5"],
+      see: "They are lost, although you can still see them easily.",
+      why: "The comparison is pixel by pixel. You would need a template for every angle and every size, which is why invariant features were invented." },
+  ],
+  math: [String.raw`\text{NCC}=\frac{\sum (I-\bar I)(T-\bar T)}{\|I-\bar I\|\,\|T-\bar T\|}`, "The cosine between window and template after removing the mean. 1 is a perfect match, whatever the brightness and contrast."],
+  trap: "Applying it to flat areas. The denominator is close to zero there and noise can produce a high score. Require a minimum contrast in the window.",
+  say: "Template matching slides a patch over the image and scores each position. Normalized cross-correlation handles changes in brightness and contrast, but not rotation, scale or deformation. It is a good choice for fixed setups such as screen automation or chip inspection. A convolution layer does the same with learned templates.",
+};
 
 window.mountDemo(<TemplateMatchingDemo />);
