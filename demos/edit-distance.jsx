@@ -80,7 +80,7 @@ function EditDistanceDemo() {
     const cell = Math.min(40, (W - 60) / cols, 260 / rows), ox = 60, oy = 50;
 
     // header chars (B across top, A down left)
-    ctx.font = "12px JetBrains Mono"; ctx.fillStyle = "#a855f7";
+    ctx.font = "12px JetBrains Mono, monospace"; ctx.fillStyle = "#a855f7";
     for (let j = 0; j < s.n; j++) ctx.fillText(s.B[j], ox + (j + 2) * cell + cell / 2, oy - 10);
     ctx.fillStyle = "#34d399";
     for (let i = 0; i < s.m; i++) ctx.fillText(s.A[i], ox - 12, oy + (i + 2) * cell + cell / 2);
@@ -93,7 +93,7 @@ function EditDistanceDemo() {
       ctx.fillStyle = on ? `rgba(96,165,250,${0.12 + 0.4 * (1 - s.dp[i][j] / maxV)})` : "rgba(30,41,59,0.4)";
       if (cur && cur.i === i && cur.j === j) ctx.fillStyle = "rgba(251,191,36,0.6)";
       ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
-      if (on) { ctx.fillStyle = "#e2e8f0"; ctx.font = "11px JetBrains Mono"; ctx.fillText(String(s.dp[i][j]), x + cell / 2, y + cell / 2); }
+      if (on) { ctx.fillStyle = "#e2e8f0"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(String(s.dp[i][j]), x + cell / 2, y + cell / 2); }
     }
     // source-cell highlight
     if (cur && cur.i > 0 && cur.j > 0) {
@@ -105,25 +105,24 @@ function EditDistanceDemo() {
     // alignment result
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     const ay = oy + (s.m + 2) * cell + 24;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("ALIGNMENT  ·  green match · amber substitute · red insert/delete", 20, ay - 6);
     if (done) {
       const colOf = (op) => op === "match" ? "#34d399" : op === "sub" ? "#fbbf24" : "#f87171";
-      let x = 24; ctx.font = "16px JetBrains Mono";
+      let x = 24; ctx.font = "16px JetBrains Mono, monospace";
       s.ops.forEach(o => {
         ctx.fillStyle = colOf(o.op);
         ctx.fillText(o.a, x, ay + 22); ctx.fillText(o.b, x, ay + 44);
         x += 18;
       });
-      ctx.fillStyle = "#60a5fa"; ctx.font = "600 22px Space Grotesk, JetBrains Mono";
+      ctx.fillStyle = "#60a5fa"; ctx.font = "600 22px Space Grotesk, sans-serif";
       ctx.fillText("edit distance: " + s.dist, 24, ay + 78);
     } else { ctx.fillStyle = "#64748b"; ctx.fillText("filling table… " + step + "/" + total, 24, ay + 20); }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -206,5 +205,4 @@ function EditDistanceDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<EditDistanceDemo />);
+window.mountDemo(<EditDistanceDemo />);

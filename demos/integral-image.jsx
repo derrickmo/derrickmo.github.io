@@ -98,7 +98,7 @@ function IntegralDemo() {
 
     ctx.fillStyle = "#e6edfb"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("IMAGE", 0, 14);
-    ctx.fillText("INTEGRAL IMAGE (ramps to bottom-right)", panel + 24, 14);
+    ctx.fillText("INTEGRAL IMAGE (running sum)", panel + 24, 14);
 
     const x0 = Math.max(0, Math.min(N - bw, cx.current - (bw >> 1)));
     const y0 = Math.max(0, Math.min(N - bh, cy.current - (bh >> 1)));
@@ -162,9 +162,8 @@ function IntegralDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   }, []);
@@ -261,5 +260,4 @@ function IntegralDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<IntegralDemo />);
+window.mountDemo(<IntegralDemo />);

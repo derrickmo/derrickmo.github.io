@@ -207,5 +207,4 @@ function MaxFlowDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MaxFlowDemo />);
+window.mountDemo(<MaxFlowDemo />);

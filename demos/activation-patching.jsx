@@ -119,10 +119,10 @@ function ActivationPatchingDemo() {
       if (e > topV) { topV = e; topL = L; topJ = j; }
       ctx.fillStyle = col(e); ctx.fillRect(x, y, cell, cell);
       ctx.strokeStyle = "rgba(255,255,255,0.1)"; ctx.strokeRect(x, y, cell, cell);
-      ctx.fillStyle = e > 0.45 ? "#0a0e1a" : "rgba(255,255,255,0.75)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillStyle = e > 0.45 ? "#0a0e1a" : "rgba(255,255,255,0.75)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
       ctx.fillText((e * 100).toFixed(0), x + cell / 2, y + cell / 2 + 4);
     }
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono";
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("LAYER 1", gx + NH * (cell + 4) + 6, gy + cell / 2 + 4);
     ctx.fillText("LAYER 2", gx + NH * (cell + 4) + 6, gy + cell + gapY + cell / 2 + 4);
     // highlight top neuron
@@ -130,20 +130,19 @@ function ActivationPatchingDemo() {
     ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.5; ctx.strokeRect(hx - 1, hy - 1, cell + 2, cell + 2);
     // clean vs corrupt summary
     const by = gy + 2 * cell + gapY + 34;
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "11px JetBrains Mono"; ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText(`CLEAN input -> class ${ex.cleanClass}  (p=${Math.max(...ex.pClean).toFixed(2)})`, gx, by);
     ctx.fillStyle = "#f87171";
     ctx.fillText(`CORRUPTED -> class ${ex.pCorrupt[0] >= ex.pCorrupt[1] ? 0 : 1}  (clean-class p=${ex.pCorrupt[ex.cleanClass].toFixed(2)})`, gx, by + 18);
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(`Most causal: Layer ${topL + 1}, neuron ${topJ}  (restores ${(topV * 100).toFixed(0)}%)`, gx, by + 36);
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("100 = patching this one neuron fully restores the clean answer; 0 = no effect", gx, by + 56);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     reset();
   }, []);
 
@@ -240,5 +239,4 @@ function ActivationPatchingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ActivationPatchingDemo />);
+window.mountDemo(<ActivationPatchingDemo />);

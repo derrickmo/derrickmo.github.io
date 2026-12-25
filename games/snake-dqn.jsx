@@ -111,8 +111,8 @@ function SnakeDemo() {
   function resetAll() { stop(); Q.current = {}; epsRef.current = 1; epiRef.current = 0; bestRef.current = 0; histRef.current = []; resetSnake(); pushStats(); draw(); start(); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = W * dpr; cv.style.width = W + "px"; cv.style.height = W + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, W);
     resetSnake(); draw(); start();
     return () => stop();
   }, []);
@@ -200,5 +200,4 @@ function SnakeDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SnakeDemo />);
+window.mountDemo(<SnakeDemo />);

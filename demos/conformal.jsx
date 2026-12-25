@@ -64,9 +64,9 @@ function ConformalDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText("PREDICTION SETS  ·  filled = in set, ring = true label (green covered / red missed)", 20, 22);
+    ctx.fillText("PREDICTION SETS  ·  filled = in set, ring = truth (green hit, red miss)", 20, 22);
 
     // example test items
     const cellW = (W - 40) / C, y0 = 34, rh = 26;
@@ -91,28 +91,27 @@ function ConformalDemo() {
     ctx.fillStyle = "rgba(52,211,153,0.6)"; ctx.fillRect(gX, gY + 4, cmap(coverage) - gX, 16);
     ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(cmap(target), gY); ctx.lineTo(cmap(target), gY + 24); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText((coverage * 100).toFixed(1) + "%", cmap(coverage) - 16, gY + 36);
     ctx.fillStyle = "#fbbf24"; ctx.fillText("target " + (target * 100).toFixed(0) + "%", cmap(target) - 24, gY - 6);
 
     // avg set size + histogram
     const hY = gY + 64;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("SET-SIZE DISTRIBUTION  ·  smaller = more informative", 20, hY - 6);
     const maxN = Math.max(...sizeHist, 1), bw = (W - 40) / (C + 1);
     for (let s = 0; s <= C; s++) {
       const x = 20 + s * bw, bh = (sizeHist[s] / maxN) * (H - hY - 30);
       ctx.fillStyle = "rgba(168,85,247,0.6)"; ctx.fillRect(x + 2, H - 24 - bh, bw - 6, bh);
-      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText(String(s), x + bw / 2 - 3, H - 12);
+      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(String(s), x + bw / 2 - 3, H - 12);
     }
-    ctx.fillStyle = "#c084fc"; ctx.font = "600 22px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#c084fc"; ctx.font = "600 22px Space Grotesk, sans-serif";
     ctx.fillText("avg " + avgSize.toFixed(2), W - 150, hY + 18);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -216,5 +215,4 @@ function ConformalDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ConformalDemo />);
+window.mountDemo(<ConformalDemo />);

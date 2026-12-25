@@ -163,5 +163,4 @@ function MarkovDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MarkovDemo />);
+window.mountDemo(<MarkovDemo />);

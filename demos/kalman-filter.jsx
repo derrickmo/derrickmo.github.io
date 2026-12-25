@@ -135,7 +135,7 @@ function KalmanDemo() {
     // axes / midline
     ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(W - padR, midY); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("POSITION vs TIME  ·  true track, noisy sensor, Kalman estimate + 2sigma", padL, 20);
 
     if (hist.length > 1) {
@@ -164,9 +164,8 @@ function KalmanDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -267,5 +266,4 @@ function KalmanDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<KalmanDemo />);
+window.mountDemo(<KalmanDemo />);

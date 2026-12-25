@@ -19,7 +19,9 @@ const {
 } = window;
 
 const W = 540, H = 480;
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
+const rng = () => (__rng = __rng || window.repeatableRandom());
+function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 function mean(a) { return a.reduce((s, x) => s + x, 0) / a.length; }
 function cov(a, b) { const ma = mean(a), mb = mean(b); let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - ma) * (b[i] - mb); return s / a.length; }
 function corr(a, b) { return cov(a, b) / Math.sqrt(cov(a, a) * cov(b, b) || 1e-9); }
@@ -37,6 +39,7 @@ function IVDemo() {
   const dataRef = _useRef([]);
 
   function gen() {
+    rng().restart();
     dataRef.current = Array.from({ length: N }, () => {
       const U = randn(), Z = randn();
       const X = relevance * Z + confound * U + 0.5 * randn();
@@ -67,7 +70,7 @@ function IVDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     const pad = 40;
     const Xs = data.map(d => d.X), Ys = data.map(d => d.Y);
@@ -96,22 +99,21 @@ function IVDemo() {
 
     // slope readout strip
     const by = H - 50;
-    ctx.font = "11px JetBrains Mono";
+    ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillStyle = "#34d399"; ctx.fillText("true β = " + beta.toFixed(2), pad, by);
     ctx.fillStyle = "#f87171"; ctx.fillText("OLS β̂ = " + olsSlope.toFixed(2) + "  (bias " + (olsBias >= 0 ? "+" : "") + olsBias.toFixed(2) + ")", pad, by + 16);
     ctx.fillStyle = "#a855f7"; ctx.fillText("IV β̂ = " + ivSlope.toFixed(2) + "  (bias " + (ivBias >= 0 ? "+" : "") + ivBias.toFixed(2) + ")", pad + 230, by + 16);
 
     // weak-instrument warning
     if (fStat < 10) {
-      ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono";
+      ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText("⚠ weak instrument (F≈" + fStat.toFixed(1) + " < 10): IV estimate is noisy/biased", pad, by + 32);
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -126,7 +128,7 @@ function IVDemo() {
         help="How strongly the instrument Z moves the treatment X (relevance). Strong → IV is precise. Drag it toward 0 to create a WEAK instrument: the F-stat drops below 10 and the IV estimate goes wild." />
       <Slider label="// EXCLUSION VIOLATION (Z→Y)" min={0} max={1} step={0.05} value={exclusion} onChange={setExclusion}
         help="A forbidden direct path from Z to Y. The IV recipe assumes this is exactly 0. Nudge it up and watch IV become biased too (β̂_IV ≈ β + e/a), the assumption you cannot test from data." />
-      <DemoButton onClick={() => { gen(); setTick(t => t + 1); }} primary>RESAMPLE</DemoButton>
+      <DemoButton onClick={() => { rng().next(); gen(); setTick(t => t + 1); }} primary>RESAMPLE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="OLS β̂" value={olsSlope.toFixed(2)} accent={Math.abs(olsBias) < 0.1 ? "#34d399" : "#f87171"} />
         <StatReadout label="IV β̂" value={ivSlope.toFixed(2)} accent={Math.abs(ivBias) < 0.1 ? "#34d399" : "#a855f7"} />
@@ -208,5 +210,4 @@ function IVDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<IVDemo />);
+window.mountDemo(<IVDemo />);

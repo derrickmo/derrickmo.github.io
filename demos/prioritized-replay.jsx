@@ -12,20 +12,21 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, ControlGroup, Legend,
 } = window;
 
 const CW = 320, CH = 250;
 const MAXU = 400;       // updates plotted
 const PEPS = 0.01;      // priority floor
 
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function rng(a) { return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 function PrioritizedReplayDemo() {
   const cvRef = _useRef(null);
   const [N, setN] = _useState(15);
   const [alpha, setAlpha] = _useState(0.8);
-  const [beta, setBeta] = _useState(0.5);
+  const [beta, setBeta] = _useState(0);
+  const [refresh, setRefresh] = _useState(false);
   const [lr, setLr] = _useState(0.6);
   const [speed, setSpeed] = _useState(40);
   const [running, setRunning] = _useState(false);
@@ -33,7 +34,8 @@ function PrioritizedReplayDemo() {
   const [eP, setEP] = _useState(0);
   const [eU, setEU] = _useState(0);
 
-  const aRef = _useRef(alpha), bRef = _useRef(beta), lRef = _useRef(lr), spRef = _useRef(speed);
+  const aRef = _useRef(alpha), bRef = _useRef(beta), lRef = _useRef(lr), spRef = _useRef(speed), reRef = _useRef(refresh);
+  _useEffect(() => { reRef.current = refresh; }, [refresh]);
   _useEffect(() => { aRef.current = alpha; }, [alpha]);
   _useEffect(() => { bRef.current = beta; }, [beta]);
   _useEffect(() => { lRef.current = lr; }, [lr]);
@@ -68,6 +70,10 @@ function PrioritizedReplayDemo() {
     const d = tdError(ag.V, i);
     ag.V[i] += lRef.current * isw * d;
     ag.pr[i] = Math.abs(tdError(ag.V, i)) + PEPS; // refresh this transition's priority
+    // Changing V[i] also changed the error of the transition that leads INTO i, but plain
+    // PER does not know that until it happens to sample it. Refreshing it here is what
+    // prioritized sweeping adds.
+    if (prioritized && reRef.current && i > 0) ag.pr[i - 1] = Math.abs(tdError(ag.V, i - 1)) + PEPS;
     ag.last = i;
   }
 
@@ -81,7 +87,7 @@ function PrioritizedReplayDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, CW, CH);
+    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const st = stRef.current; if (!st) return;
     const padL = 8, padR = 8, w = CW - padL - padR;
@@ -161,11 +167,13 @@ function PrioritizedReplayDemo() {
       <Slider label="// PRIORITIZATION α" min={0} max={1} step={0.05} value={alpha} onChange={setAlpha} tone="violet"
         help="How sharply sampling favors high-TD-error transitions. α=0 is uniform replay; α=1 samples strictly in proportion to error. The higher it is, the more the prioritized learner focuses on the moving 'frontier' of surprise." />
       <Slider label="// IS CORRECTION β" min={0} max={1} step={0.05} value={beta} onChange={setBeta}
-        help="Importance-sampling exponent that undoes the bias from non-uniform sampling: w=(N·P)^(-β). β=0 leaves the bias in (fastest, slightly off); β=1 fully corrects it. Real PER anneals β toward 1 over training." />
+        help="Importance-sampling exponent that undoes the bias from non-uniform sampling: w=(N·P)^(-β). β=0 leaves the bias in; β=1 fully corrects it. The weights only ever shrink a step, so raising β slows this learner down. Real PER anneals β toward 1 over training." />
       <Slider label="// CHAIN LENGTH" min={6} max={30} step={1} value={N} onChange={setN} tone="blue"
-        help="States between start and the single rewarding goal transition. Longer chains make reward sparser, exactly where the backward sweep of prioritized replay crushes uniform sampling. Rebuilds." />
+        help="States between start and the single rewarding goal transition. Longer chains make reward sparser, so uniform sampling wastes more updates. Rebuilds." />
       <Slider label="// LEARNING RATE" min={0.1} max={1} step={0.05} value={lr} onChange={setLr} tone="blue"
         help="TD step size, shared by both learners so sampling is the only difference." />
+      <Toggle label="// REFRESH THE STATE BEFORE" checked={refresh} onChange={setRefresh} tone="violet"
+        help="Plain PER updates a priority only when that transition is sampled, so the state before the one just fixed keeps an out-of-date low priority. On, that one is refreshed too, which is the idea behind prioritized sweeping." />
       <Slider label="// SPEED" min={4} max={160} value={speed} onChange={setSpeed} suffix=" /s"
         help="Replay updates per second. Visual pacing only." />
       <div style={{ display: "flex", gap: 8 }}>
@@ -191,23 +199,32 @@ function PrioritizedReplayDemo() {
         replay in violet samples in proportion to <b>|TD error|</b>, meaning surprise,
         and the priority bars show where that surprise currently lives.
       </DemoP>
-      <DemoP>The result is a clean <b>backward sweep</b>:</DemoP>
+      <DemoP>The result is a <b>backward sweep</b>:</DemoP>
       <DemoUL>
         <DemoLI>
           At first only the goal transition has any error.
         </DemoLI>
         <DemoLI>
-          Fixing it makes its neighbour the new surprise, whose priority spikes, so it
-          is sampled next. Value marches back from the goal in roughly one pass.
+          Fixing it makes the state before it the new surprise, so value marches back
+          from the goal.
         </DemoLI>
         <DemoLI>
-          The RMS-error curve shows prioritized collapsing in a fraction of the updates
-          uniform needs, and the gap widens as you lengthen the chain.
+          Over many runs of this chain, prioritized needs about a quarter fewer updates
+          than uniform to get the error under 0.1.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        <b>β</b> trades a little of that speed for an unbiased update, and{" "}
-        <b>α = 0</b> turns prioritized back into uniform so the curves merge.
+        Why not more? Because stored priorities go <b>stale</b>. Fixing a state changes
+        the error of the one before it, but plain PER only finds out when it samples that
+        one again. Turn on <b>REFRESH THE STATE BEFORE</b> and the saving grows to about
+        half.
+      </DemoP>
+      <DemoP>
+        <b>β</b> costs speed. This chain is deterministic, so there is no sampling bias
+        to correct and the importance weights only shrink the steps: by β = 0.5
+        prioritized is no faster than uniform, and at 1 it is far slower. The correction
+        pays for itself when rewards and transitions are noisy. <b>α = 0</b> turns
+        prioritized back into uniform, so the two learn at the same rate.
       </DemoP>
     </>
   );
@@ -235,12 +252,11 @@ function PrioritizedReplayDemo() {
 
   return (
     <DemoLayout title="Prioritized Experience Replay"
-      subtitle="Replay surprising transitions first. Sampling by TD error sweeps value back from a sparse reward in a fraction of the updates uniform replay needs."
+      subtitle="Replay surprising transitions first. Sampling by TD error sweeps value back from a sparse reward in fewer updates than uniform replay, until stale priorities get in the way."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/reinforcement-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PrioritizedReplayDemo />);
+window.mountDemo(<PrioritizedReplayDemo />);

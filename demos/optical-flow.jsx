@@ -211,5 +211,4 @@ function OpticalFlowDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<OpticalFlowDemo />);
+window.mountDemo(<OpticalFlowDemo />);

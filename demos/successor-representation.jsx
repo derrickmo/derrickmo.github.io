@@ -83,12 +83,12 @@ function SuccessorRepresentationDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, CW, CH);
+    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const st = stRef.current; if (!st) return;
     ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("successor map M(s,·)  [click to pick s]", 0, 12);
-    ctx.fillText("value V = M·R  [click to move reward]", GX2, 12);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("map M(s,·) [click: s]", 0, 12);
+    ctx.fillText("V = M·R [click: reward]", GX2, 12);
     // left: SR of selected source
     heat(ctx, 0, i => st.M[sel][i], null);
     // mark selected source
@@ -234,5 +234,4 @@ function SuccessorRepresentationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SuccessorRepresentationDemo />);
+window.mountDemo(<SuccessorRepresentationDemo />);

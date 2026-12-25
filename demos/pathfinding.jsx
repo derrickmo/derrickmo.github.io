@@ -222,12 +222,7 @@ function PathfindingDemo() {
   // ── mount ──────────────────────────────────────────────────
   _useEffect(() => {
     const cv = canvasRef.current;
-    const dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr;
-    cv.width = COLS * CELL * dpr;
-    cv.height = ROWS * CELL * dpr;
-    cv.style.width = COLS * CELL + "px";
-    cv.style.height = ROWS * CELL + "px";
+    dprRef.current = window.sizeCanvas(cv, COLS * CELL, ROWS * CELL);
     draw();
   }, []);
 
@@ -360,5 +355,4 @@ function PathfindingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PathfindingDemo />);
+window.mountDemo(<PathfindingDemo />);

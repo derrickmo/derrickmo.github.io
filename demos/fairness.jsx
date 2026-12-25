@@ -17,7 +17,9 @@ const {
 const W = 540, H = 480;
 const NG = 400, BASE_RATE = 0.5, SKILL = 1.3;
 const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
+const rng = () => (__rng = __rng || window.repeatableRandom());
+function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
 function FairnessDemo() {
   const canvasRef = _useRef(null);
@@ -30,8 +32,9 @@ function FairnessDemo() {
   const dataRef = _useRef({ A: [], B: [] });
 
   function gen() {
+    rng().restart();
     const mk = (shift) => Array.from({ length: NG }, () => {
-      const q = Math.random() < BASE_RATE;
+      const q = rng()() < BASE_RATE;
       const score = sigmoid(SKILL * (q ? 1 : -1) - shift + 0.7 * randn());
       return { q, score };
     });
@@ -66,7 +69,7 @@ function FairnessDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     const BINS = 24;
     const panel = (arr, tau, y0, label, color) => {
@@ -87,27 +90,27 @@ function FairnessDemo() {
       ctx.fillStyle = "rgba(96,165,250,0.10)"; ctx.fillRect(tx, y0, px + pw - tx, ph);
       ctx.strokeStyle = color; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(tx, y0 - 2); ctx.lineTo(tx, y0 + ph + 2); ctx.stroke();
-      ctx.fillStyle = color; ctx.font = "9px JetBrains Mono"; ctx.fillText("τ=" + tau.toFixed(2), tx + 3, y0 + 10);
+      ctx.fillStyle = color; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("τ=" + tau.toFixed(2), tx + 3, y0 + 10);
     };
     panel(dataRef.current.A, tauA, 40, "GROUP A  ·  score distribution (green = truly qualified)", "#60a5fa");
     panel(dataRef.current.B, tB, 168, "GROUP B  ·  same qualification rate, scores biased down", "#a855f7");
 
     // metrics table
     const my = 300;
-    ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
     ctx.fillText("FAIRNESS METRICS", 20, my - 2);
     const row = (yy, name, a, b, fairAt0) => {
-      ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono"; ctx.fillText(name, 20, yy);
-      ctx.fillStyle = "#60a5fa"; ctx.fillText("A " + (a * 100).toFixed(0) + "%", 200, yy);
-      ctx.fillStyle = "#a855f7"; ctx.fillText("B " + (b * 100).toFixed(0) + "%", 290, yy);
+      ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(name, 20, yy);
+      ctx.fillStyle = "#60a5fa"; ctx.fillText("A " + (a * 100).toFixed(0) + "%", 302, yy);
+      ctx.fillStyle = "#a855f7"; ctx.fillText("B " + (b * 100).toFixed(0) + "%", 372, yy);
       const gap = Math.abs(a - b);
       ctx.fillStyle = gap < 0.05 ? "#34d399" : gap < 0.15 ? "#fbbf24" : "#f87171";
-      ctx.fillText("gap " + (gap * 100).toFixed(0) + "pt", 380, yy);
+      ctx.fillText("gap " + (gap * 100).toFixed(0) + "pt", 446, yy);
     };
     row(my + 22, "Selection rate (demographic parity)", mA.sel, mB.sel);
     row(my + 46, "True-positive rate (equal opportunity)", mA.tpr, mB.tpr);
     row(my + 70, "False-positive rate (→ equalized odds)", mA.fpr, mB.fpr);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("Overall accuracy: " + (accAll * 100).toFixed(0) + "%", 20, my + 100);
     const dp = Math.abs(mA.sel - mB.sel), eo = Math.abs(mA.tpr - mB.tpr);
     ctx.fillStyle = (dp < 0.05 && eo < 0.05) ? "#34d399" : "#fbbf24";
@@ -115,9 +118,8 @@ function FairnessDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -134,7 +136,7 @@ function FairnessDemo() {
       <Toggle label="// LINK (single threshold)" checked={linked} onChange={setLinked}
         help="On: one global threshold for everyone (group-blind). Off: separate per-group thresholds, which can equalize a chosen metric but is itself ethically and legally fraught (disparate treatment)." />
       <DemoButton onClick={matchTPR} primary>MATCH TPR (equal opportunity)</DemoButton>
-      <DemoButton onClick={() => { gen(); setTick(t => t + 1); }}>RESAMPLE</DemoButton>
+      <DemoButton onClick={() => { rng().next(); gen(); setTick(t => t + 1); }}>RESAMPLE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="SEL GAP" value={(Math.abs(mA.sel - mB.sel) * 100).toFixed(0) + "pt"} accent={Math.abs(mA.sel - mB.sel) < 0.05 ? "#34d399" : "#f87171"} />
         <StatReadout label="TPR GAP" value={(Math.abs(mA.tpr - mB.tpr) * 100).toFixed(0) + "pt"} accent={Math.abs(mA.tpr - mB.tpr) < 0.05 ? "#34d399" : "#f87171"} />
@@ -218,5 +220,4 @@ function FairnessDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<FairnessDemo />);
+window.mountDemo(<FairnessDemo />);

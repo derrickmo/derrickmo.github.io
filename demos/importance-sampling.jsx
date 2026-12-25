@@ -94,7 +94,7 @@ function ImportanceSamplingDemo() {
     const PX = (x) => tx0 + ((x - XMIN) / (XMAX - XMIN)) * tw;
     let pmax = phi(0) / (sigq < 1 ? sigq : 1); pmax = Math.max(phi(0), 1 / (sigq * SQ2PI)) * 1.1;
     const PY = (d) => ty0 + th - (d / pmax) * (th - 16);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("TARGET p (violet) · PROPOSAL q (cyan) · tail x > t is the rare event", tx0, 18);
     // shaded true tail of p
     ctx.fillStyle = "rgba(168,85,247,0.18)"; ctx.beginPath(); ctx.moveTo(PX(t), ty0 + th);
@@ -107,7 +107,7 @@ function ImportanceSamplingDemo() {
     for (let x = XMIN; x <= XMAX; x += 0.05) { const px = PX(x), py = PY(q(x)); x === XMIN ? ctx.moveTo(px, py) : ctx.lineTo(px, py); } ctx.stroke(); ctx.setLineDash([]);
     // threshold
     ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(PX(t), ty0); ctx.lineTo(PX(t), ty0 + th); ctx.stroke();
-    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono"; ctx.fillText("t = " + t.toFixed(1), PX(t) + 4, ty0 + 12);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("t = " + t.toFixed(1), PX(t) + 4, ty0 + 12);
     // recent samples as dots sized by weight, on a row near the baseline
     const rowY = ty0 + th - 6;
     for (const [x, w, inTail] of st.last) {
@@ -121,11 +121,11 @@ function ImportanceSamplingDemo() {
     const ymax = Math.max(tr * 3.2, 1e-6);
     const QX = (i, n) => bx0 + (n <= 1 ? 0 : (i / (n - 1)) * bw);
     const QY = (v) => by0 + bh - Math.min(1, v / ymax) * bh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("RUNNING ESTIMATE of P(X > t)  vs  truth", bx0, by0 - 8);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("RUNNING ESTIMATE of P(X > t)  vs  truth", bx0, by0 - 8);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(bx0, by0, bw, bh);
     // true line
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(bx0, QY(tr)); ctx.lineTo(bx0 + bw, QY(tr)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono"; ctx.fillText("true " + tr.toExponential(2), bx0 + bw - 120, QY(tr) - 5);
+    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("true " + tr.toExponential(2), bx0 + bw - 120, QY(tr) - 5);
     const n = st.trace.length;
     if (n > 1) {
       // naive
@@ -135,14 +135,13 @@ function ImportanceSamplingDemo() {
       ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2.4; ctx.beginPath();
       for (let i = 0; i < n; i++) { const x = QX(i, n), y = QY(st.trace[i][0]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
     }
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("violet = importance sampling   ·   gray = naive Monte Carlo", bx0, by0 + bh + 14);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -257,5 +256,4 @@ function ImportanceSamplingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ImportanceSamplingDemo />);
+window.mountDemo(<ImportanceSamplingDemo />);

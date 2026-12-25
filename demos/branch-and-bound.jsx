@@ -125,7 +125,7 @@ function BranchAndBoundDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     const { nodes, layout, edges, stats, maxX } = traceRef.current;
     if (!nodes.length) return;
@@ -167,7 +167,7 @@ function BranchAndBoundDemo() {
     });
 
     // stat banner
-    ctx.font = "11px JetBrains Mono";
+    ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillStyle = "#60a5fa"; ctx.fillText("visited " + Math.min(shown, nodes.length) + " / " + nodes.length + " nodes", pad, H - 28);
     ctx.fillStyle = "#f87171"; ctx.fillText("pruned " + stats.pruned, pad + 200, H - 28);
     ctx.fillStyle = "#34d399"; ctx.fillText("best value " + stats.best.toFixed(0), pad + 300, H - 28);
@@ -175,9 +175,8 @@ function BranchAndBoundDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -278,5 +277,4 @@ function BranchAndBoundDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BranchAndBoundDemo />);
+window.mountDemo(<BranchAndBoundDemo />);

@@ -56,7 +56,7 @@ function CrossEntropyDemo() {
       i === 0 ? ctx.moveTo(X, py(mseLoss(p))) : ctx.lineTo(X, py(mseLoss(p))); }
     ctx.stroke();
     // "off the top" marker — CE leaves the panel, MSE never can
-    ctx.fillStyle = "rgba(52,211,153,0.75)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(52,211,153,0.75)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("unbounded", ax + 4, ay + 12);
     ctx.fillStyle = "rgba(251,191,36,0.75)";
     ctx.fillText("bounded by 1", ax + aw - 74, ay + ah - 26);
@@ -67,7 +67,7 @@ function CrossEntropyDemo() {
     for (const [L, col] of [[ceLoss(pTrue), "#34d399"], [mseLoss(pTrue), "#fbbf24"]]) {
       ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cxA, py(L), 4, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center";
     ctx.fillText("0", ax, ay + ah + 12); ctx.fillText("1", ax + aw, ay + ah + 12);
     ctx.fillText("p(true class)", ax + aw / 2, ay + ah + 12);
     ctx.save(); ctx.translate(ax - 12, ay + ah / 2); ctx.rotate(-Math.PI / 2);
@@ -75,7 +75,7 @@ function CrossEntropyDemo() {
 
     // ================= PANEL B — |gradient| vs logit, LOG scale =================
     const bx = 320, bw = 210;
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono";
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("|dLOSS / dLOGIT|   (log scale)", bx, ay - 10);
     ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(bx, ay, bw, ah);
     const ZMIN = -10, ZMAX = 10;
@@ -87,7 +87,7 @@ function CrossEntropyDemo() {
     ctx.strokeStyle = "rgba(255,255,255,0.06)"; ctx.lineWidth = 1;
     for (let d = -6; d <= 0; d++) { const Y = gy(Math.pow(10, d));
       ctx.beginPath(); ctx.moveTo(bx, Y); ctx.lineTo(bx + bw, Y); ctx.stroke(); }
-    ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.font = "8px JetBrains Mono"; ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.font = "8px JetBrains Mono, monospace"; ctx.textAlign = "right";
     ctx.fillText("1", bx - 3, gy(1) + 3); ctx.fillText("1e-6", bx - 3, gy(1e-6) + 3);
     ctx.textAlign = "left";
     for (const [fn, col] of [[ceGrad, "#34d399"], [mseGrad, "#fbbf24"]]) {
@@ -101,7 +101,7 @@ function CrossEntropyDemo() {
     const wrongFrom = y === 1 ? ZMIN : 0, wrongTo = y === 1 ? 0 : ZMAX;
     ctx.fillStyle = "rgba(248,113,113,0.07)";
     ctx.fillRect(zx(wrongFrom), ay + 1, zx(wrongTo) - zx(wrongFrom), ah - 2);
-    ctx.fillStyle = "rgba(248,113,113,0.65)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(248,113,113,0.65)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("confidently wrong", zx(wrongFrom) + 6, ay + ah - 8);
     // current logit
     const cxB = zx(Math.max(ZMIN, Math.min(ZMAX, z)));
@@ -109,31 +109,32 @@ function CrossEntropyDemo() {
     ctx.beginPath(); ctx.moveTo(cxB, ay); ctx.lineTo(cxB, ay + ah); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(cxB, gy(ceGrad(s, y)), 4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(cxB, gy(mseGrad(s, y)), 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center";
     ctx.fillText("-10", bx, ay + ah + 12); ctx.fillText("logit z", bx + bw / 2, ay + ah + 12); ctx.fillText("+10", bx + bw, ay + ah + 12);
 
     // ================= the identity, spelled out =================
     const ty = 232;
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono";
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("WHY THE GRADIENT IS SO SIMPLE", ax, ty);
-    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "12px JetBrains Mono";
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "12px JetBrains Mono, monospace";
     ctx.fillText("d(cross-entropy) / d(logit)  =  p - y", ax, ty + 22);
-    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`= ${s.toFixed(4)} - ${y}  =  ${(s - y).toFixed(4)}`, ax, ty + 40);
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "10px JetBrains Mono";
-    ctx.fillText("The softmax derivative and the log cancel exactly. Squared error", ax, ty + 62);
-    ctx.fillText("keeps a s(1-s) factor, which goes to zero when the model is most", ax, ty + 76);
-    ctx.fillText("confident - including when it is confidently WRONG.", ax, ty + 90);
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "10px JetBrains Mono, monospace";
+    ctx.fillText("The softmax derivative and the log cancel.", ax, ty + 62);
+    ctx.fillText("Squared error keeps an s(1-s) factor, which", ax, ty + 76);
+    ctx.fillText("goes to zero when the model is confident,", ax, ty + 90);
+    ctx.fillText("including when it is confidently WRONG.", ax, ty + 104);
 
     // live ratio badge
     const ratio = mseGrad(s, y) > 0 ? ceGrad(s, y) / mseGrad(s, y) : Infinity;
     ctx.fillStyle = "rgba(96,165,250,0.10)"; ctx.fillRect(bx, ty + 4, bw, 84);
     ctx.strokeStyle = "rgba(96,165,250,0.3)"; ctx.strokeRect(bx, ty + 4, bw, 84);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("CE GRADIENT vs MSE GRADIENT", bx + 10, ty + 24);
-    ctx.fillStyle = "#60a5fa"; ctx.font = "22px JetBrains Mono";
+    ctx.fillStyle = "#60a5fa"; ctx.font = "22px JetBrains Mono, monospace";
     ctx.fillText(Number.isFinite(ratio) ? `${ratio < 10000 ? ratio.toFixed(0) : ratio.toExponential(1)}x` : "-", bx + 10, ty + 54);
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("larger learning signal at this logit", bx + 10, ty + 74);
   }
 
@@ -243,5 +244,4 @@ function CrossEntropyDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CrossEntropyDemo />);
+window.mountDemo(<CrossEntropyDemo />);

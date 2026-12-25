@@ -75,7 +75,7 @@ function SemanticCachingDemo() {
 
   _useEffect(() => {
     let raf;
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
 
     const spawn = () => {
       const st = stRef.current, { spread: sp } = paramsRef.current;
@@ -160,7 +160,7 @@ function SemanticCachingDemo() {
     <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
       <span className="t-mono-s" style={{ color: "var(--muted)" }}>EMBEDDING SPACE: incoming queries vs cached entries (cosine from center)</span>
       <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.25 : 1.6), height: CH * (mobile ? 1.25 : 1.6), borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
+        style={{ width: CW * (mobile ? 1.25 : 1.6), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
       <Legend items={[
         { label: "cache hit (correct)", color: "#34d399" },
         { label: "false hit (wrong answer)", color: "#f87171" },
@@ -258,5 +258,4 @@ function SemanticCachingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SemanticCachingDemo />);
+window.mountDemo(<SemanticCachingDemo />);

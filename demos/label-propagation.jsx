@@ -128,7 +128,7 @@ function LabelPropDemo() {
     const st = sim.current; if (!st) return;
     const { pts, N, F, isSeed, P } = st;
 
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("LABEL PROPAGATION  ·  a few seeds color the rest through the graph", 14, 18);
 
     // nearest-neighbor edges (faint) to suggest the graph
@@ -148,14 +148,13 @@ function LabelPropDemo() {
       ctx.beginPath(); ctx.arc(x, y, isSeed[i] ? 6 : 3.6, 0, 7); ctx.fillStyle = col; ctx.fill();
       if (isSeed[i]) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.stroke(); }
     }
-    ctx.fillStyle = st.conv ? "#34d399" : "#a855f7"; ctx.font = "600 12px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = st.conv ? "#34d399" : "#a855f7"; ctx.font = "600 12px Space Grotesk, sans-serif";
     ctx.fillText(st.conv ? "converged" : "spreading… step " + stepRef.current, 14, H - 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -257,5 +256,4 @@ function LabelPropDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<LabelPropDemo />);
+window.mountDemo(<LabelPropDemo />);

@@ -150,8 +150,8 @@ function AccumDemo() {
     });
     ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, y1, w, h2);
     ctx.fillStyle = "#64748b";
-    ctx.fillText("effective batch " + B + "  ·  peak activations " + (Math.max(...sizes) / B).toFixed(3) +
-      "x of full batch  ·  " + M + " forward+backward per optimizer step", 14, y1 + h2 + 20);
+    ctx.fillText("batch " + B + "  ·  peak activations " + (Math.max(...sizes) / B).toFixed(3) +
+      "x full  ·  " + M + " passes per optimizer step", 14, y1 + h2 + 20);
     ctx.fillStyle = exact ? "#34d399" : "#f87171";
     ctx.font = "600 12px JetBrains Mono, monospace";
     ctx.fillText(exact ? "IDENTICAL to the full-batch gradient" : "DIFFERENT gradient - rel error " + relErr.toExponential(1), 14, H - 12);
@@ -266,5 +266,4 @@ function AccumDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AccumDemo />);
+window.mountDemo(<AccumDemo />);

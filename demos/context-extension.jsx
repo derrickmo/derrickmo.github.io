@@ -71,7 +71,7 @@ function ContextExtensionDemo() {
   }), [method, s]);
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const padL = 34, padR = 10, padT = 12, padB = 26;
@@ -120,7 +120,7 @@ function ContextExtensionDemo() {
     <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
       <span className="t-mono-s" style={{ color: "var(--muted)" }}>PERPLEXITY vs POSITION: all methods (selected bold), L_train = {(L_TRAIN_TOK / 1024).toFixed(0)}k</span>
       <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.05 : 1.4), height: CH * (mobile ? 1.05 : 1.4), borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
+        style={{ width: CW * (mobile ? 1.05 : 1.4), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
       <Legend items={METHODS.map(m => ({ label: m.label, color: m.color }))} />
     </div>
   );
@@ -213,5 +213,4 @@ function ContextExtensionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ContextExtensionDemo />);
+window.mountDemo(<ContextExtensionDemo />);

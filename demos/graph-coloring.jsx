@@ -9,7 +9,7 @@
 // dead branches before they're explored. k=3 is solvable; k=2 is not, so the
 // search exhausts and reports it — a vivid backtracking run.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
   DemoLayout, DemoP, DemoUL, DemoLI,
   Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
@@ -38,7 +38,6 @@ function GraphColoringDemo() {
   const [speed, setSpeed] = _useState(4);
   const [running, setRunning] = _useState(false);
   const [step, setStep] = _useState(0);
-  const planRef = _useRef({ events: [], solved: false, assigns: 0, backtracks: 0 });
 
   // domains given a partial assignment; AC-3 propagation if enabled. null => dead.
   function reduce(assign, ac3) {
@@ -87,11 +86,12 @@ function GraphColoringDemo() {
     return { events, solved, assigns, backtracks };
   }
 
-  function rebuild() { planRef.current = plan(K, useAC3); setStep(0); setRunning(false); }
-  _useEffect(() => { rebuild(); /* eslint-disable-next-line */ }, [K, useAC3]);
+  // Derived, not built in an effect. An effect ran after the first paint and then set state
+  // to the values it already had, so nothing re-rendered and the page opened on "INFEASIBLE".
+  const p = _useMemo(() => plan(K, useAC3), [K, useAC3]);
+  _useEffect(() => { setStep(0); setRunning(false); }, [K, useAC3]);
 
   // current assignment by replaying events up to `step`
-  const p = planRef.current;
   const assign = new Array(V).fill(-1);
   let aCount = 0, bCount = 0, curNode = -1;
   for (let i = 0; i < step && i < p.events.length; i++) {
@@ -121,7 +121,7 @@ function GraphColoringDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("MAP COLORING (CSP)  ·  neighbors must differ · small dots = remaining colors", 20, 24);
 
@@ -149,13 +149,13 @@ function GraphColoringDemo() {
       ctx.strokeStyle = i === curNode && !finished ? "#fbbf24" : "rgba(226,232,240,0.4)";
       ctx.lineWidth = i === curNode && !finished ? 3 : 1;
       ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
       ctx.fillText(nd.id, x, y + 3); ctx.textAlign = "left";
     });
 
     // status
     const sy = 360;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("assignments: " + aCount + "    backtracks: " + bCount, 40, sy);
     if (finished) {
       ctx.fillStyle = p.solved ? "#34d399" : "#f87171";
@@ -164,9 +164,8 @@ function GraphColoringDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -255,5 +254,4 @@ function GraphColoringDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GraphColoringDemo />);
+window.mountDemo(<GraphColoringDemo />);

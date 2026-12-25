@@ -56,16 +56,16 @@ function gaussianFilter(img, sigmaS) {
 function bilateralFilter(img, sigmaS, sigmaR) {
   const r = Math.max(1, Math.ceil(sigmaS * 2));
   const out = new Float64Array(N * N);
+  // The spatial weights are the same for every pixel, so they are worked out once.
+  const side = 2 * r + 1, space = new Float64Array(side * side), k = 1 / (2 * sigmaR * sigmaR);
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) space[(dy + r) * side + dx + r] = Math.exp(-(dx * dx + dy * dy) / (2 * sigmaS * sigmaS));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const centre = img[y * N + x];
     let acc = 0, wsum = 0;
-    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-      const v = img[ny * N + nx];
-      const gs = Math.exp(-(dx * dx + dy * dy) / (2 * sigmaS * sigmaS));
-      const gr = Math.exp(-((v - centre) * (v - centre)) / (2 * sigmaR * sigmaR));
-      acc += gs * gr * v; wsum += gs * gr;
+    for (let ny = Math.max(0, y - r); ny <= Math.min(N - 1, y + r); ny++) for (let nx = Math.max(0, x - r); nx <= Math.min(N - 1, x + r); nx++) {
+      const v = img[ny * N + nx], d = v - centre;
+      const w = space[(ny - y + r) * side + nx - x + r] * Math.exp(-d * d * k);
+      acc += w * v; wsum += w;
     }
     out[y * N + x] = acc / wsum;
   }
@@ -145,9 +145,8 @@ function BilateralDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   }, []);
@@ -239,5 +238,4 @@ function BilateralDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BilateralDemo />);
+window.mountDemo(<BilateralDemo />);

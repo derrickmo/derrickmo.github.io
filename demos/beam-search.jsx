@@ -111,7 +111,7 @@ function BeamSearchDemo() {
 
     // Build node positions: each layer is a column. Within a layer, beams stacked top→down.
     const layers = beam.layers;
-    const padL = 32, padR = 28, padT = 32, padB = 32;
+    const padL = 32, padR = 62, padT = 32, padB = 32;
     const cw = (W - padL - padR) / Math.max(1, layers.length - 1);
     const rowMax = beamW;
     const rh = (H - padT - padB) / Math.max(2, rowMax);
@@ -160,18 +160,17 @@ function BeamSearchDemo() {
         ctx.strokeStyle = b === top ? "#fbbf24" : b.done ? "#34d399" : "#60a5fa";
         ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono";
+        ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace";
         ctx.fillText(b.tok || "<s>", p.x + 12, p.y + 3);
-        ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono";
+        ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono, monospace";
         ctx.fillText("lp=" + b.logp.toFixed(2), p.x + 12, p.y + 14);
       });
     });
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   }, [beamW, temp, sampleSeed]);
@@ -273,5 +272,4 @@ function BeamSearchDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BeamSearchDemo />);
+window.mountDemo(<BeamSearchDemo />);

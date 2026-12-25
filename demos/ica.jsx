@@ -115,7 +115,7 @@ function ICADemo() {
 
   function drawPair(ctx, A, B, x0, y0, w, h, cA, cB, label) {
     ctx.fillStyle = "rgba(148,163,184,0.06)"; ctx.fillRect(x0, y0, w, h);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText(label, x0 + 6, y0 + 13);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, x0 + 6, y0 + 13);
     const off = offRef.current, mid = y0 + h / 2, amp = h / 2 - 8;
     const line = (arr, col) => {
       ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath();
@@ -136,14 +136,13 @@ function ICADemo() {
     drawPair(ctx, st.s1, st.s2, padX, top, w, ph, "#34d399", "#22d3ee", "SOURCES  (hidden, what we want back)");
     drawPair(ctx, st.X1, st.X2, padX, top + ph + gap, w, ph, "#f59e0b", "#f87171", "MIXED  (the two microphones)");
     drawPair(ctx, st.rec1, st.rec2, padX, top + 2 * (ph + gap), w, ph, "#34d399", "#22d3ee", "RECOVERED by ICA");
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("ICA unmixes the microphones into independent sources (sign/order arbitrary)", padX, H - 6);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -241,5 +240,4 @@ function ICADemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ICADemo />);
+window.mountDemo(<ICADemo />);

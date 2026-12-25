@@ -88,7 +88,7 @@ function CalibrationDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("RELIABILITY DIAGRAM  ·  confidence (x) vs actual accuracy (y)", D.x0, D.y0 - 10);
 
@@ -110,16 +110,16 @@ function CalibrationDemo() {
       ctx.beginPath(); ctx.arc(xc(b.conf), yc(b.acc), r, 0, Math.PI * 2); ctx.fill();
     });
     // axes labels
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("0", D.x0 - 4, D.y0 + D.s + 12); ctx.fillText("1", D.x0 + D.s - 4, D.y0 + D.s + 12);
     ctx.fillText("acc", D.x0 - 28, D.y0 + 10);
 
     // ── big ECE readout (right) ──
     const rx = D.x0 + D.s + 28;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("ECE", rx, 60);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ECE", rx, 60);
     ctx.fillStyle = eceT < 0.03 ? "#34d399" : eceT < 0.08 ? "#fbbf24" : "#f87171";
-    ctx.font = "600 30px Space Grotesk, JetBrains Mono"; ctx.fillText(eceT.toFixed(3), rx, 92);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.font = "600 30px Space Grotesk, sans-serif"; ctx.fillText(eceT.toFixed(3), rx, 92);
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("raw: " + eceRaw.toFixed(3), rx, 112);
     ctx.fillText("T = " + T.toFixed(1), rx, 140);
     ctx.fillText("β = " + beta.toFixed(1), rx, 156);
@@ -128,7 +128,7 @@ function CalibrationDemo() {
 
     // ── confidence histogram under the diagram ──
     const hY = D.y0 + D.s + 24, hH = H - hY - 16;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("confidence histogram", D.x0, hY - 4);
     const maxN = Math.max(...binsT.map(b => b.n), 1);
     binsT.forEach(b => {
@@ -139,9 +139,8 @@ function CalibrationDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -247,5 +246,4 @@ function CalibrationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CalibrationDemo />);
+window.mountDemo(<CalibrationDemo />);

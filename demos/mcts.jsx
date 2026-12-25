@@ -124,9 +124,8 @@ function MCTSDemo() {
 
   _useEffect(() => { reset(seed); /* eslint-disable-next-line */ }, [seed]);
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
   }, []);
   _useEffect(() => { draw(); /* eslint-disable-next-line */ });
 
@@ -164,14 +163,17 @@ function MCTSDemo() {
       if (isExpand) stroke = "#c084fc";
       else if (isBackup) stroke = "#60a5fa";
       else if (isSelect) stroke = "#fbbf24";
-      const r = isLeaf ? 9 : 12;
+      const r = isLeaf ? 5 : 12;
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(15,23,42,0.7)"; ctx.strokeStyle = stroke; ctx.lineWidth = 1.6;
       ctx.fill(); ctx.stroke();
       ctx.fillStyle = "rgba(224,231,255,0.92)";
       ctx.font = "9px 'JetBrains Mono', monospace";
       if (isLeaf) {
-        ctx.fillStyle = "#34d399"; ctx.fillText(n.leafValue.toFixed(2), n.x - 11, n.y + 3);
+        // Up to 40 leaves share one row, about 13px apart, so the values are written
+        // sideways beneath them. Printed level they ran into each other.
+        ctx.save(); ctx.translate(n.x + 3, n.y + 32); ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = "#34d399"; ctx.fillText(n.leafValue.toFixed(2), 0, 0); ctx.restore();
       } else {
         ctx.fillText(`${n.N}`, n.x - 5, n.y - 1);
         if (n.N > 0) { ctx.fillStyle = "#fbbf24"; ctx.fillText((n.Wt / n.N).toFixed(2), n.x - 12, n.y + 10); }
@@ -278,5 +280,4 @@ function MCTSDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MCTSDemo />);
+window.mountDemo(<MCTSDemo />);

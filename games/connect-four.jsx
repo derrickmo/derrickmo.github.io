@@ -174,5 +174,4 @@ function ConnectFourDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ConnectFourDemo />);
+window.mountDemo(<ConnectFourDemo />);

@@ -9,7 +9,7 @@ const {
 
 const W = 440, CX = W / 2, CY = W / 2;
 const RXO = 195, RYO = 150, RXI = 95, RYI = 62;       // outer / inner ellipse radii
-const SPEED = 2.1, TURN = 0.10, RANGE = 220, POP = 40, MAXF = 2400;
+const SPEED = 2.1, TURN = 0.10, RANGE = 220, POP = 40, MAXF = 1100;   // about 3 laps, then the next generation starts
 const I = 5, NH = 6;
 const SENS = [-Math.PI / 3, -Math.PI / 6, 0, Math.PI / 6, Math.PI / 3];
 
@@ -36,9 +36,9 @@ function sense(x, y, ang) { const ox = x - CX, oy = y - CY, dx = Math.cos(ang), 
 function SelfDrivingDemo() {
   const canvasRef = _useRef(null), dprRef = _useRef(1);
   const carsRef = _useRef([]), genRef = _useRef(1), bestRef = _useRef(0), histRef = _useRef([]), champRef = _useRef(null);
-  const rafRef = _useRef(0), runningRef = _useRef(false), stepsRef = _useRef(1), rateRef = _useRef(0.1), frameRef = _useRef(0);
+  const rafRef = _useRef(0), runningRef = _useRef(false), stepsRef = _useRef(3), rateRef = _useRef(0.1), frameRef = _useRef(0);
   const [running, setRunning] = _useState(false);
-  const [speed, setSpeed] = _useState(1);
+  const [speed, setSpeed] = _useState(3);
   const [rate, setRate] = _useState(0.1);
   const [stats, setStats] = _useState({ gen: 1, alive: POP, laps: 0, best: 0 });
 
@@ -100,7 +100,7 @@ function SelfDrivingDemo() {
   function pushStats() {
     const alive = carsRef.current.filter(c => c.alive).length;
     const bestNow = carsRef.current.reduce((s, c) => Math.max(s, c.fit), 0);
-    setStats({ gen: genRef.current, alive, laps: (bestNow / (2 * Math.PI)).toFixed(2), best: (bestRef.current / (2 * Math.PI)).toFixed(2) });
+    setStats({ gen: genRef.current, alive, laps: (bestNow / (2 * Math.PI)).toFixed(2), best: (Math.max(bestRef.current, bestNow) / (2 * Math.PI)).toFixed(2) });
   }
   function loop() { if (!runningRef.current) return; for (let i = 0; i < stepsRef.current; i++) step(); draw(); if (++frameRef.current % 5 === 0) pushStats(); rafRef.current = requestAnimationFrame(loop); }
   function start() { if (runningRef.current) return; runningRef.current = true; setRunning(true); loop(); }
@@ -108,8 +108,8 @@ function SelfDrivingDemo() {
   function reset() { stop(); initGen(); draw(); pushStats(); start(); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = W * dpr; cv.style.width = W + "px"; cv.style.height = W + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, W);
     initGen(); draw(); start();
     return () => stop();
   }, []);
@@ -194,5 +194,4 @@ function SelfDrivingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SelfDrivingDemo />);
+window.mountDemo(<SelfDrivingDemo />);

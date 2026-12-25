@@ -62,7 +62,7 @@ function SpeculativeDecodingDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("GENERATED TOKENS  ·  green = draft accepted · violet = target token (per pass)", 20, 22);
 
     // token grid (most recent ~210)
@@ -81,7 +81,7 @@ function SpeculativeDecodingDemo() {
     const maxY = k + 1;
     const yOf = (v) => spY + spH - (v / maxY) * (spH - 8) - 4;
     ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(spX, yOf(1)); ctx.lineTo(spX + spW, yOf(1)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono"; ctx.fillText("1× (no speculation)", spX + 4, yOf(1) - 3);
+    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("1× (no speculation)", spX + 4, yOf(1) - 3);
     if (s.hist.length > 1) {
       ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.6; ctx.beginPath();
       s.hist.forEach((v, i) => { const x = spX + (i / Math.max(1, s.hist.length - 1)) * spW, y = yOf(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
@@ -93,16 +93,15 @@ function SpeculativeDecodingDemo() {
 
     // big readout
     const by = spY + spH + 44;
-    ctx.fillStyle = "#60a5fa"; ctx.font = "600 30px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#60a5fa"; ctx.font = "600 30px Space Grotesk, sans-serif";
     ctx.fillText((s.passes ? tokensPerPass.toFixed(2) : theo.toFixed(2)) + "×", spX, by);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("tokens / target pass (speedup)", spX + 110, by - 4);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("tokens / target pass (speedup)", spX + 110, by - 4);
     ctx.fillText("draft acceptance: " + (accRate * 100).toFixed(0) + "%   ·   tokens: " + s.toks.length + "   ·   target passes: " + s.passes, spX + 110, by + 14);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -195,5 +194,4 @@ function SpeculativeDecodingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SpeculativeDecodingDemo />);
+window.mountDemo(<SpeculativeDecodingDemo />);

@@ -19,7 +19,7 @@ function AutoscalingDemo() {
 
   const [target, setTarget] = _useState(0.7);    // target utilization
   const [cold, setCold] = _useState(6);          // cold-start seconds
-  const [maxRep, setMaxRep] = _useState(12);     // replica ceiling
+  const [maxRep, setMaxRep] = _useState(20);     // replica ceiling
   // A11Y-0002: this loop starts on its own, so it starts PAUSED when the reader
   // has asked for reduced motion. The PLAY control is right there either way.
   const [running, setRunning] = _useState(!window.__DM_REDUCED_MOTION);
@@ -29,8 +29,10 @@ function AutoscalingDemo() {
   _useEffect(() => { cfg.current = { target, cold, maxRep, running }; }, [target, cold, maxRep, running]);
 
   const sim = _useRef(null);
+  // Start from the size the autoscaler would have settled at, not from one replica: that
+  // opened the page at 987% utilization and a breach that had nothing to do with the policy.
   const reset = () => {
-    sim.current = { t: 0, ready: 1, pending: [], hist: [], cost: 0, breachT: 0, totalT: 0, spike: 0 };
+    sim.current = { t: 0, ready: Math.min(maxRep, Math.ceil(demand(0, 0) / (target * CAP))), pending: [], hist: [], cost: 0, breachT: 0, totalT: 0, spike: 0 };
   };
   if (!sim.current) reset();
 
@@ -42,7 +44,7 @@ function AutoscalingDemo() {
   }
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     let raf, last = performance.now();
 
     function stepSim(dt) {
@@ -100,7 +102,9 @@ function AutoscalingDemo() {
     let uiAcc = 0;
     function frame(now) {
       let dt = (now - last) / 1000; last = now;       // seconds
-      if (dt > 0.1) dt = 0.1;
+      // Clamped below too: a frame's timestamp can be earlier than the performance.now()
+      // taken when the loop was set up, and that made the first SLO reading negative.
+      dt = Math.max(0, Math.min(0.1, dt));
       dt *= 2.2;                                       // sim runs a bit faster than realtime
       stepSim(dt); draw();
       uiAcc += dt;
@@ -122,7 +126,7 @@ function AutoscalingDemo() {
         {over ? "SLO BREACH: demand exceeds ready capacity (waiting on cold starts)" : "AUTOSCALER TRACKING DEMAND"}
       </span>
       <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 0.86 : 1.15), height: CH * (mobile ? 0.86 : 1.15), borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
+        style={{ width: CW * (mobile ? 0.86 : 1.15), maxWidth: "100%", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
       <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>bottom pips: blue = ready replicas, violet = cold-starting · each replica serves {CAP} req/s</span>
     </div>
   );
@@ -220,5 +224,4 @@ function AutoscalingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AutoscalingDemo />);
+window.mountDemo(<AutoscalingDemo />);

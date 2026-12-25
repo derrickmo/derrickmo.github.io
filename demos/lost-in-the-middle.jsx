@@ -50,12 +50,12 @@ function LostInTheMiddleDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.textBaseline = "alphabetic"; ctx.font = "11px JetBrains Mono";
+    ctx.textBaseline = "alphabetic"; ctx.font = "11px JetBrains Mono, monospace";
 
     // ── context strip ──
     const sX = 20, sY = 44, sW = W - 40, cellW = sW / N, ch = 30;
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`CONTEXT WINDOW  ·  ${N} retrieved passages, in prompt order (green = the one with the answer)`, sX, sY - 8);
+    ctx.fillText(`CONTEXT WINDOW  ·  ${N} passages in prompt order (green has the answer)`, sX, sY - 8);
     for (let i = 1; i <= N; i++) {
       const x = sX + (i - 1) * cellW;
       const isGold = i === effPos;
@@ -65,7 +65,7 @@ function LostInTheMiddleDemo() {
       ctx.strokeRect(x + 1, sY, cellW - 2, ch);
     }
     // labels start/end
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("start", sX, sY + ch + 12);
     ctx.fillText("end", sX + sW - 18, sY + ch + 12);
     if (reorder) {
@@ -75,7 +75,7 @@ function LostInTheMiddleDemo() {
 
     // ── U-curve ──
     const aX = 20, aY = 120, aW = W - 40, aH = 200;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("P(answer correct)  vs  position of the gold passage", aX, aY - 8);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(aX, aY, aW, aH);
     const xOf = (pos) => aX + (N <= 1 ? 0.5 : (pos - 1) / (N - 1)) * aW;
@@ -84,7 +84,7 @@ function LostInTheMiddleDemo() {
     ctx.strokeStyle = "rgba(148,163,184,0.15)"; ctx.setLineDash([3, 3]);
     [0.5, 1].forEach(v => { ctx.beginPath(); ctx.moveTo(aX, yOf(v)); ctx.lineTo(aX + aW, yOf(v)); ctx.stroke(); });
     ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("100%", aX + 4, yOf(1) + 10); ctx.fillText("50%", aX + 4, yOf(0.5) + 10);
     // curve
     ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath();
@@ -108,18 +108,17 @@ function LostInTheMiddleDemo() {
 
     // ── big accuracy readout ──
     ctx.fillStyle = eAcc > 0.8 ? "#34d399" : eAcc > 0.6 ? "#fbbf24" : "#f87171";
-    ctx.font = "600 34px Space Grotesk, JetBrains Mono";
+    ctx.font = "600 34px Space Grotesk, sans-serif";
     ctx.fillText((eAcc * 100).toFixed(0) + "%", aX, aY + aH + 52);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("accuracy with the answer at position " + effPos + " of " + N, aX + 96, aY + aH + 48);
     const worst = accAt(Math.round((N + 1) / 2), N, drop);
     ctx.fillText("middle-position accuracy: " + (worst * 100).toFixed(0) + "%   ·   ends: ~95%", aX + 96, aY + aH + 64);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -228,5 +227,4 @@ function LostInTheMiddleDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<LostInTheMiddleDemo />);
+window.mountDemo(<LostInTheMiddleDemo />);

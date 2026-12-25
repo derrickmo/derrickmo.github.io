@@ -57,16 +57,16 @@ function AgentRouterDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
 
     // query box
     ctx.fillStyle = "rgba(168,85,247,0.06)"; ctx.strokeStyle = "var(--border)";
     ctx.fillRect(20, 36, W - 40, 40); ctx.strokeStyle = "rgba(168,85,247,0.4)"; ctx.lineWidth = 1; ctx.strokeRect(20, 36, W - 40, 40);
-    ctx.fillStyle = "#a855f7"; ctx.font = "9px JetBrains Mono"; ctx.fillText("INCOMING QUERY", 28, 52);
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "14px JetBrains Mono"; ctx.fillText('"' + query + '"', 28, 70);
+    ctx.fillStyle = "#a855f7"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("INCOMING QUERY", 28, 52);
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "14px JetBrains Mono, monospace"; ctx.fillText('"' + query + '"', 28, 70);
 
     // router label
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("ROUTER  ·  confidence per tool (softmax of keyword match)", 20, 108);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ROUTER  ·  confidence per tool (softmax of keyword match)", 20, 108);
 
     // tool cards
     const n = TOOLS.length, cw = (W - 40) / n, cy = 120, ch = 120;
@@ -80,7 +80,7 @@ function AgentRouterDemo() {
       const bh = probs[i] * (ch - 34);
       ctx.fillStyle = t.color; ctx.globalAlpha = chosen ? 0.9 : 0.5;
       ctx.fillRect(x + cw / 2 - 8, cy + ch - 26 - bh, 16, bh); ctx.globalAlpha = 1;
-      ctx.fillStyle = chosen ? "#e2e8f0" : "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillStyle = chosen ? "#e2e8f0" : "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
       ctx.fillText(t.name, x + cw / 2, cy + ch - 10);
       ctx.fillText((probs[i] * 100).toFixed(0) + "%", x + cw / 2, cy + ch - 26 - bh - 4);
       ctx.textAlign = "left";
@@ -96,18 +96,17 @@ function AgentRouterDemo() {
     const dy = cy + ch + 40;
     ctx.textAlign = "left";
     if (fallback) {
-      ctx.fillStyle = "#fbbf24"; ctx.font = "600 22px Space Grotesk, JetBrains Mono"; ctx.fillText("→ FALLBACK: general model", 20, dy);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText(raw[best] === 0 ? "no tool keywords matched" : "top tool confidence " + (conf * 100).toFixed(0) + "% < threshold " + (thresh * 100).toFixed(0) + "%", 20, dy + 18);
+      ctx.fillStyle = "#fbbf24"; ctx.font = "600 22px Space Grotesk, sans-serif"; ctx.fillText("→ FALLBACK: general model", 20, dy);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(raw[best] === 0 ? "no tool keywords matched" : "top tool confidence " + (conf * 100).toFixed(0) + "% < threshold " + (thresh * 100).toFixed(0) + "%", 20, dy + 18);
     } else {
-      ctx.fillStyle = TOOLS[best].color; ctx.font = "600 22px Space Grotesk, JetBrains Mono"; ctx.fillText("→ ROUTE TO: " + TOOLS[best].name, 20, dy);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("confidence " + (conf * 100).toFixed(0) + "%  (≥ threshold " + (thresh * 100).toFixed(0) + "%)", 20, dy + 18);
+      ctx.fillStyle = TOOLS[best].color; ctx.font = "600 22px Space Grotesk, sans-serif"; ctx.fillText("→ ROUTE TO: " + TOOLS[best].name, 20, dy);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("confidence " + (conf * 100).toFixed(0) + "%  (≥ threshold " + (thresh * 100).toFixed(0) + "%)", 20, dy + 18);
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -203,5 +202,4 @@ function AgentRouterDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AgentRouterDemo />);
+window.mountDemo(<AgentRouterDemo />);

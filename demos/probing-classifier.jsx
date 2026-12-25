@@ -1,7 +1,8 @@
 // demos/probing-classifier.jsx — linear probes by layer. Train a small MLP on a
 // non-linearly-separable task, then fit a linear (softmax) probe to each layer's
-// activations. The probe accuracy rises with depth: the raw input isn't linearly
-// separable, but the network progressively untangles it so deeper layers are.
+// activations. The raw input isn't linearly separable; the last hidden layer becomes so.
+// The first hidden layer often is NOT better than the input on the spiral (about 57%
+// against 63% over seeds), so nothing here may claim accuracy rises at every layer.
 // Everything is real — full MLP forward/backprop, real probe training by GD.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
@@ -42,7 +43,7 @@ function ProbingClassifierDemo() {
   const rafRef = _useRef(null);
 
   const [dataset, setDataset] = _useState("spiral");
-  const [lr, setLr] = _useState(0.1);
+  const [lr, setLr] = _useState(0.4);
   const [running, setRunning] = _useState(false);
   const [epoch, setEpoch] = _useState(0);
   const [, setTick] = _useState(0);
@@ -151,13 +152,13 @@ function ProbingClassifierDemo() {
     ctx.fillText("LINEAR-PROBE ACCURACY BY LAYER", bx, 22);
     // 50% chance line
     const chanceY = base - 0.5 * sh; ctx.strokeStyle = "rgba(248,113,113,0.5)"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(bx, chanceY); ctx.lineTo(bx + 4 * (bw + gap), chanceY); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(248,113,113,0.7)"; ctx.fillText("chance", bx + 4 * (bw + gap) - 36, chanceY - 4);
+    ctx.fillStyle = "rgba(248,113,113,0.7)"; ctx.fillText("50%", 2, chanceY - 4);
     for (let i = 0; i < 4; i++) {
       const x = bx + i * (bw + gap), a = acc[i], bh = a * sh;
       ctx.fillStyle = "rgba(255,255,255,0.06)"; ctx.fillRect(x, top, bw, sh);
       ctx.fillStyle = cols[i]; ctx.fillRect(x, base - bh, bw, bh);
-      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "12px JetBrains Mono"; ctx.fillText((a * 100).toFixed(0) + "%", x + bw / 2, base - bh - 6);
-      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "9px JetBrains Mono"; ctx.fillText(labels[i], x + bw / 2, base + 16);
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "12px JetBrains Mono, monospace"; ctx.fillText((a * 100).toFixed(0) + "%", x + bw / 2, base - bh - 6);
+      ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(labels[i], x + bw / 2, base + 16);
     }
     ctx.textAlign = "left";
     // decision-boundary inset (host net)
@@ -173,17 +174,16 @@ function ProbingClassifierDemo() {
     ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ix, iy, iw, ih);
     for (const d of dataRef.current) { ctx.fillStyle = d.y === 0 ? "#60a5fa" : "#c084fc"; ctx.strokeStyle = "#0a0e1a"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(toIX(d.x[0]), toIY(d.x[1]), 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     // caption
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px JetBrains Mono";
-    ctx.fillText("deeper layers untangle the data ->", bx, base + 44);
-    ctx.fillText("a linear probe gets more accurate with depth", bx, base + 58);
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "9px JetBrains Mono, monospace";
+    ctx.fillText("the last hidden layer is where the classes", bx, base + 44);
+    ctx.fillText("become separable by a straight line", bx, base + 58);
   }
 
   function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     reset();
   }, []);
   _useEffect(() => { dsRef.current = dataset; setRunning(false); reset(); }, [dataset]);
@@ -237,22 +237,23 @@ function ProbingClassifierDemo() {
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Train the host net and watch the bars. The <b>input</b> probe is stuck near
-          50%, because the raw data is not linearly separable.
+          Train the host net for a few seconds and watch the bars. The <b>input</b>{" "}
+          probe never moves, because the raw spiral is not linearly separable and
+          training does not change it.
         </DemoLI>
         <DemoLI>
-          Each hidden layer is more decodable than the last. The network is{" "}
-          <b>progressively untangling</b> the classes.
+          The <b>first hidden layer</b> is often no better than the input. It has bent
+          the space without separating anything yet.
         </DemoLI>
         <DemoLI>
-          The final representation is trivially separable, matching the accuracy of
-          the host itself.
+          The <b>last hidden layer</b> climbs to 80 or 90% within a thousand epochs, matching the accuracy of the
+          host itself, because the output is only a linear layer on top of it.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        That left-to-right climb is the whole story of representation learning. Depth
-        does not add information, it <i>reformats</i> it into a linearly usable
-        geometry.
+        Depth does not add information, it <i>reformats</i> it into a geometry a
+        straight line can use, and that need not improve at every step. Try CIRCLES or
+        XOR, where one hidden layer is already enough.
       </DemoP>
     </>
   );
@@ -283,8 +284,7 @@ function ProbingClassifierDemo() {
           Still, this is the cheapest first question in interpretability, and it
           cleanly demonstrates why{" "}
           <a href={`${window.__DM_BASE || "../../"}visualize/neural-playground/`}>depth</a>{" "}
-          helps: linear separability you could not get at the input emerges layer by
-          layer.
+          helps: separability you could not get at the input appears by the last layer.
         </DemoLI>
       </DemoUL>
     </>
@@ -293,7 +293,7 @@ function ProbingClassifierDemo() {
   return (
     <DemoLayout
       title="Linear Probing by Layer"
-      subtitle="Fit a linear readout to each layer and watch representations become linearly separable with depth."
+      subtitle="Fit a linear readout to each layer and find the depth at which the classes become linearly separable."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/neural-nets/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -302,5 +302,4 @@ function ProbingClassifierDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ProbingClassifierDemo />);
+window.mountDemo(<ProbingClassifierDemo />);

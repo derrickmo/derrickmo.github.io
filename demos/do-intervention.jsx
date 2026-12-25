@@ -15,7 +15,9 @@ const {
 } = window;
 
 const W = 540, H = 480;
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
+const rng = () => (__rng = __rng || window.repeatableRandom());
+function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 function slope(a, b) { const n = a.length; let ma = 0, mb = 0; for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; } ma /= n; mb /= n; let cov = 0, vb = 0; for (let i = 0; i < n; i++) { cov += (a[i] - ma) * (b[i] - mb); vb += (b[i] - mb) ** 2; } return { s: vb ? cov / vb : 0, ia: ma, ib: mb }; }
 function resid(a, b) { const { s, ia, ib } = slope(a, b); return a.map((v, i) => v - (ia + s * (b[i] - ib))); }
 
@@ -29,6 +31,7 @@ function DoInterventionDemo() {
   const dataRef = _useRef(null);
 
   function gen() {
+    rng().restart();
     const N = 240, z = [], x = [], y = [];
     for (let i = 0; i < N; i++) {
       const zi = randn();
@@ -50,24 +53,24 @@ function DoInterventionDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText(doMode ? "INTERVENE: do(X)  ·  the Z→X arrow is cut" : "OBSERVE  ·  all arrows active (confounded)", 20, 22);
 
     // ── causal DAG (left) ──
-    const node = (x, y, lab, col) => { ctx.fillStyle = "rgba(15,23,42,0.8)"; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = col; ctx.font = "13px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(lab, x, y + 5); ctx.textAlign = "left"; };
+    const node = (x, y, lab, col) => { ctx.fillStyle = "rgba(15,23,42,0.8)"; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = col; ctx.font = "13px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(lab, x, y + 5); ctx.textAlign = "left"; };
     const arrow = (x1, y1, x2, y2, col, cut) => {
       const a = Math.atan2(y2 - y1, x2 - x1), sx = x1 + 18 * Math.cos(a), sy = y1 + 18 * Math.sin(a), ex = x2 - 20 * Math.cos(a), ey = y2 - 20 * Math.sin(a);
       ctx.strokeStyle = cut ? "rgba(248,113,113,0.5)" : col; ctx.lineWidth = 2; ctx.setLineDash(cut ? [4, 4] : []);
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);
       if (!cut) { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - 7 * Math.cos(a - 0.4), ey - 7 * Math.sin(a - 0.4)); ctx.lineTo(ex - 7 * Math.cos(a + 0.4), ey - 7 * Math.sin(a + 0.4)); ctx.fill(); }
-      else { ctx.fillStyle = "#f87171"; ctx.font = "12px JetBrains Mono"; ctx.fillText("✂", (sx + ex) / 2 - 4, (sy + ey) / 2 - 4); }
+      else { ctx.fillStyle = "#f87171"; ctx.font = "12px JetBrains Mono, monospace"; ctx.fillText("✂", (sx + ex) / 2 - 4, (sy + ey) / 2 - 4); }
     };
     const Zx = 130, Zy = 70, Xx = 70, Xy = 170, Yx = 220, Yy = 170;
     arrow(Zx, Zy, Xx, Xy, "#fbbf24", doMode);   // Z -> X (cut on do)
     arrow(Zx, Zy, Yx, Yy, "#fbbf24", false);     // Z -> Y
     arrow(Xx, Xy, Yx, Yy, "#34d399", false);     // X -> Y (causal)
     node(Zx, Zy, "Z", "#fbbf24"); node(Xx, Xy, "X", "#60a5fa"); node(Yx, Yy, "Y", "#a855f7");
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("Z = confounder", 70, 210); ctx.fillText("X→Y = causal (β)", 70, 224);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("Z = confounder", 70, 210); ctx.fillText("X→Y = causal (β)", 70, 224);
 
     // ── scatter (right): Y vs X colored by z sign ──
     const px = 300, py = 44, pw = 220, ph = 180;
@@ -81,11 +84,11 @@ function DoInterventionDemo() {
     let mx = 0, my = 0; d.x.forEach((v, i) => { mx += v; my += d.y[i]; }); mx /= d.x.length; my /= d.x.length;
     ctx.strokeStyle = "#f87171"; ctx.lineWidth = 2; lineAt(naive, mx, my);
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.setLineDash([5, 3]); lineAt(adjusted, mx, my); ctx.setLineDash([]);
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("Y vs X (color = Z)", px, py - 4);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("Y vs X (color = Z)", px, py - 4);
 
     // ── effect estimate bars ──
     const by = 260, mxv = Math.max(Math.abs(naive), Math.abs(adjusted), Math.abs(beta), 0.5) * 1.1;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("ESTIMATED EFFECT OF X ON Y", 20, by - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ESTIMATED EFFECT OF X ON Y", 20, by - 6);
     const bar = (yy, label, v, col, hi) => {
       ctx.fillStyle = hi ? "#e2e8f0" : "#94a3b8"; ctx.fillText(label, 20, yy + 12);
       ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(190, yy, W - 260, 16);
@@ -96,14 +99,13 @@ function DoInterventionDemo() {
     bar(by + 6, "naive (observed)", naive, "rgba(248,113,113,0.8)", !doMode);
     bar(by + 32, "backdoor-adjusted", adjusted, "rgba(52,211,153,0.85)", doMode);
     bar(by + 58, "true causal β", beta, "rgba(168,85,247,0.7)", false);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("naive − true = confounding bias of " + (naive - beta).toFixed(2) + "; adjustment ≈ removes it", 20, by + 86);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -116,7 +118,7 @@ function DoInterventionDemo() {
         help="Strength of Z's effect on both X and Y (the backdoor path). At 0 there's no confounding and naive = causal; turn it up and the naive estimate inflates away from the true β while the adjusted estimate stays put." />
       <Slider label="// TRUE EFFECT β" min={-0.5} max={1.5} step={0.1} value={beta} onChange={setBeta} tone="violet"
         help="The actual causal effect of X on Y (the X→Y arrow). The backdoor-adjusted bar should track this regardless of confounding; the naive bar won't." />
-      <DemoButton onClick={() => { gen(); force(v => v + 1); }} primary>RESAMPLE</DemoButton>
+      <DemoButton onClick={() => { rng().next(); gen(); force(v => v + 1); }} primary>RESAMPLE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label={doMode ? "do(X) EFFECT" : "OBSERVED"} value={headline.toFixed(2)} accent={doMode ? "#34d399" : "#f87171"} />
         <StatReadout label="TRUE β" value={beta.toFixed(2)} accent="#a855f7" />
@@ -201,5 +203,4 @@ function DoInterventionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DoInterventionDemo />);
+window.mountDemo(<DoInterventionDemo />);

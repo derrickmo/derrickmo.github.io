@@ -179,9 +179,8 @@ function NeuroEvolutionGame() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = Wc * dpr; cv.height = Hc * dpr;
-    cv.style.width = Wc + "px"; cv.style.height = Hc + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, Wc, Hc);
     startAI(); draw(); startLoop();
     const onKey = (e) => { if (e.code === "Space" || e.code === "ArrowUp") { if (modeRef.current !== "ai") { e.preventDefault(); flap(); } } };
     const onPtr = () => { if (modeRef.current !== "ai") flap(); };
@@ -295,5 +294,4 @@ function NeuroEvolutionGame() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<NeuroEvolutionGame />);
+window.mountDemo(<NeuroEvolutionGame />);

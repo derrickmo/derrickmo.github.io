@@ -67,7 +67,7 @@ function CanaryRolloutDemo() {
       else { S.stage++; S.frac = STAGES[S.stage]; S.stageN2 = 0; }
     }
     function frame(now) {
-      let dt = now - last; last = now; if (dt > 80) dt = 80;
+      const dt = Math.max(0, Math.min(80, now - last)); last = now;   // the first frame can be stamped before the loop started
       const S = sim.current; const { v2err, running } = cfg.current;
       if (running && S.status !== "promoted") {
         acc += dt * 0.05;                  // ~ requests this frame
@@ -227,5 +227,4 @@ function CanaryRolloutDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CanaryRolloutDemo />);
+window.mountDemo(<CanaryRolloutDemo />);

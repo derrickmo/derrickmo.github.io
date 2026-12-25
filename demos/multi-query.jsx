@@ -24,14 +24,19 @@ const DOCS = [
   "Gradient descent updates parameters along the steepest descent direction",
   "Transformers use self-attention to model long-range dependencies in text",
   "A confusion matrix summarizes a classifier's errors broken down by class",
+  "Learning rate decay shrinks the step size late in optimization",
+  "Weight initialization keeps activations from exploding in a deep network",
+  "A nearest neighbor classifier works by memorizing every example",
+  "Model compression techniques reduce latency and memory",
+  "Validation data is held out before any fitting starts",
 ];
 const GOLD = new Set([0, 1, 2, 3, 4]);
 const VARIANTS = [
-  "how to prevent overfitting in a model",
-  "regularization techniques like weight decay",
-  "improve generalization to unseen validation data",
-  "stop the network memorizing training data with dropout",
-  "expand the dataset with augmentation and more data",
+  "prevent a large model from overfitting",
+  "regularize training with dropout or weight decay",
+  "better generalization to unseen data",
+  "stopping when validation loss stops improving",
+  "more examples from data augmentation",
 ];
 const STOP = new Set("a an and the to of in on with for is are how like".split(" "));
 const norm = (w) => w.toLowerCase().replace(/[^a-z]/g, "");
@@ -47,7 +52,7 @@ function rank(query) {
 }
 
 function MultiQueryDemo() {
-  const [nv, setNv] = _useState(3);
+  const [nv, setNv] = _useState(4);
   const [topk, setTopk] = _useState(4);
   const [rrfK, setRrfK] = _useState(30);
   const [, force] = _useState(0);
@@ -69,7 +74,7 @@ function MultiQueryDemo() {
   const stage = (
     <div style={{ width: "100%" }}>
       <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>
-        Question: <span style={{ color: "var(--white)" }}>"how do I reduce overfitting?"</span> · 9 docs, {GOLD.size} relevant (green) · top-{topk} per list
+        Question: <span style={{ color: "var(--white)" }}>"how do I reduce overfitting?"</span> · {DOCS.length} docs, {GOLD.size} relevant (green) · top-{topk} per list
       </div>
       {variants.map((v, vi) => (
         <div key={vi} style={{ borderLeft: "2px solid var(--violet-lt)", paddingLeft: 8, marginBottom: 8 }}>
@@ -133,8 +138,9 @@ function MultiQueryDemo() {
       </DemoUL>
       <DemoP>
         So the fused list in the green box pulls in relevant docs the individual
-        queries missed, and fused recall meets or beats the best single query. Add
-        variants and watch the gap.
+        queries missed. On this small corpus fused recall ties or beats the best single
+        query at every setting. Drop to two variants or raise TOP-K and the gap closes,
+        because there is less left to miss.
       </DemoP>
     </>
   );
@@ -164,12 +170,11 @@ function MultiQueryDemo() {
 
   return (
     <DemoLayout title="Multi-Query & RAG-Fusion"
-      subtitle="One phrasing misses docs another catches. Retrieve with several query variants and fuse the ranked lists by reciprocal rank, because recall beats any single query."
+      subtitle="One phrasing misses docs another catches. Retrieve with several query variants and fuse the ranked lists by reciprocal rank, because together they recall more than the best single query."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MultiQueryDemo />);
+window.mountDemo(<MultiQueryDemo />);

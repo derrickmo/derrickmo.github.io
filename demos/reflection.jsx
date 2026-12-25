@@ -72,7 +72,7 @@ function ReflectionDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const s = st.current;
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("ANSWER QUALITY across revisions  ·  attempt → critique → revise", PAD, 28);
 
@@ -94,39 +94,38 @@ function ReflectionDemo() {
       const x = xOf(i), y = yOf(a.q);
       ctx.fillStyle = a.verdict === "pass" ? "#34d399" : a.verdict === "fail" ? "#f87171" : "#64748b";
       ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono";
+      ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
       ctx.fillText("#" + i, x - 6, pY + pH + 14);
     });
     // y labels
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("100%", pX - 30, yOf(1) + 4); ctx.fillText("0%", pX - 20, yOf(0) + 4);
 
     // critique log for the latest evaluated attempt
     const lastEval = [...s.attempts].reverse().find(a => a.verdict !== null);
     let cy = pY + pH + 44;
-    ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
     ctx.fillText("CRITIC", PAD, cy);
     if (lastEval) {
       ctx.fillStyle = lastEval.verdict === "pass" ? "#34d399" : "#f87171";
       ctx.fillText(lastEval.verdict === "pass" ? "verdict: PASS" : "verdict: REVISE", PAD + 60, cy);
     }
     cy += 22;
-    ctx.font = "600 30px Space Grotesk, JetBrains Mono";
+    ctx.font = "600 30px Space Grotesk, sans-serif";
     const cur = s.attempts[s.attempts.length - 1].q;
     ctx.fillStyle = cur >= thresh ? "#34d399" : "#fbbf24";
     ctx.fillText((cur * 100).toFixed(0) + "%", PAD, cy + 6);
-    ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
     ctx.fillText("current quality  ·  revision " + (s.attempts.length - 1) + " / " + budget, PAD + 88, cy + 2);
     if (s.done && s.outcome) {
-      cy += 30; ctx.fillStyle = s.oColor; ctx.font = "12px JetBrains Mono";
+      cy += 30; ctx.fillStyle = s.oColor; ctx.font = "12px JetBrains Mono, monospace";
       ctx.fillText(s.outcome, PAD, cy);
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -230,5 +229,4 @@ function ReflectionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ReflectionDemo />);
+window.mountDemo(<ReflectionDemo />);

@@ -93,7 +93,7 @@ function ContrastiveLearningDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = sim.current; if (!st) return;
     const cx = W / 2, cy = H / 2 - 6, R = 170;
 
@@ -119,16 +119,15 @@ function ContrastiveLearningDemo() {
       ctx.strokeStyle = "rgba(15,23,42,0.6)"; ctx.lineWidth = 1.2; ctx.stroke();
     }
 
-    ctx.fillStyle = "#a855f7"; ctx.font = "600 16px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#a855f7"; ctx.font = "600 16px Space Grotesk, sans-serif";
     ctx.fillText("NT-Xent loss " + st.loss.toFixed(3), 18, H - 16);
-    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("step " + st.step, W - 90, H - 16);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -228,5 +227,4 @@ function ContrastiveLearningDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ContrastiveLearningDemo />);
+window.mountDemo(<ContrastiveLearningDemo />);

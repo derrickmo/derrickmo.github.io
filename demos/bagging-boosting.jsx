@@ -99,7 +99,7 @@ function BaggingBoostingDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
     const pad = 40, plot = H - 60, ylo = -0.3, yhi = 1.3;
     const PX = (x) => pad + x * (W - 2 * pad);
@@ -115,15 +115,14 @@ function BaggingBoostingDemo() {
     ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2.4;
     ctx.beginPath(); st.grid.forEach((x, g) => { const xx = PX(x), yy = PY(Math.max(ylo, Math.min(yhi, st.predGrid[g]))); g === 0 ? ctx.moveTo(xx, yy) : ctx.lineTo(xx, yy); }); ctx.stroke();
 
-    ctx.fillStyle = "#60a5fa"; ctx.font = "11px JetBrains Mono"; ctx.fillText("train MSE " + st.trainMSE.toFixed(4), pad, H - 28);
+    ctx.fillStyle = "#60a5fa"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("train MSE " + st.trainMSE.toFixed(4), pad, H - 28);
     ctx.fillStyle = "#34d399"; ctx.fillText("test MSE (vs truth) " + st.testMSE.toFixed(4), pad + 200, H - 28);
     ctx.fillStyle = "#64748b"; ctx.fillText(method === "bagging" ? "deep trees → averaging cuts variance" : "shallow trees → stacking cuts bias", pad, H - 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -227,5 +226,4 @@ function BaggingBoostingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BaggingBoostingDemo />);
+window.mountDemo(<BaggingBoostingDemo />);

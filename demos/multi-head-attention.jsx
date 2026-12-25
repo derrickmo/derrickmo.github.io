@@ -168,5 +168,4 @@ function MultiHeadAttentionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MultiHeadAttentionDemo />);
+window.mountDemo(<MultiHeadAttentionDemo />);

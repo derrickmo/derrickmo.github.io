@@ -335,5 +335,4 @@ function paintLab(d, p, hue, light) {
   d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b;
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<WatershedDemo />);
+window.mountDemo(<WatershedDemo />);

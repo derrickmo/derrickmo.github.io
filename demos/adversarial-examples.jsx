@@ -130,7 +130,7 @@ function AdversarialExamplesDemo() {
     }
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText("click to pick the input; yellow box = epsilon ball", 12, 18);
-    if (a) { ctx.fillStyle = a.success ? "#f87171" : "#34d399"; ctx.font = "11px JetBrains Mono"; ctx.fillText(a.success ? `FOOLED: class ${a.origClass} -> ${a.advClass}` : `robust: still class ${a.origClass}`, 12, H - 14); }
+    if (a) { ctx.fillStyle = a.success ? "#f87171" : "#34d399"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(a.success ? `FOOLED: class ${a.origClass} -> ${a.advClass}` : `robust: still class ${a.origClass}`, 12, H - 14); }
   }
 
   function onDown(ev) {
@@ -141,9 +141,8 @@ function AdversarialExamplesDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     rebuild();
   }, []);
   _useEffect(() => { rebuild(); }, [seed, advTrain]);
@@ -259,5 +258,4 @@ function AdversarialExamplesDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AdversarialExamplesDemo />);
+window.mountDemo(<AdversarialExamplesDemo />);

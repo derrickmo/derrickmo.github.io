@@ -40,12 +40,19 @@ function blur(img, w, h, sigma) {
 
 // DoG is a BLOB detector. A scene of a few large flat rectangles gives it almost
 // nothing to fire on, so the scene is a field of blobs at assorted radii and
-// polarities, which is what makes different levels of the scale space respond.
+// polarities, which is what makes different levels of the scale space respond. They
+// are packed close enough to touch: a lone round blob looks the same from every side, so
+// neither the orientation nor the descriptor has anything to hold on to.
 const BLOBS = [
-  [-38, 6, 4, 0.92], [-24, -18, 6, 0.22], [-10, 14, 3, 0.95], [4, -30, 7, 0.28],
-  [16, 10, 5, 0.90], [30, -8, 4, 0.20], [-6, -6, 8, 0.75], [26, 28, 6, 0.35],
-  [-34, 30, 5, 0.85], [8, 34, 3, 0.25], [40, 22, 4, 0.93], [-18, 40, 6, 0.30],
-  [36, -34, 5, 0.88], [-44, -14, 3, 0.24], [20, -20, 3, 0.96],
+  [-22, -16, 5, 0.86], [-46, -9, 7, 0.38], [6, 21, 7, 0.26], [13, 3, 5, 0.91], [-1, -13, 5, 0.22],
+  [10, -8, 6, 0.19], [-9, -42, 6, 0.92], [-20, 18, 6, 0.35], [-21, -8, 4, 0.76], [-14, 44, 5, 0.32],
+  [-30, -20, 4, 0.27], [39, 21, 3, 0.35], [-31, 25, 5, 0.22], [-1, -1, 3, 0.89], [-28, 13, 5, 0.24],
+  [15, -22, 5, 0.36], [-13, -31, 3, 0.71], [6, 33, 6, 0.18], [-14, 8, 7, 0.3], [-40, -26, 6, 0.7],
+  [41, -15, 5, 0.75], [38, -28, 3, 0.25], [41, -24, 3, 0.65], [-45, -17, 4, 0.63], [-35, -20, 3, 0.89],
+  [-10, -6, 6, 0.27], [20, -39, 3, 0.72], [19, 13, 2, 0.89], [-15, 38, 3, 0.64], [19, -1, 3, 0.32],
+  [-38, 16, 2, 0.18], [26, 24, 2, 0.72], [13, 19, 4, 0.28], [42, -5, 5, 0.24], [12, -42, 4, 0.33],
+  [-3, 40, 5, 0.81], [23, -27, 3, 0.79], [46, 4, 6, 0.27], [28, 22, 2, 0.22], [-39, 21, 6, 0.74],
+  [16, -33, 5, 0.29], [-15, -3, 3, 0.21], [-11, 25, 5, 0.8], [-4, -6, 3, 0.9],
 ];
 
 // Shapes live in a canonical frame and are sampled through the INVERSE transform, so
@@ -98,10 +105,10 @@ function detect(img, contrast, edgeR) {
       const dxy = (D[(y + 1) * SZ + x + 1] - D[(y + 1) * SZ + x - 1] - D[(y - 1) * SZ + x + 1] + D[(y - 1) * SZ + x - 1]) / 4;
       const tr = dxx + dyy, det = dxx * dyy - dxy * dxy;
       if (det <= 0 || (tr * tr) / det > ((edgeR + 1) ** 2) / edgeR) { rejectedEdge++; continue; }
-      kps.push({ x, y, sigma: sigmas[l] });
+      kps.push({ x, y, l, sigma: sigmas[l] });
     }
   }
-  return { kps, dog, rejectedEdge, rejectedContrast };
+  return { kps, dog, scales, rejectedEdge, rejectedContrast };
 }
 
 function gradients(img) {
@@ -114,7 +121,9 @@ function gradients(img) {
   }
   return { mag, ang };
 }
-function orientation(mag, ang, kp) {
+// Every direction within 80% of the strongest gets its own copy of the keypoint, and each
+// peak is refined below the 10-degree bin width by fitting a parabola, both as in the paper.
+function orientations(mag, ang, kp) {
   const r = Math.round(3 * kp.sigma), hist = new Float64Array(36);
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const x = kp.x + dx, y = kp.y + dy;
@@ -124,25 +133,38 @@ function orientation(mag, ang, kp) {
     if (b < 0) b += 36;
     hist[b] += wgt * mag[y * SZ + x];
   }
-  let best = 0;
-  for (let i = 1; i < 36; i++) if (hist[i] > hist[best]) best = i;
-  return ((best + 0.5) / 36) * TAU - Math.PI;
+  const top = Math.max(...hist), out = [];
+  for (let i = 0; i < 36; i++) {
+    const L = hist[(i + 35) % 36], R = hist[(i + 1) % 36], C = hist[i];
+    if (C < 0.8 * top || C < L || C <= R) continue;
+    out.push(((i + 0.5 + (L - R) / (2 * (L - 2 * C + R) || 1)) / 36) * TAU - Math.PI);
+  }
+  return out;
 }
 function descriptor(mag, ang, kp, theta, useOrientation) {
   const rot = useOrientation ? theta : 0;
   const cos = Math.cos(-rot), sin = Math.sin(-rot), scale = kp.sigma * 3;
-  const desc = new Float64Array(128), span = Math.round(scale * 2);
+  // sqrt(2): the patch is a square that turns with the keypoint, and its corners reach further.
+  const desc = new Float64Array(128), span = Math.ceil(scale * 2.5 * Math.SQRT2);
   for (let dy = -span; dy <= span; dy++) for (let dx = -span; dx <= span; dx++) {
     const x = kp.x + dx, y = kp.y + dy;
     if (x < 1 || y < 1 || x >= SZ - 1 || y >= SZ - 1) continue;
     const rx = (dx * cos - dy * sin) / scale, ry = (dx * sin + dy * cos) / scale;
-    if (Math.abs(rx) >= 2 || Math.abs(ry) >= 2) continue;
-    const cx = Math.min(3, Math.max(0, Math.floor(rx + 2))), cy = Math.min(3, Math.max(0, Math.floor(ry + 2)));
+    if (Math.abs(rx) >= 2.5 || Math.abs(ry) >= 2.5) continue;
     let a = ang[y * SZ + x] - rot;
     while (a < -Math.PI) a += TAU;
     while (a >= Math.PI) a -= TAU;
-    const b = Math.min(7, Math.max(0, Math.floor(((a + Math.PI) / TAU) * 8)));
-    desc[(cy * 4 + cx) * 8 + b] += Math.exp(-(rx * rx + ry * ry) / 8) * mag[y * SZ + x];
+    // Each gradient is shared between the 8 nearest bins (2 columns, 2 rows, 2 directions). Put
+    // whole into one bin, a tiny turn moves it to the next one and the descriptor jumps.
+    const w = Math.exp(-(rx * rx + ry * ry) / 8) * mag[y * SZ + x];
+    const fx = rx + 1.5, fy = ry + 1.5, fb = ((a + Math.PI) / TAU) * 8 - 0.5;
+    const ix = Math.floor(fx), iy = Math.floor(fy), ib = Math.floor(fb);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) {
+      const cx = ix + i, cy = iy + j;
+      if (cx < 0 || cy < 0 || cx > 3 || cy > 3) continue;
+      desc[(cy * 4 + cx) * 8 + ((ib + k + 8) % 8)] +=
+        w * (i ? fx - ix : 1 - fx + ix) * (j ? fy - iy : 1 - fy + iy) * (k ? fb - ib : 1 - fb + ib);
+    }
   }
   // normalise, clip at 0.2, renormalise: the clip stops a handful of huge gradients
   // dominating, which is what makes the descriptor tolerant of illumination change.
@@ -154,12 +176,14 @@ function descriptor(mag, ang, kp, theta, useOrientation) {
 }
 function features(img, useOrientation, contrast, edgeR) {
   const det = detect(img, contrast, edgeR);
-  const { mag, ang } = gradients(img);
+  // Gradients come from the blurred copy the keypoint was found in, not from the raw image,
+  // so the descriptor ignores detail finer than the keypoint itself.
+  const grads = det.scales.map(gradients);
   return {
     ...det,
-    feats: det.kps.map((kp) => {
-      const th = orientation(mag, ang, kp);
-      return { ...kp, theta: th, desc: descriptor(mag, ang, kp, th, useOrientation) };
+    feats: det.kps.flatMap((kp) => {
+      const { mag, ang } = grads[kp.l];
+      return orientations(mag, ang, kp).map((th) => ({ ...kp, theta: th, desc: descriptor(mag, ang, kp, th, useOrientation) }));
     }),
   };
 }
@@ -251,17 +275,16 @@ function SiftDemo() {
     ctx.fillStyle = "#f87171";
     ctx.fillText(`${ms.length - ok} wrong`, 110, ty + 20);
     ctx.fillStyle = "#8fa3c8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("circle radius = the SCALE the keypoint was found at · tick = its orientation", 0, ty + 44);
-    ctx.fillText("a match is correct if it lands within 6px of where the known transform sends it", 0, ty + 60);
+    ctx.fillText("circle radius = keypoint SCALE · tick = its orientation", 0, ty + 44);
+    ctx.fillText("correct = lands within 6px of where the known transform sends it", 0, ty + 60);
 
     setStats({ ka: fa.feats.length, kb: fb.feats.length, m: ms.length,
                prec: ms.length ? ok / ms.length : 0, rejEdge: fa.rejectedEdge });
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   }, []);
@@ -276,7 +299,7 @@ function SiftDemo() {
         help="Resize the second image. Scale invariance comes from a different mechanism - searching the scale space and describing each keypoint in units of ITS OWN sigma - so it survives whether or not orientation is on." />
       <SegmentedControl label="// ORIENTATION NORMALISATION" value={useOri} onChange={setUseOri}
         options={[{ value: "yes", label: "On" }, { value: "no", label: "Off" }]}
-        help="Whether the descriptor is read in a frame rotated to the keypoint's own dominant gradient direction. This one switch IS rotation invariance - at 45 degrees it is the difference between essentially every match being right and most being wrong." />
+        help="Whether the descriptor is read in a frame rotated to the keypoint's own dominant gradient direction. This one switch IS rotation invariance: at 45 degrees and a ratio of 0.8 it keeps 39 matches, all correct, and without it 2 survive and both are wrong." />
       <Slider label="// LOWE RATIO" min={0.5} max={1} step={0.05} value={ratio} onChange={setRatio}
         help="Keep a match only if the best descriptor distance is closer than this fraction of the SECOND best. It is a distinctiveness test rather than a distance threshold, which is why it works when no absolute cutoff does. 1.0 disables it." />
       <Slider label="// EDGE THRESHOLD (r)" min={2} max={30} value={edgeR} onChange={setEdgeR}
@@ -317,20 +340,18 @@ function SiftDemo() {
         them. <b>Scale</b> invariance comes from the search itself, since a keypoint is
         found at the blur level where it looks most blob-like and the descriptor is
         measured in units of that sigma. <b>Rotation</b> invariance comes entirely from
-        the orientation step. Set rotation to 45° and toggle it: with normalisation on,
-        essentially every surviving match is correct, and with it off most are wrong.
-        One switch, and the method stops working.
+        the orientation step. Set rotation to 45° and toggle it: with normalisation on, 39
+        matches survive and all of them are correct. With it off, 2 survive and both are
+        wrong. One switch, and the method stops working.
       </DemoP>
       <DemoP>
         The last slider is the part people underrate. Lowe's <b>ratio test</b> keeps a
         match only if the nearest descriptor is much closer than the second nearest,
         which is a test of <i>distinctiveness</i> rather than of distance, because a
-        good absolute threshold does not exist. Drive it at 45° and the cliff sits in
-        one place: at 0.7 and 0.8 <b>every</b> kept match is correct, and by 0.9
-        precision has already collapsed to about a third. That is exactly what you get
-        with the test switched off entirely, where all 22 keypoints find a partner and
-        roughly a third are right. The test is doing all of its work in that narrow
-        band, which is why the paper's 0.8 has survived twenty-five years.
+        good absolute threshold does not exist. Drive it at 45°: up to 0.8 every kept match
+        is correct. At 0.9 about one in six is wrong, and at 1.0, which switches the test
+        off, all 69 descriptors find a partner and about four in ten are wrong. The errors
+        arrive in that narrow band above 0.8, the value the paper recommends.
       </DemoP>
     </>
   );
@@ -364,5 +385,4 @@ function SiftDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SiftDemo />);
+window.mountDemo(<SiftDemo />);

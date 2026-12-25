@@ -62,7 +62,7 @@ function PagedAttentionDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("KV-CACHE MEMORY  ·  " + (mode === "contig" ? "contiguous (reserve max length)" : "paged (blocks on demand)") + "  ·  " + blockSize + " tokens/block", 20, 24);
 
     const ox = 30, oy = 44, cw = (W - 60) / COLS, ch = 30;
@@ -75,12 +75,12 @@ function PagedAttentionDemo() {
         ctx.strokeStyle = "rgba(248,113,113,0.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 2, y + ch - 2); ctx.lineTo(x + cw - 2, y + 2); ctx.stroke();
       }
     }
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("solid = tokens in use · hatched = reserved but empty (waste) · dark = free", ox, oy + ROWS * ch + 14);
 
     // comparison bars
     const by = oy + ROWS * ch + 40, maxFit = Math.max(fitContig, fitPaged, 1);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("CONCURRENT SEQUENCES SERVED (same memory)", 20, by - 4);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("CONCURRENT SEQUENCES SERVED (same memory)", 20, by - 4);
     const bar = (yy, label, v, col, hi) => {
       ctx.fillStyle = hi ? "#e2e8f0" : "#94a3b8"; ctx.fillText(label, 20, yy + 12);
       ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(170, yy, W - 240, 16);
@@ -89,14 +89,13 @@ function PagedAttentionDemo() {
     };
     bar(by + 6, "contiguous", fitContig, "rgba(248,113,113,0.7)", mode === "contig");
     bar(by + 32, "paged", fitPaged, "rgba(52,211,153,0.85)", mode === "paged");
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("memory utilization (" + mode + "): " + (util * 100).toFixed(0) + "%   ·   wasted blocks: " + wasted, 20, by + 60);
   }
 
   _uE(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -196,5 +195,4 @@ function PagedAttentionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PagedAttentionDemo />);
+window.mountDemo(<PagedAttentionDemo />);

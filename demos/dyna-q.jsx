@@ -45,7 +45,7 @@ function DynaQDemo() {
   const [n, setN] = _useState(10);
   const [alpha, setAlpha] = _useState(0.5);
   const [eps, setEps] = _useState(0.1);
-  const [speed, setSpeed] = _useState(40);
+  const [speed, setSpeed] = _useState(120);
   const [running, setRunning] = _useState(false);
   const [ep, setEp] = _useState(0);
   const [sDyna, setSDyna] = _useState(0);
@@ -61,7 +61,11 @@ function DynaQDemo() {
   function init() { stRef.current = { dyna: makeAgent(), free: makeAgent(), episodes: 0 }; setEp(0); setSDyna(0); setSFree(0); }
 
   const GAMMA = 0.95;
-  function pick(Q, s) { if (Math.random() < eRef.current) return Math.floor(Math.random() * 4); const q = Q[s]; let b = 0; for (let a = 1; a < 4; a++) if (q[a] > q[b]) b = a; return b; }
+  function pick(Q, s) { if (Math.random() < eRef.current) return Math.floor(Math.random() * 4); const q = Q[s], m = Math.max(...q), best = [0, 1, 2, 3].filter((a) => q[a] === m);
+    // Ties are broken at random. Every value starts at 0, so always taking the first of the tied
+    // actions meant "walk up": both agents sat against a wall and no episode ever finished.
+    return best[Math.floor(Math.random() * best.length)];
+  }
 
   // one real step (+ planning if nplan>0); returns true on episode end
   function step(A, nplan) {
@@ -98,7 +102,7 @@ function DynaQDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, CW, CH);
+    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const st = stRef.current; if (!st) return;
     const A = st.dyna;
@@ -258,5 +262,4 @@ function DynaQDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DynaQDemo />);
+window.mountDemo(<DynaQDemo />);

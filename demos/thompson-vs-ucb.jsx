@@ -33,10 +33,14 @@ const betaSample = (a, b) => { const ga = gammaSample(a), gb = gammaSample(b); r
 
 function makeArms(k) { return Array.from({ length: k }, () => 0.12 + Math.random() * 0.74); }
 
+// The first race uses fixed arms with a clear winner. Random ones sometimes put two nearly
+// equal arms on top, and then the first run shows neither method finding the best.
+const FIRST_ARMS = [0.45, 0.74, 0.2, 0.85, 0.35, 0.6];
+
 function ThompsonVsUcbDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
-  const armsRef = _useRef(makeArms(6));
+  const armsRef = _useRef(FIRST_ARMS.slice());
   const tsRef = _useRef([]);   // per-arm {a,b}
   const ucbRef = _useRef([]);  // per-arm {n,q}
   const tRef = _useRef(0);
@@ -156,12 +160,11 @@ function ThompsonVsUcbDemo() {
   function handleStep() { if (running) return; stepOnce(); setTick(v => v + 1); draw(); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     resetAgents();
   }, []);
-  _useEffect(() => { newArms(); }, [k]);
+  _useEffect(() => { if (armsRef.current.length !== k) newArms(); else resetAgents(); }, [k]);
 
   _useEffect(() => {
     if (!running) return;
@@ -183,7 +186,7 @@ function ThompsonVsUcbDemo() {
         help="Width of UCB's optimism bonus c*sqrt(ln t / n). Higher c explores more (taller gold bars); too low and UCB can lock onto a wrong arm early. Thompson has no such knob - its exploration comes from the posterior." />
       <Slider label="// SPEED" min={1} max={40} value={speed} onChange={setSpeed} suffix=" pulls/frame"
         help="Pulls per animation frame for each agent. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
         <DemoButton onClick={resetAgents}>RESET</DemoButton>
@@ -273,5 +276,4 @@ function ThompsonVsUcbDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ThompsonVsUcbDemo />);
+window.mountDemo(<ThompsonVsUcbDemo />);

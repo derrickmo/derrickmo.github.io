@@ -21,6 +21,7 @@ function SaliencyDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
   const [, force] = _useState(0);
+  const [method, setMethod] = _useState("grad");
   const netRef = _useRef(null);
   const imgRef = _useRef(new Float64Array(NPX));
 
@@ -35,7 +36,7 @@ function SaliencyDemo() {
     let W1 = Array.from({ length: HID }, () => Array.from({ length: NPX }, () => randn() * 0.3)), b1 = new Float64Array(HID);
     let W2 = Array.from({ length: HID }, () => randn() * 0.4), b2 = 0;
     const lr = 0.15;
-    for (let it = 0; it < 240; it++) {
+    for (let it = 0; it < 2000; it++) {
       const cls = it % 2, x = sampleImg(cls);
       const z1 = W1.map((w, j) => { let s = b1[j]; for (let k = 0; k < NPX; k++) s += w[k] * x[k]; return s; });
       const h = z1.map(Math.tanh);
@@ -62,7 +63,7 @@ function SaliencyDemo() {
     let z = net.b2; for (let j = 0; j < HID; j++) z += net.W2[j] * h[j];
     // dz/dx_k = sum_j W2_j (1-h_j^2) W1_jk
     const sal = new Float64Array(NPX);
-    for (let k = 0; k < NPX; k++) { let g = 0; for (let j = 0; j < HID; j++) g += net.W2[j] * (1 - h[j] * h[j]) * net.W1[j][k]; sal[k] = Math.abs(g); }
+    for (let k = 0; k < NPX; k++) { let g = 0; for (let j = 0; j < HID; j++) g += net.W2[j] * (1 - h[j] * h[j]) * net.W1[j][k]; sal[k] = Math.abs(method === "gxi" ? g * img[k] : g); }
     return { prob: sigmoid(z), sal };
   }
   const { prob, sal } = forwardGrad();
@@ -84,7 +85,7 @@ function SaliencyDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const cell = 26, oyG = 60;
     // input grid (left, paintable)
     const oxIn = 30;
@@ -96,7 +97,7 @@ function SaliencyDemo() {
     }
     // saliency grid (right)
     const oxS = 296;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("SALIENCY  |∂logit/∂pixel|", oxS, oyG - 10);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText(method === "gxi" ? "|pixel × ∂logit/∂pixel|" : "SALIENCY  |∂logit/∂pixel|", oxS, oyG - 10);
     for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
       const t = sal[r * G + c] / salMax;
       const col = [Math.round(30 + 225 * t), Math.round(58 + 130 * t * (1 - t) * 2), Math.round(138 - 100 * t)];
@@ -106,18 +107,17 @@ function SaliencyDemo() {
 
     // prediction
     const py = oyG + G * cell + 40;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("PREDICTION", 30, py - 8);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("PREDICTION", 30, py - 8);
     const conf = cls === "horizontal" ? prob : 1 - prob;
-    ctx.fillStyle = cls === "horizontal" ? "#a855f7" : "#60a5fa"; ctx.font = "600 24px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = cls === "horizontal" ? "#a855f7" : "#60a5fa"; ctx.font = "600 24px Space Grotesk, sans-serif";
     ctx.fillText(cls.toUpperCase() + " bar", 30, py + 20);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText((conf * 100).toFixed(0) + "% confident", 220, py + 16);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono"; ctx.fillText("the bright saliency pixels are the ones the model relies on", 30, py + 44);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText((conf * 100).toFixed(0) + "% confident", 220, py + 16);
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(method === "gxi" ? "bright = lit pixels that contributed to this score" : "bright = pixels where a small change would move the score most", 30, py + 44);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -127,6 +127,9 @@ function SaliencyDemo() {
       <SegmentedControl label="// PRESET" tone="violet" value={cls === "horizontal" ? "horizontal" : "vertical"} onChange={setPreset}
         options={[{ value: "vertical", label: "Vertical" }, { value: "horizontal", label: "Horizontal" }]}
         help="Load a clean vertical or horizontal bar, then paint over it on the canvas. The saliency map updates instantly to show which pixels the classifier is keying on for its decision." />
+      <SegmentedControl label="// MAP" value={method} onChange={setMethod}
+        options={[{ value: "grad", label: "Gradient" }, { value: "gxi", label: "Gradient x input" }]}
+        help="Gradient shows sensitivity: where a change would matter, including blank pixels. Gradient x input multiplies by the pixel value, so only pixels that are lit can score, which is closer to attribution." />
       <DemoButton onClick={() => { img.fill(0); force(v => v + 1); }} primary>CLEAR</DemoButton>
       <DemoButton onClick={() => { train(); force(v => v + 1); }}>RETRAIN</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -147,15 +150,20 @@ function SaliencyDemo() {
         gradient of the output with respect to every input pixel, ∂(score)/∂(pixel).
         A pixel with a large gradient is one the model is sensitive to, so nudging it
         moves the prediction, and the magnitude of that gradient, drawn as a heatmap,
-        is a first-order "what is the model looking at?" map. Here the classifier
-        separates vertical from horizontal bars, and the bright saliency pixels land
-        right on the bar that decides the class.
+        is a first-order "what is the model sensitive to?" map. Here the classifier
+        separates vertical from horizontal bars.
+      </DemoP>
+      <DemoP>
+        Look closely before trusting it. The bright pixels do <i>not</i> trace the bar:
+        blank pixels light up just as much, because switching one on would also move the
+        score. Sensitivity is not the same thing as evidence. Switch the map to{" "}
+        <b>Gradient x input</b> and only lit pixels can score, which looks far more like
+        an explanation of this image.
       </DemoP>
       <DemoP>Paint on the left grid and the map recomputes live:</DemoP>
       <DemoUL>
         <DemoLI>
-          Add a competing bar and saliency splits between the features fighting over
-          the decision.
+          Add a competing bar and the prediction wavers between the two classes.
         </DemoLI>
         <DemoLI>Erase the discriminative line and confidence collapses.</DemoLI>
         <DemoLI>
@@ -201,12 +209,11 @@ function SaliencyDemo() {
 
   return (
     <DemoLayout title="Saliency Maps"
-      subtitle="Gradient of the output with respect to each input pixel, a per-example map of what the model is looking at. Paint the grid and watch the explanation move."
+      subtitle="Gradient of the output with respect to each input pixel, a per-example map of what the model is sensitive to. Paint the grid, watch it move, and see why sensitivity is not yet an explanation."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SaliencyDemo />);
+window.mountDemo(<SaliencyDemo />);

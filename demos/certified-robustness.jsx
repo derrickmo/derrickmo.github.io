@@ -123,7 +123,7 @@ function CertifiedRobustnessDemo() {
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText("click to pick a point; green = certified radius (provably safe)", 12, 18);
     if (res) {
-      ctx.fillStyle = res.abstain ? "#fb923c" : "#34d399"; ctx.font = "11px JetBrains Mono";
+      ctx.fillStyle = res.abstain ? "#fb923c" : "#34d399"; ctx.font = "11px JetBrains Mono, monospace";
       ctx.fillText(res.abstain ? "ABSTAIN (pA <= 1/2 near the boundary)" : `certified class ${res.top} within R = ${res.radius.toFixed(2)}`, 12, H - 14);
     }
   }
@@ -136,9 +136,8 @@ function CertifiedRobustnessDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     rebuild();
   }, []);
   _useEffect(() => { rebuild(); }, [seed]);
@@ -236,5 +235,4 @@ function CertifiedRobustnessDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CertifiedRobustnessDemo />);
+window.mountDemo(<CertifiedRobustnessDemo />);

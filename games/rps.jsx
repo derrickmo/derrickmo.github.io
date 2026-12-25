@@ -158,5 +158,4 @@ function RPSDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RPSDemo />);
+window.mountDemo(<RPSDemo />);

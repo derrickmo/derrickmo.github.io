@@ -54,6 +54,7 @@ function AttentionDemo() {
   const dprRef = _useRef(1);
   const hoverRef = _useRef(-1);
   const dataRef = _useRef({ tokens: [], attn: [] });
+  const [tokenCount, setTokenCount] = _useState(0);
 
   const [text, setText] = _useState("the cat sat on the mat");
   const [head, setHead] = _useState(0);
@@ -81,6 +82,7 @@ function AttentionDemo() {
       attn.push(exps.map(e => e / sum));
     }
     dataRef.current = { tokens, attn };
+    setTokenCount(tokens.length);
   }
 
   function draw() {
@@ -149,9 +151,8 @@ function AttentionDemo() {
   function onLeave() { hoverRef.current = -1; draw(); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     recompute();
   }, []);
   _useEffect(() => { recompute(); }, [text, head, causal, scale]);
@@ -161,7 +162,6 @@ function AttentionDemo() {
       style={{ touchAction: "none", maxWidth: "100%", borderRadius: 4 }} />
   );
 
-  const tokenCount = dataRef.current.tokens.length;
   const controls = (
     <ControlGroup>
       <TextField label="// INPUT TEXT" value={text} onChange={setText} rows={3} tone="violet"
@@ -259,5 +259,4 @@ function AttentionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AttentionDemo />);
+window.mountDemo(<AttentionDemo />);

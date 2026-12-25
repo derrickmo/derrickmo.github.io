@@ -72,7 +72,7 @@ function BloomDemo() {
     let setCount = 0; for (let i = 0; i < m; i++) if (st.bits[i]) setCount++;
 
     // ---- bit array grid ----
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`BIT ARRAY  ${m} bits  ·  ${setCount} set (${Math.round(100 * setCount / m)}% full)`, 16, 20);
     const cols = 32, rows = Math.ceil(m / cols);
     const gx = 18, gy = 32, cell = Math.min(15, (W - 36) / cols), cs = cell - 2;
@@ -84,22 +84,22 @@ function BloomDemo() {
       ctx.fillRect(cx2, cy2, cs, cs);
     }
     const gridBot = gy + rows * cell + 6;
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("amber = bits just set by inserting key #" + (st.ni - 1 >= 0 ? st.ni - 1 : 0), gx, gridBot);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("amber = bits just set by inserting key #" + (st.ni - 1 >= 0 ? st.ni - 1 : 0), gx, gridBot);
 
     // ---- false-positive comparison ----
     const py = gridBot + 24;
     const theo = Math.pow(1 - Math.exp(-k * st.ni / m), k);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("FALSE-POSITIVE RATE  (queries on " + POOL + " keys never inserted)", 16, py);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("FALSE-POSITIVE RATE  (queries on " + POOL + " keys never inserted)", 16, py);
     const bx = 16, bw = W - 200, by = py + 16, bmax = Math.max(0.02, theo, st.fp) * 1.25;
     ctx.fillStyle = "rgba(148,163,184,0.12)"; ctx.fillRect(bx, by, bw, 16); ctx.fillRect(bx, by + 22, bw, 16);
     ctx.fillStyle = "#a855f7"; ctx.fillRect(bx, by, (st.fp / bmax) * bw, 16);
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono"; ctx.fillText("measured  " + (st.fp * 100).toFixed(1) + "%", bx + bw + 8, by + 13);
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("measured  " + (st.fp * 100).toFixed(1) + "%", bx + bw + 8, by + 13);
     ctx.fillStyle = "#34d399"; ctx.fillRect(bx, by + 22, (theo / bmax) * bw, 16);
     ctx.fillStyle = "#e2e8f0"; ctx.fillText("formula  " + (theo * 100).toFixed(1) + "%", bx + bw + 8, by + 35);
 
     // ---- FP-vs-load curve ----
     const cx0 = 16, cy0 = by + 58, cw = W - 32, chh = H - cy0 - 22;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText("FP rate vs keys inserted  (theoretical curve, you are the dot)", cx0, cy0 - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("FP rate vs keys inserted  (theoretical curve, you are the dot)", cx0, cy0 - 6);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(cx0, cy0, cw, chh);
     const nMaxAxis = Math.max(nTarget, 1);
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
@@ -107,13 +107,12 @@ function BloomDemo() {
     ctx.stroke();
     const dx = cx0 + (st.ni / nMaxAxis) * cw, dy = cy0 + chh - theo * chh;
     ctx.fillStyle = "#a855f7"; ctx.beginPath(); ctx.arc(dx, dy, 4.5, 0, 7); ctx.fill();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("0", cx0, cy0 + chh + 12); ctx.fillText(nTarget + " keys", cx0 + cw - 44, cy0 + chh + 12);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("0", cx0, cy0 + chh + 12); ctx.fillText(nTarget + " keys", cx0 + cw - 44, cy0 + chh + 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -214,5 +213,4 @@ function BloomDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BloomDemo />);
+window.mountDemo(<BloomDemo />);

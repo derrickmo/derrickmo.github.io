@@ -113,7 +113,7 @@ function IsomapDemo() {
   }, []);
 
   function strip(ctx, coord, ts, x0, y0, w, label) {
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText(label, x0, y0 - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, x0, y0 - 6);
     let mn = Infinity, mx = -Infinity; for (const v of coord) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
     const sp = mx - mn || 1;
     ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.beginPath(); ctx.moveTo(x0, y0 + 11); ctx.lineTo(x0 + w, y0 + 11); ctx.stroke();
@@ -134,7 +134,7 @@ function IsomapDemo() {
     // ---- top: ambient manifold + kNN edges ----
     const cxp = W / 2, cyp = 150, S = 150;
     const PX = (x) => cxp + x * S, PY = (y) => cyp - y * S;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("THE DATA (k-NN graph) · color = true position along the manifold", 14, 18);
     // edges
     ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1;
@@ -153,19 +153,18 @@ function IsomapDemo() {
     }
     // points
     for (let i = 0; i < N; i++) { ctx.beginPath(); ctx.arc(PX(pts[i][0]), PY(pts[i][1]), 3.6, 0, 7); ctx.fillStyle = hsl(ts[i]); ctx.fill(); }
-    ctx.fillStyle = "#f87171"; ctx.font = "10px JetBrains Mono"; ctx.fillText("straight-line", PX(pts[a][0]) + 6, PY(pts[a][1]));
+    ctx.fillStyle = "#f87171"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("straight-line", PX(pts[a][0]) + 6, PY(pts[a][1]));
     ctx.fillStyle = "#34d399"; ctx.fillText("geodesic", PX(pts[b][0]) + 6, PY(pts[b][1]));
 
     // ---- bottom: 1D embeddings ----
     strip(ctx, st.isoCoord, ts, 18, 322, W - 36, "ISOMAP 1-D (geodesic MDS): recovers the order");
     strip(ctx, st.pcaCoord, ts, 18, 378, W - 36, "PCA 1-D (straight projection): folds the manifold");
-    if (st.disc > 0) { ctx.fillStyle = "#f87171"; ctx.font = "10px JetBrains Mono"; ctx.fillText("graph DISCONNECTED at this k: raise neighbors", 18, 418); }
+    if (st.disc > 0) { ctx.fillStyle = "#f87171"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("graph DISCONNECTED at this k: raise neighbors", 18, 418); }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -263,5 +262,4 @@ function IsomapDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<IsomapDemo />);
+window.mountDemo(<IsomapDemo />);

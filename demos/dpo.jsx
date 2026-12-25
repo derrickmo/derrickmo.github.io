@@ -122,9 +122,9 @@ function DPODemo() {
 
   function drawPanel(ctx, panelX, title, sub, pi, showRewardModel) {
     const s = st.current;
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "12px JetBrains Mono";
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "12px JetBrains Mono, monospace";
     ctx.fillText(title, panelX, 28);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText(sub, panelX, 40);
 
     const slot = PANEL_W / N, barW = slot * 0.62;
@@ -172,11 +172,11 @@ function DPODemo() {
     const piRlhf = softmax(s.thRlhf), piDpo = softmax(s.thDpo);
 
     drawPanel(ctx, LEFT_X, "RLHF", "reward model (amber) → KL-regularized policy", piRlhf, true);
-    drawPanel(ctx, RIGHT_X, "DPO", "no reward model: preferences update policy directly", piDpo, false);
+    drawPanel(ctx, RIGHT_X, "DPO", "no reward model: pairs update the policy", piDpo, false);
 
     // bottom: expected true reward under each policy
     const BY = 256, BH = H - BY - 16, BX = MARGIN, BW = W - 2 * MARGIN;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("EXPECTED TRUE REWARD under each policy · they converge, DPO matches RLHF", BX, BY - 8);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(BX, BY, BW, BH);
     const rMax = Math.max(...s.rStar), refER = s.piRef.reduce((a, p, i) => a + p * s.rStar[i], 0);
@@ -207,9 +207,8 @@ function DPODemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -218,7 +217,11 @@ function DPODemo() {
     if (!running) return;
     const loop = (now) => {
       const interval = 1000 / speed;
-      if (now - lastRef.current >= interval) { lastRef.current = now; trainStep(); force(x => x + 1); }
+      if (now - lastRef.current >= interval) {
+        // More than one step per frame above 60 a second, or the top half of SPEED does nothing.
+        const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) / interval)));
+        lastRef.current = now; for (let i = 0; i < n; i++) trainStep(); force(x => x + 1);
+      }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
@@ -327,5 +330,4 @@ function DPODemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DPODemo />);
+window.mountDemo(<DPODemo />);

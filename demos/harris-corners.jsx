@@ -219,5 +219,4 @@ function HarrisDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HarrisDemo />);
+window.mountDemo(<HarrisDemo />);

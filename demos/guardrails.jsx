@@ -249,5 +249,4 @@ function GuardrailsDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GuardrailsDemo />);
+window.mountDemo(<GuardrailsDemo />);

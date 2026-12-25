@@ -66,7 +66,7 @@ function HuffmanCodingDemo() {
       [["0", nd.l], ["1", nd.r]].forEach(([bit, ch]) => {
         ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1.3;
         ctx.beginPath(); ctx.moveTo(nd.x, py(nd.depth)); ctx.lineTo(ch.x, py(ch.depth)); ctx.stroke();
-        ctx.fillStyle = bit === "0" ? "#60a5fa" : "#a855f7"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center";
+        ctx.fillStyle = bit === "0" ? "#60a5fa" : "#a855f7"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center";
         ctx.fillText(bit, (nd.x + ch.x) / 2 + (bit === "0" ? -7 : 7), (py(nd.depth) + py(ch.depth)) / 2);
         edges(ch);
       });
@@ -76,7 +76,7 @@ function HuffmanCodingDemo() {
       const x = nd.x, y = py(nd.depth);
       if (nd.sym != null) {
         ctx.fillStyle = "#3b82f6"; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#fff"; ctx.font = "11px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(nd.sym, x, y + 4);
+        ctx.fillStyle = "#fff"; ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(nd.sym, x, y + 4);
       } else {
         ctx.fillStyle = "rgba(148,163,184,0.5)"; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
         nodes(nd.l); nodes(nd.r);
@@ -85,35 +85,35 @@ function HuffmanCodingDemo() {
 
     // code table (right)
     const rx = 330; ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("SYM   PROB   CODE", rx, 24);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("SYM   PROB   CODE", rx, 24);
     let Hh = 0, L = 0;
     for (let i = 0; i < n; i++) { Hh -= P[i] * log2(P[i]); L += P[i] * codes[LETTERS[i]].length; }
     P.forEach((p, i) => {
       const y = 44 + i * 22, s = LETTERS[i];
-      ctx.fillStyle = "#3b82f6"; ctx.font = "11px JetBrains Mono"; ctx.fillText(s, rx, y);
+      ctx.fillStyle = "#3b82f6"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(s, rx, y);
       ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.fillText(p.toFixed(3), rx + 36, y);
       // prob bar
       ctx.fillStyle = "rgba(96,165,250,0.3)"; ctx.fillRect(rx + 36, y + 3, p * 80, 4);
-      ctx.fillStyle = "#a855f7"; ctx.font = "11px JetBrains Mono"; ctx.fillText(codes[s], rx + 110, y);
+      ctx.fillStyle = "#a855f7"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(codes[s], rx + 110, y);
     });
     // readouts
     const yy = 44 + n * 22 + 16;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("ENTROPY H (limit)", rx, yy);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("ENTROPY H (limit)", rx, yy);
     ctx.fillStyle = "#34d399"; ctx.font = "20px Space Grotesk, sans-serif"; ctx.fillText(Hh.toFixed(3), rx, yy + 22);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("AVG LENGTH L", rx + 100, yy);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("AVG LENGTH L", rx + 100, yy);
     ctx.fillStyle = "#fbbf24"; ctx.font = "20px Space Grotesk, sans-serif"; ctx.fillText(L.toFixed(3), rx + 100, yy + 22);
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono"; ctx.fillText(`bits/symbol - H <= L < H+1`, rx, yy + 40);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(`bits/symbol - H <= L < H+1`, rx, yy + 40);
     metricRef.current = { H: Hh, L, eff: L > 0 ? Hh / L : 0 };
   }
   const metricRef = _useRef({ H: 0, L: 0, eff: 0 });
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
-  _useEffect(() => { draw(); }, [n, skew]);
+  // draw() is what computes the readouts, so render once more after it.
+  _useEffect(() => { draw(); setTick(t => t + 1); }, [n, skew]);
 
   const m = metricRef.current;
   const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
@@ -206,5 +206,4 @@ function HuffmanCodingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HuffmanCodingDemo />);
+window.mountDemo(<HuffmanCodingDemo />);

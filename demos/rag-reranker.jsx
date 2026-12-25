@@ -63,19 +63,19 @@ function RagRerankerDemo() {
   const chip = (i, n) => (
     <div key={n} style={{ display: "flex", alignItems: "center", gap: 6, margin: "3px 0" }}>
       <span style={{ width: 16, color: "#64748b", fontSize: 10, fontFamily: "var(--f-mono)" }}>{n + 1}</span>
-      <span style={{ flex: 1, fontSize: 11, padding: "3px 7px", borderRadius: 4, background: `${relCol(CORPUS[i].rel)}1e`, border: `1px solid ${relCol(CORPUS[i].rel)}55`, color: "var(--white)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{CORPUS[i].t}</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 11, padding: "3px 7px", borderRadius: 4, background: `${relCol(CORPUS[i].rel)}1e`, border: `1px solid ${relCol(CORPUS[i].rel)}55`, color: "var(--white)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{CORPUS[i].t}</span>
     </div>
   );
 
   const stage = (
     <div style={{ width: "100%" }}>
       <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 10 }}>Query: <span style={{ color: "var(--white)" }}>"{QUERY}"</span> · relevance: <span style={{ color: "#34d399" }}>high</span> / <span style={{ color: "#60a5fa" }}>some</span> / <span style={{ color: "#94a3b8" }}>none</span></div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))", gap: 14 }}>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 11, color: "var(--violet-lt)", fontFamily: "var(--f-mono)", marginBottom: 4 }}>1 · BI-ENCODER (lexical, top {poolK})</div>
           {pool.map((i, n) => chip(i, n))}
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 11, color: "#34d399", fontFamily: "var(--f-mono)", marginBottom: 4 }}>2 · CROSS-ENCODER RERANK (top {finalN})</div>
           {reranked.slice(0, finalN).map((i, n) => chip(i, n))}
         </div>
@@ -181,5 +181,4 @@ function RagRerankerDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RagRerankerDemo />);
+window.mountDemo(<RagRerankerDemo />);

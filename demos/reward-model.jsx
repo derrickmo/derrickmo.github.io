@@ -149,7 +149,7 @@ function RewardModelDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const s = st.current, net = s.net, cand = s.cand;
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText(showTrue ? "TRUE REWARD r*(p)  ·  the hidden field humans judge by"
                           : "LEARNED REWARD r(p)  ·  the model's estimate from preferences", HM_X, HM_Y - 8);
@@ -219,9 +219,8 @@ function RewardModelDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -230,7 +229,11 @@ function RewardModelDemo() {
     if (!running) return;
     const loop = (now) => {
       const interval = 1000 / speed;
-      if (now - lastRef.current >= interval) { lastRef.current = now; trainStep(); force(x => x + 1); }
+      if (now - lastRef.current >= interval) {
+        // More than one step per frame above 60 a second, or the top half of SPEED does nothing.
+        const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) / interval)));
+        lastRef.current = now; for (let i = 0; i < n; i++) trainStep(); force(x => x + 1);
+      }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
@@ -331,5 +334,4 @@ function RewardModelDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RewardModelDemo />);
+window.mountDemo(<RewardModelDemo />);

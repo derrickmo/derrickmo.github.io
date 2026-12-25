@@ -117,7 +117,7 @@ function HierClustDemo() {
     // ---- left: scatter colored by cluster ----
     const lx = 14, ly = 40, lw = 248, lh = 380;
     const SX = (x) => lx + ((x + 1) / 2) * lw, SY = (y) => ly + (1 - (y + 1) / 2) * lh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("CLUSTERS at the cut", lx, 28);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("CLUSTERS at the cut", lx, 28);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(lx, ly, lw, lh);
     for (let i = 0; i < N; i++) { ctx.beginPath(); ctx.arc(SX(pts[i][0]), SY(pts[i][1]), 4, 0, 7); ctx.fillStyle = PAL[lab[i] % PAL.length]; ctx.fill(); }
 
@@ -125,7 +125,7 @@ function HierClustDemo() {
     const dx0 = 286, dy0 = 40, dw = W - dx0 - 14, dh = 360;
     const X = (x) => dx0 + (x / (N - 1)) * dw;
     const Y = (h) => dy0 + dh - (h / (hmax * 1.05)) * dh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("DENDROGRAM (merge tree)", dx0, 28);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("DENDROGRAM (merge tree)", dx0, 28);
     // determine cut height for k clusters: between merge[N-k-1] and merge[N-k]
     const mg = st.merges; const cutH = kClusters <= 1 ? hmax * 1.05 : (kClusters > N ? 0 : (mg[N - kClusters] ? (mg[N - kClusters].height + (mg[N - kClusters - 1] ? mg[N - kClusters - 1].height : 0)) / 2 : hmax * 1.05));
     // branches
@@ -140,14 +140,13 @@ function HierClustDemo() {
     // cut line
     ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(dx0, Y(cutH)); ctx.lineTo(dx0 + dw, Y(cutH)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono"; ctx.fillText("cut -> " + kClusters + " clusters", dx0 + dw - 130, Y(cutH) - 5);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("cut -> " + kClusters + " clusters", dx0 + dw - 130, Y(cutH) - 5);
     ctx.fillStyle = "#64748b"; ctx.fillText("height = merge distance", dx0, dy0 + dh + 18);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
   _useEffect(() => { draw(); });
@@ -248,5 +247,4 @@ function HierClustDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HierClustDemo />);
+window.mountDemo(<HierClustDemo />);

@@ -176,5 +176,4 @@ function GoDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GoDemo />);
+window.mountDemo(<GoDemo />);

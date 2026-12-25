@@ -59,7 +59,7 @@ function greedyPath(Q) {
 
 function SarsaVsQDemo() {
   const cvRef = _useRef(null);
-  const [alpha, setAlpha] = _useState(0.5);
+  const [alpha, setAlpha] = _useState(0.3);   // at 0.5 SARSA now and then unlearns the path
   const [gamma, setGamma] = _useState(0.95);
   const [eps, setEps] = _useState(0.1);
   const [speed, setSpeed] = _useState(30);
@@ -141,13 +141,15 @@ function SarsaVsQDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
+    const ctx = window.fitCanvas(cv, CW, CH);
     ctx.clearRect(0, 0, CW, CH);
     const st = stRef.current; if (!st) return;
     ctx.fillStyle = "#94a3b8"; ctx.font = "10px monospace"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.fillText("SARSA (on-policy) - safe path", 2, 12);
     drawGrid(ctx, st.sa.Q, 18, st.sa, "#34d399");
     const oy2 = 18 + GH + 26;
+    // drawGrid leaves the text centered, which pushed half of this title off the left edge.
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("Q-LEARNING (off-policy) - optimal path", 2, oy2 - 6);
     drawGrid(ctx, st.ql.Q, oy2, st.ql, "#a855f7");
     // reward curves
@@ -300,5 +302,4 @@ function SarsaVsQDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SarsaVsQDemo />);
+window.mountDemo(<SarsaVsQDemo />);

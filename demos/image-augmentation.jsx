@@ -244,5 +244,4 @@ function ImageAugmentationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ImageAugmentationDemo />);
+window.mountDemo(<ImageAugmentationDemo />);

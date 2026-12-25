@@ -65,7 +65,7 @@ function rocAuc(y, s) {
 
 function SkewDemo() {
   const cvRef = _useRef(null);
-  const [bIdx, setBIdx] = _useState(6);              // index into BATCHES
+  const [bIdx, setBIdx] = _useState(3);              // index into BATCHES
   const [drift, setDrift] = _useState(0);
   const [mode, setMode] = _useState("bug");
 
@@ -283,5 +283,4 @@ function SkewDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SkewDemo />);
+window.mountDemo(<SkewDemo />);

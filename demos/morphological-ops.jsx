@@ -87,7 +87,7 @@ function MorphologicalOpsDemo() {
     panel(290, 50, out, "RESULT: " + op.toUpperCase(), true);
     // SE preview
     const off = seOffsets(seSize, cross), sw = (2 * seSize + 1);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("structuring element", 30, 312);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("structuring element", 30, 312);
     const sx = 30, sy = 320, sc = 8;
     for (let dy = -seSize; dy <= seSize; dy++) for (let dx = -seSize; dx <= seSize; dx++) {
       const on = off.some(o => o[0] === dx && o[1] === dy);
@@ -96,9 +96,8 @@ function MorphologicalOpsDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { setTick(v => v + 1); draw(); }, [op, seSize, cross, noise, seed]);
@@ -196,5 +195,4 @@ function MorphologicalOpsDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MorphologicalOpsDemo />);
+window.mountDemo(<MorphologicalOpsDemo />);

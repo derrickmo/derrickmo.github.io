@@ -115,7 +115,7 @@ function ConformalRegressionDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     // plot region
     const pad = 36, plotH = H - 150;
@@ -126,7 +126,8 @@ function ConformalRegressionDemo() {
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("PREDICTION BAND  ·  f̂(x) ± q̂" + (method === "adaptive" ? "·σ̂(x)" : ""), pad, 20);
 
-    // band fill
+    // band fill, clipped to the plot: a wide band or a stray point used to run over the text below
+    ctx.save(); ctx.beginPath(); ctx.rect(pad, pad - 8, W - 2 * pad, plotH - pad + 16); ctx.clip();
     ctx.beginPath();
     for (let i = 0; i <= 120; i++) { const x = i / 120; const yy = polyval(fhat, x) + band(x); i === 0 ? ctx.moveTo(X(x), Y(yy)) : ctx.lineTo(X(x), Y(yy)); }
     for (let i = 120; i >= 0; i--) { const x = i / 120; const yy = polyval(fhat, x) - band(x); ctx.lineTo(X(x), Y(yy)); }
@@ -147,31 +148,32 @@ function ConformalRegressionDemo() {
     ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2.2;
     ctx.beginPath(); for (let i = 0; i <= 120; i++) { const x = i / 120; const yy = polyval(fhat, x); i === 0 ? ctx.moveTo(X(x), Y(yy)) : ctx.lineTo(X(x), Y(yy)); } ctx.stroke();
 
+    ctx.restore();
+
     // axes baseline
     ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad, Y(yLo)); ctx.lineTo(W - pad, Y(yLo)); ctx.stroke();
 
     // coverage gauge (zoomed 0.5..1)
     const gY = plotH + 24, gX = pad, gW = W - 2 * pad;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("EMPIRICAL COVERAGE  vs  target 1−α", gX, gY - 6);
     const cmap = (v) => gX + ((Math.max(0.5, v) - 0.5) / 0.5) * gW;
     ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(gX, gY + 4, gW, 16);
     ctx.fillStyle = "rgba(52,211,153,0.6)"; ctx.fillRect(gX, gY + 4, cmap(coverage) - gX, 16);
     ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(cmap(target), gY); ctx.lineTo(cmap(target), gY + 24); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText((coverage * 100).toFixed(1) + "%", cmap(coverage) - 16, gY + 36);
     ctx.fillStyle = "#fbbf24"; ctx.fillText("target " + (target * 100).toFixed(0) + "%", cmap(target) - 24, gY - 6);
 
-    ctx.fillStyle = "#c084fc"; ctx.font = "600 22px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#c084fc"; ctx.font = "600 22px Space Grotesk, sans-serif";
     ctx.fillText("avg width " + avgWidth.toFixed(3), gX, gY + 70);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -277,5 +279,4 @@ function ConformalRegressionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ConformalRegressionDemo />);
+window.mountDemo(<ConformalRegressionDemo />);

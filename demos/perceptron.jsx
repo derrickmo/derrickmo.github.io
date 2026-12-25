@@ -81,7 +81,14 @@ function PerceptronDemo() {
   _useEffect(() => {
     let last = performance.now();
     const tick = (now) => {
-      if (running && now - last > 40) { last = now; step(); setTick(t => t + 1); }
+      if (running && now - last > 40) {
+        last = now;
+        // One point at a time for the first pass, so each nudge can be followed, then four at a
+        // time: some point sets need over 30 passes, which used to take the best part of a minute.
+        const n = sim.current && sim.current.epochs > 0 ? 4 : 1;
+        for (let k = 0; k < n; k++) step();
+        setTick(t => t + 1);
+      }
       draw();
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -101,7 +108,7 @@ function PerceptronDemo() {
     // axes
     ctx.strokeStyle = "rgba(148,163,184,0.14)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(PX(-1.25), PY(0)); ctx.lineTo(PX(1.25), PY(0)); ctx.moveTo(PX(0), PY(-1.25)); ctx.lineTo(PX(0), PY(1.25)); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("PERCEPTRON  ·  one corrective nudge per misclassified point", 16, 20);
 
     // decision boundary  w·x + b = 0
@@ -116,7 +123,7 @@ function PerceptronDemo() {
       // weight vector (normal), from origin
       ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.beginPath();
       ctx.moveTo(PX(0), PY(0)); ctx.lineTo(PX(w[0] / wn * 0.5), PY(w[1] / wn * 0.5)); ctx.stroke();
-      ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono"; ctx.fillText("w", PX(w[0] / wn * 0.5) + 4, PY(w[1] / wn * 0.5));
+      ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("w", PX(w[0] / wn * 0.5) + 4, PY(w[1] / wn * 0.5));
     }
 
     // points
@@ -130,14 +137,13 @@ function PerceptronDemo() {
       if (i === st.curr) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(PX(x), PY(y), 9, 0, 7); ctx.stroke(); }
     }
 
-    ctx.fillStyle = st.converged ? "#34d399" : "#a855f7"; ctx.font = "600 13px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = st.converged ? "#34d399" : "#a855f7"; ctx.font = "600 13px Space Grotesk, sans-serif";
     ctx.fillText(st.converged ? "CONVERGED: separating line found" : "SEARCHING…", 16, H - 14);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -153,7 +159,7 @@ function PerceptronDemo() {
         help="Number of training points. More points (still separable) usually means a smaller margin and more updates before convergence." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
-        <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
+        <DemoButton onClick={() => setSeed(s => s + 1)}>NEW POINTS</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="MISTAKES / LAST EPOCH" value={st && st.lastMist != null ? st.lastMist : "—"} accent="#fbbf24" />
@@ -231,5 +237,4 @@ function PerceptronDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PerceptronDemo />);
+window.mountDemo(<PerceptronDemo />);

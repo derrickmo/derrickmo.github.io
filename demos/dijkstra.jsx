@@ -46,6 +46,7 @@ function DijkstraDemo() {
   const [done, setDone] = _useState(false);
   const [settled, setSettled] = _useState(0);
   const [cost, setCost] = _useState(0);
+  const [nodeCount, setNodeCount] = _useState(0);
 
   const gRef = _useRef(null), stRef = _useRef(null), spRef = _useRef(speed);
   _useEffect(() => { spRef.current = speed; }, [speed]);
@@ -55,7 +56,7 @@ function DijkstraDemo() {
     const dist = new Array(g.N).fill(INF), prev = new Array(g.N).fill(-1), vis = new Array(g.N).fill(false);
     dist[g.src] = 0;
     stRef.current = { dist, prev, vis, cur: -1, finished: false };
-    setDone(false); setSettled(0); setCost(0);
+    setDone(false); setSettled(0); setCost(0); setNodeCount(g.N);
   }
 
   function step() {
@@ -83,7 +84,9 @@ function DijkstraDemo() {
     const g = gRef.current, st = stRef.current; if (!g) return;
     const pe = (st && st.finished) ? pathEdges() : new Set();
     // edges
-    for (let i = 0; i < g.N; i++) for (const e of g.adj[i]) { if (e.to < i) continue; const k = i + "," + e.to; const onPath = pe.has(k); const a = g.nodes[i], b = g.nodes[e.to]; ctx.strokeStyle = onPath ? "#fbbf24" : "rgba(148,163,184,0.3)"; ctx.lineWidth = onPath ? 3 : 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.fillStyle = "rgba(148,163,184,0.7)"; ctx.font = "8px monospace"; ctx.textAlign = "center"; ctx.fillText(e.w, (a.x + b.x) / 2, (a.y + b.y) / 2 - 2); }
+    const labels = [];
+    for (let i = 0; i < g.N; i++) for (const e of g.adj[i]) { if (e.to < i) continue; const k = i + "," + e.to; const onPath = pe.has(k); const a = g.nodes[i], b = g.nodes[e.to]; ctx.strokeStyle = onPath ? "#fbbf24" : "rgba(148,163,184,0.3)"; ctx.lineWidth = onPath ? 3 : 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); labels.push({ a, b, text: e.w, color: onPath ? "#fbbf24" : "rgba(203,213,225,0.8)" }); }
+    window.drawEdgeLabels(ctx, labels, g.nodes);
     // nodes
     for (let i = 0; i < g.N; i++) {
       const n = g.nodes[i]; let col = "#475569";
@@ -140,8 +143,8 @@ function DijkstraDemo() {
         <DemoButton onClick={reset}>RESET</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="SETTLED" value={settled + " / " + (gRef.current ? gRef.current.N : 0)} accent="#60a5fa" />
-        <StatReadout label="STATUS" value={done ? "DONE" : "SEARCHING"} accent={done ? "#34d399" : "#fbbf24"} />
+        <StatReadout label="SETTLED" value={settled + " / " + nodeCount} accent="#60a5fa" />
+        <StatReadout label="STATUS" value={done ? "DONE" : settled || running ? "SEARCHING" : "READY"} accent={done ? "#34d399" : "#fbbf24"} />
         <StatReadout label="PATH COST" value={done && cost ? cost : "—"} accent="#fbbf24" />
         <StatReadout label="NODE LABELS" value="dist" accent="var(--dim)" />
       </div>
@@ -210,5 +213,4 @@ function DijkstraDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DijkstraDemo />);
+window.mountDemo(<DijkstraDemo />);

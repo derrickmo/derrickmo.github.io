@@ -15,9 +15,11 @@ const {
 } = window;
 
 const W = 540, H = 480;
-const NPOOL = 180, CAP = 60;
+const NPOOL = 180, CAP = 60, NRAND = 10;
 const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
+const rng = () => (__rng = __rng || window.repeatableRandom());
+function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
 const dx = (x) => 30 + ((x + 3.2) / 6.4) * (W - 60);
 const dy = (y) => 44 + ((2.6 - y) / 5.2) * 256;
@@ -47,6 +49,7 @@ function ActiveLearningDemo() {
   const st = _useRef(null);
 
   function build() {
+    rng().restart();
     const pool = [];
     for (let i = 0; i < NPOOL; i++) {
       const c = i < NPOOL / 2 ? 0 : 1;
@@ -55,8 +58,10 @@ function ActiveLearningDemo() {
     }
     // shared seed: one labeled point per class
     const seedA = pool.findIndex(p => p.label === 0), seedB = pool.findIndex(p => p.label === 1);
-    const A = new Set([seedA, seedB]), R = new Set([seedA, seedB]);
-    st.current = { pool, A, R, wA: fitLR([pool[seedA], pool[seedB]]), wR: fitLR([pool[seedA], pool[seedB]]), hist: [] };
+    const w0 = fitLR([pool[seedA], pool[seedB]]);
+    // One random learner can get lucky, so the baseline is the average of NRAND of them.
+    st.current = { pool, A: new Set([seedA, seedB]), wA: w0, hist: [],
+      Rs: Array.from({ length: NRAND }, () => new Set([seedA, seedB])), wRs: new Array(NRAND).fill(w0) };
     record();
   }
   function acc(w) {
@@ -64,7 +69,7 @@ function ActiveLearningDemo() {
     s.pool.forEach(p => { const pred = (w.w0 * p.x + w.w1 * p.y + w.b) > 0 ? 1 : 0; if (pred === p.label) c++; });
     return c / s.pool.length;
   }
-  function record() { const s = st.current; s.hist.push({ n: s.A.size, accA: acc(s.wA), accR: acc(s.wR) }); }
+  function record() { const s = st.current; s.hist.push({ n: s.A.size, accA: acc(s.wA), accR: s.wRs.reduce((a, w) => a + acc(w), 0) / NRAND }); }
 
   function step() {
     const s = st.current; if (!s || s.A.size >= CAP) return;
@@ -77,12 +82,14 @@ function ActiveLearningDemo() {
         if (m < bestM) { bestM = m; best = i; }
       }
       if (best >= 0) s.A.add(best);
-      // RANDOM: a random unlabeled point
-      const unl = []; for (let i = 0; i < s.pool.length; i++) if (!s.R.has(i)) unl.push(i);
-      if (unl.length) s.R.add(unl[(Math.random() * unl.length) | 0]);
+      // RANDOM: a random unlabeled point, for each of the baseline learners
+      for (const R of s.Rs) {
+        const unl = []; for (let i = 0; i < s.pool.length; i++) if (!R.has(i)) unl.push(i);
+        if (unl.length) R.add(unl[(rng()() * unl.length) | 0]);
+      }
     }
     s.wA = fitLR([...s.A].map(i => s.pool[i]));
-    s.wR = fitLR([...s.R].map(i => s.pool[i]));
+    s.wRs = s.Rs.map(R => fitLR([...R].map(i => s.pool[i])));
     record();
   }
 
@@ -105,9 +112,9 @@ function ActiveLearningDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const s = st.current; if (!s) return;
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText("ACTIVE LEARNER  ·  small = unlabeled (predicted), solid = labeled, ring = next pick", 20, 24);
+    ctx.fillText("ACTIVE LEARNER  ·  small = unlabeled, solid = labeled, ring = next", 20, 24);
 
     // unlabeled points colored by active prediction
     s.pool.forEach((p, i) => {
@@ -120,7 +127,9 @@ function ActiveLearningDemo() {
     if (Math.abs(s.wA.w1) > 1e-3) {
       const yAt = (x) => -(s.wA.w0 * x + s.wA.b) / s.wA.w1;
       ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(dx(-3.2), dy(yAt(-3.2))); ctx.lineTo(dx(3.2), dy(yAt(3.2))); ctx.stroke();
+      // Clipped: a steep boundary otherwise runs down through the chart below.
+      ctx.save(); ctx.beginPath(); ctx.rect(20, 34, W - 40, 262); ctx.clip();
+      ctx.beginPath(); ctx.moveTo(dx(-3.2), dy(yAt(-3.2))); ctx.lineTo(dx(3.2), dy(yAt(3.2))); ctx.stroke(); ctx.restore();
     }
     // labeled points (active) — true class, solid
     s.A.forEach(i => {
@@ -138,8 +147,8 @@ function ActiveLearningDemo() {
 
     // learning curve
     const cY = 318, cH = H - cY - 16, cX = 30, cW = W - 60;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
-    ctx.fillText("ACCURACY vs LABELS  ·  active (blue) vs random (slate)", cX, cY - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
+    ctx.fillText("ACCURACY vs LABELS  ·  active (blue) vs average of 10 random (slate)", cX, cY - 6);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(cX, cY, cW, cH);
     const xOf = (n) => cX + (n / CAP) * cW;
     const yOf = (a) => cY + cH - ((a - 0.5) / 0.5) * (cH - 8) - 4;  // 0.5..1
@@ -150,14 +159,13 @@ function ActiveLearningDemo() {
       ctx.stroke();
     };
     if (s.hist.length > 1) { plot("accR", "rgba(148,163,184,0.8)"); plot("accA", "#60a5fa"); }
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("50%", cX + 2, yOf(0.5) - 2); ctx.fillText("100%", cX + 2, yOf(1) + 10);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -174,7 +182,7 @@ function ActiveLearningDemo() {
         help="How many points each learner labels per step. Batch mode is realistic (you annotate in batches), though greedily picking several near the same spot is why real batch active learning adds diversity." />
       <DemoButton onClick={() => { if (s && s.A.size >= CAP) build(); setRunning(r => !r); }} primary>{running ? "PAUSE" : (s && s.A.size >= CAP ? "RESTART" : "RUN")}</DemoButton>
       <DemoButton onClick={() => { step(); force(x => x + 1); }}>STEP</DemoButton>
-      <DemoButton onClick={() => { build(); force(x => x + 1); }}>RESET</DemoButton>
+      <DemoButton onClick={() => { rng().next(); build(); force(x => x + 1); }}>NEW DATA</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="LABELS" value={nLab + "/" + CAP} />
         <StatReadout label="ACTIVE ACC" value={(accA * 100).toFixed(0) + "%"} accent="#60a5fa" />
@@ -200,18 +208,19 @@ function ActiveLearningDemo() {
       <DemoUL>
         <DemoLI>
           Each round both learners fit the same logistic boundary on their labeled
-          sets. The blue one picks by uncertainty, the slate one picks at random.
+          sets. The blue one picks by uncertainty. The slate line is the average of
+          ten learners that pick at random, so luck does not decide the race.
         </DemoLI>
         <DemoLI>
-          Watch the accuracy race at the bottom. The blue active curve climbs to high
-          accuracy with a fraction of the labels the random curve needs, because
-          every label it spends pins down the ambiguous middle instead of
-          re-confirming points deep inside a class.
+          Watch the race at the bottom. Active typically reaches by about 15 labels
+          the accuracy random needs 60 for, because every label it spends pins down
+          the ambiguous middle instead of re-confirming points deep inside a class.
         </DemoLI>
         <DemoLI>
-          Crank <b>CLASS OVERLAP</b> up and the gap widens, because fuzzy boundaries
-          are exactly where choosing well pays off. The active picks visibly cluster
-          along the boundary, not the easy interiors.
+          Push <b>CLASS OVERLAP</b> past 1.2 and the advantage disappears. The points
+          nearest the boundary are now mostly noise, so asking about the most uncertain
+          ones stops being informative. That is the classic failure of uncertainty
+          sampling.
         </DemoLI>
       </DemoUL>
     </>
@@ -255,5 +264,4 @@ function ActiveLearningDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ActiveLearningDemo />);
+window.mountDemo(<ActiveLearningDemo />);

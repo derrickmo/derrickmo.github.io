@@ -9,20 +9,19 @@ const {
 } = window;
 
 const W = 540, H = 440;
-// Chinchilla (Hoffmann et al. 2022) parametric fit: L(N,D) = E + A/N^a + B/D^b
-const E = 1.69, A = 406.4, B = 410.7, a = 0.34, b = 0.28;
+// L(N,D) = E + A/N^a + B/D^b, the parametric form of Hoffmann et al. 2022 (Chinchilla).
+// These are the constants from the replication by Besiroglu et al. 2024 (arXiv 2404.10102),
+// not the ones printed in the original paper. The printed fit does not reproduce the
+// paper's own rule of about 20 tokens per parameter: this page used it, and its readout
+// said 50 beside copy that said 20.
+const E = 1.8172, A = 482.01, B = 2085.43, a = 0.3478, b = 0.3658;
 const lossND = (N, Dt) => E + A / Math.pow(N, a) + B / Math.pow(Dt, b);
 
 function optimalFor(C) {
-  // C = 6 N D ; sweep N, take min loss
-  let best = { L: Infinity, N: 0, D: 0 };
-  for (let ln = 6; ln <= 12; ln += 0.02) {
-    const N = Math.pow(10, ln), Dt = C / (6 * N);
-    if (Dt < 1e6) continue;
-    const L = lossND(N, Dt);
-    if (L < best.L) best = { L, N, D: Dt };
-  }
-  return best;
+  // Substitute D = C / 6N into L and set dL/dN = 0. Closed form, so no grid to fall off.
+  const N = Math.pow((a * A) / (b * B), 1 / (a + b)) * Math.pow(C / 6, b / (a + b));
+  const Dt = C / (6 * N);
+  return { L: lossND(N, Dt), N, D: Dt };
 }
 const fmt = (n) => { const e = Math.floor(Math.log10(n)); const m = n / Math.pow(10, e); return `${m.toFixed(1)}e${e}`; };
 
@@ -84,9 +83,8 @@ function ScalingLawsDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [logC]);
@@ -103,7 +101,7 @@ function ScalingLawsDemo() {
         <StatReadout label="TOKENS / PARAM" value={Math.round(stats.ratio)} accent="#34d399" />
       </div>
       <Legend items={[{ color: "#60a5fa", label: "LOSS vs N" }, { color: "#c084fc", label: "FRONTIER" }, { color: "#fbbf24", label: "OPTIMUM" }]} />
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Chinchilla parametric fit L = E + A/N^a + B/D^b, with C = 6ND.</div>
+      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Chinchilla form L = E + A/N^a + B/D^b with C = 6ND, using the replicated constants of Besiroglu et al. 2024.</div>
     </ControlGroup>
   );
   const explainer = (
@@ -133,6 +131,8 @@ function ScalingLawsDemo() {
         result from the Chinchilla paper falls right out: the compute-optimal{" "}
         <b>tokens-per-parameter</b> ratio stays around <b>20</b> across budgets,
         meaning many earlier models were far too large for how little data they saw.
+        (The constants printed in the original paper do not give that ratio. A 2024
+        replication re-fitted them, and those are the ones used here.)
         Being able to read this curve is what lets you answer "how big a model, on
         how much data, for this much GPU time?" before spending the money.
       </DemoP>
@@ -172,5 +172,4 @@ function ScalingLawsDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ScalingLawsDemo />);
+window.mountDemo(<ScalingLawsDemo />);

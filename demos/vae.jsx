@@ -144,9 +144,8 @@ function VAEDemo() {
   function reset() { stop(); modelRef.current = newModel(); epochRef.current = 0; setStats({ epoch: 0, recon: 0, kl: 0 }); draw(); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = (PW * 2 + 20) * dpr; cv.height = PH * dpr;
-    cv.style.width = (PW * 2 + 20) + "px"; cv.style.height = PH + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, PW * 2 + 20, PH);
     draw();
     return () => stop();
   }, []);
@@ -250,5 +249,4 @@ function VAEDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<VAEDemo />);
+window.mountDemo(<VAEDemo />);

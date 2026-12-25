@@ -191,5 +191,4 @@ function AutodiffDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AutodiffDemo />);
+window.mountDemo(<AutodiffDemo />);

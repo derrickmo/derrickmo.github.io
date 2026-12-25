@@ -68,7 +68,7 @@ function ActorCriticDemo() {
   const [gamma, setGamma] = _useState(0.95);
   const [alphaA, setAlphaA] = _useState(0.30);
   const [alphaV, setAlphaV] = _useState(0.30);
-  const [speed, setSpeed] = _useState(30);
+  const [speed, setSpeed] = _useState(240);   // the policy needs about 3,500 steps to settle
   const [running, setRunning] = _useState(false);
   const [, force] = _useState(0);
 
@@ -129,7 +129,7 @@ function ActorCriticDemo() {
     ctx.clearRect(0, 0, W, H);
     const s = st.current;
 
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("CRITIC  ·  value V(s)", LEFT_X, 24);
     ctx.fillText("ACTOR  ·  policy π(a|s)", RIGHT_X, 24);
@@ -151,7 +151,7 @@ function ActorCriticDemo() {
       else { const t = (s.V[idx(x, y)] - vMin) / (vMax - vMin); ctx.fillStyle = valColor(t); }
       ctx.fillRect(lx, ly, CELL - 1, CELL - 1);
       if (!isWall(x, y)) {
-        ctx.fillStyle = "rgba(226,232,240,0.85)"; ctx.font = "9px JetBrains Mono";
+        ctx.fillStyle = "rgba(226,232,240,0.85)"; ctx.font = "9px JetBrains Mono, monospace";
         ctx.fillText(s.V[idx(x, y)].toFixed(2), lx + 3, ly + CELL - 5);
       }
       if (isGoal(x, y)) { ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.strokeRect(lx + 1, ly + 1, CELL - 3, CELL - 3); }
@@ -193,7 +193,7 @@ function ActorCriticDemo() {
 
     // ── bottom: smoothed episode return ──
     const botY = 270, botH = 168, botX = LEFT_X, botW = W - 2 * LEFT_X;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("LEARNING CURVE  ·  smoothed episode return (higher = reaches goal faster)", botX, botY - 8);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(botX, botY, botW, botH);
     if (s.returns.length > 1) {
@@ -214,9 +214,8 @@ function ActorCriticDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -225,7 +224,11 @@ function ActorCriticDemo() {
     if (!running) return;
     const loop = (now) => {
       const interval = 1000 / speed;
-      if (now - lastRef.current >= interval) { lastRef.current = now; step(); force(x => x + 1); }
+      if (now - lastRef.current >= interval) {
+        // More than one step per frame above 60 a second, or the top half of SPEED does nothing.
+        const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) / interval)));
+        lastRef.current = now; for (let i = 0; i < n; i++) step(); force(x => x + 1);
+      }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
@@ -243,7 +246,7 @@ function ActorCriticDemo() {
         help="Step size for the policy logits. Larger = the arrows commit to a direction faster, but a noisy early critic can push them the wrong way and the policy thrashes. This is the policy-gradient learning rate." />
       <Slider label="// CRITIC LR (αV)" min={0.02} max={0.8} step={0.02} value={alphaV} onChange={setAlphaV}
         help="Step size for the value table. The critic should usually learn at least as fast as the actor. A stale critic gives a wrong TD error, and the actor is only as good as the advantage signal it's fed." />
-      <Slider label="// SPEED (steps/sec)" min={4} max={120} step={2} value={speed} onChange={setSpeed}
+      <Slider label="// SPEED (steps/sec)" min={4} max={480} step={2} value={speed} onChange={setSpeed}
         help="Environment steps simulated per second. Slow it down to watch a single TD update; speed it up to fast-forward to convergence." />
       <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
       <DemoButton onClick={reset}>RESET</DemoButton>
@@ -328,5 +331,4 @@ function ActorCriticDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ActorCriticDemo />);
+window.mountDemo(<ActorCriticDemo />);

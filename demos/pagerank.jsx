@@ -191,5 +191,4 @@ function PageRankDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PageRankDemo />);
+window.mountDemo(<PageRankDemo />);

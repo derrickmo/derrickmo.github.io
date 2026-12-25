@@ -42,6 +42,15 @@ function audit(name, reg, dir, pageDir, listKey) {
     if (!search.includes(`${pageDir}/${d.slug}/`)) bad(`${d.slug}: not in search-index.js (unreachable from Ctrl-K)`);
   }
 
+  // 2b. mounted through mountDemo, which waits for the web fonts. Canvas text drawn before they
+  // arrive comes out in Times and is never redrawn; no other check can see that.
+  for (const d of entries) {
+    if (!existsSync(R(`${dir}/${d.slug}.jsx`))) continue;
+    const src = readFileSync(R(`${dir}/${d.slug}.jsx`), "utf8");
+    if (!src.includes("window.mountDemo(")) bad(`${d.slug}: does not end with window.mountDemo(<App />)`);
+    if (/ReactDOM\.(createRoot|render)\(/.test(src)) bad(`${d.slug}: mounts itself with ReactDOM; use window.mountDemo`);
+  }
+
   // 3. the reverse — orphans on disk that the registry does not know about
   for (const f of readdirSync(R(dir))) {
     if (!f.endsWith(".jsx")) continue;

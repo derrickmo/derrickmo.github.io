@@ -99,7 +99,7 @@ function Word2VecDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = sim.current; if (!st) return;
     const { V, vIn, vocab, topicOf } = st;
     let xmn = Infinity, xmx = -Infinity, ymn = Infinity, ymx = -Infinity;
@@ -108,22 +108,27 @@ function Word2VecDemo() {
     const PX = (x) => W / 2 + (x - cx) / span * (W - 2 * pad);
     const PY = (y) => H / 2 - 8 + (y - cy) / span * (H - 60 - 2 * pad);
 
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("WORD VECTORS (2-D)  ·  color = topic  ·  watch them cluster as training runs", 24, 20);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("WORD VECTORS (2-D)  ·  color = topic", 24, 20);
+    const taken = [];
     for (let i = 0; i < V; i++) {
       const x = PX(vIn[i][0]), y = PY(vIn[i][1]);
       ctx.fillStyle = PAL[topicOf[i] % PAL.length];
       ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
-      ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono"; ctx.fillText(vocab[i], x + 6, y + 3);
+      ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace";
+      // Words in one topic end up on top of each other by design, so try the four sides.
+      const w = ctx.measureText(vocab[i]).width;
+      const spots = [[x + 6, y + 3], [x - 6 - w, y + 3], [x - w / 2, y - 8], [x - w / 2, y + 15]];
+      const free = spots.find(([a, b]) => !taken.some((q) => a < q.a + q.w + 2 && a + w + 2 > q.a && Math.abs(b - q.b) < 10)) || spots[0];
+      taken.push({ a: free[0], b: free[1], w }); ctx.fillText(vocab[i], free[0], free[1]);
     }
-    ctx.fillStyle = "#a855f7"; ctx.font = "600 15px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#a855f7"; ctx.font = "600 15px Space Grotesk, sans-serif";
     ctx.fillText("loss " + st.loss.toFixed(3), 24, H - 16);
-    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono"; ctx.fillText("updates " + st.step, 150, H - 16);
+    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("updates " + st.step, 150, H - 16);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -215,5 +220,4 @@ function Word2VecDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<Word2VecDemo />);
+window.mountDemo(<Word2VecDemo />);

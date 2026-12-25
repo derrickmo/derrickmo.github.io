@@ -90,16 +90,16 @@ function OptimizersDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
   const rafRef = _useRef(0);
-  const stateRef = _useRef(newState([-1.6, 1.5]));
+  const stateRef = _useRef(newState([1.7, -1.6]));
   const [lr, setLr] = _useState(0.05);
-  const [start, setStart] = _useState("ridge");  // ridge | corner | center
+  const [start, setStart] = _useState("corner");  // corner | saddle | dip
   const [running, setRunning] = _useState(false);
   const [tick, setTick] = _useState(0);
 
   const startPoints = {
-    "ridge":  [-1.6, 1.5],
-    "corner": [1.7, -1.6],
-    "center": [0.05, 0.05],   // a near-saddle, optimizers diverge most visibly
+    "corner": [1.7, -1.6],    // a local dip lies between here and the lowest point
+    "saddle": [0.10, -0.70],  // 0.03 from a true saddle, where the gradient is almost zero
+    "dip":    [-1.6, 1.5],    // inside a high side valley: all four settle there
   };
 
   function reset(s = start) {
@@ -173,9 +173,8 @@ function OptimizersDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [tick]);
@@ -193,13 +192,13 @@ function OptimizersDemo() {
     <ControlGroup>
       <SegmentedControl label="// START" value={start} onChange={setStart}
         options={[
-          { value: "ridge",  label: "Ridge"  },
           { value: "corner", label: "Corner" },
-          { value: "center", label: "Saddle" },
+          { value: "saddle", label: "Saddle" },
+          { value: "dip",    label: "Side dip" },
         ]}
-        help="Where all four optimizers begin. The saddle near the origin is the meanest start. Momentum-style methods escape quickly while plain SGD can dither." />
+        help="Where all four optimizers begin. Corner has a local dip in the way. Saddle is almost flat, so the raw gradient gives SGD nothing to go on. Side dip traps all four." />
       <Slider label="// LEARNING RATE" min={0.005} max={0.30} step={0.005} value={lr} onChange={setLr}
-        help="The step size η. Too small = crawl. Too large = SGD overshoots and oscillates; adaptive methods (RMSProp, Adam) tolerate it better." />
+        help="The step size η. Too small and every path crawls. Too large and RMSProp never settles, because dividing by the gradient size keeps its steps near this length even at the bottom." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <DemoButton onClick={() => doStep(1)}>STEP 1</DemoButton>
         <DemoButton onClick={() => doStep(20)}>STEP 20</DemoButton>
@@ -223,12 +222,13 @@ function OptimizersDemo() {
       <DemoUL>
         <DemoLI>
           <b style={{ color: "#60a5fa" }}>SGD</b> takes the raw gradient as its step,
-          period. It crawls and stalls in shallow dips.
+          period. Where the slope is almost flat it barely moves, and it stops in the
+          first dip it reaches.
         </DemoLI>
         <DemoLI>
           <b style={{ color: "#c084fc" }}>Momentum</b> rolls a velocity, so
-          consistent gradients accelerate and it bursts down ridges while noise
-          cancels out. It can overshoot.
+          consistent gradients accelerate it and noise cancels out. It can overshoot,
+          which sometimes helps: it can roll through a dip.
         </DemoLI>
         <DemoLI>
           <b style={{ color: "#fbbf24" }}>RMSProp</b> and{" "}
@@ -239,18 +239,22 @@ function OptimizersDemo() {
               directions get small steps and flat ones get big steps.
             </DemoLI>
             <DemoLI nested>
-              Adam adds the velocity of Momentum on top, with bias correction. That
-              is why it dominates in practice.
+              Adam adds the velocity of Momentum on top, with bias correction.
             </DemoLI>
           </DemoUL>
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Push the learning rate up and SGD oscillates first, Momentum overshoots but
-        recovers, RMSProp and Adam keep their composure. Drop it and SGD gets stuck
-        in the first local dip while the adaptive methods keep finding the lower
-        basin. Try the <b>Saddle</b> start: the near-zero gradient at the origin pins
-        SGD in place while the velocity of Momentum kicks it off.
+        From the <b>Corner</b>, three of them stop in the first dip at a loss of -0.21.
+        Momentum arrives with speed, rolls through it and reaches the lowest point at
+        -0.48. Drop the learning rate to 0.02 and it no longer has the speed, so all four
+        stop at -0.21.
+      </DemoP>
+      <DemoP>
+        The <b>Saddle</b> start is nearly flat, and there the order changes. All four
+        reach the bottom, but at a learning rate of 0.02 SGD needs about 140 steps to do
+        it. Momentum needs about 60, Adam 35 and RMSProp 26, because dividing by a tiny
+        gradient turns it back into a full-sized step.
       </DemoP>
     </>
   );
@@ -295,5 +299,4 @@ function OptimizersDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<OptimizersDemo />);
+window.mountDemo(<OptimizersDemo />);

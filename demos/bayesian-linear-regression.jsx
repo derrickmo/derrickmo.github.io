@@ -161,9 +161,8 @@ function BayesianLinearRegressionDemo() {
   function clearData() { dataRef.current = []; setN(0); draw(); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     // seed a few points
     const rng = rngRef.current;
     for (let k = 0; k < 4; k++) { const x = XMIN + rng() * (XMAX - XMIN); dataRef.current.push({ x, y: trueFn(x) + gauss(rng) * 0.2 }); }
@@ -266,5 +265,4 @@ function BayesianLinearRegressionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BayesianLinearRegressionDemo />);
+window.mountDemo(<BayesianLinearRegressionDemo />);

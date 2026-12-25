@@ -105,7 +105,7 @@ function CoresetDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = stateRef.current; if (!st) return;
     const pad = 30, plot = H - 70;
     const PX = (x) => pad + x * (W - 2 * pad);
@@ -143,7 +143,7 @@ function CoresetDemo() {
     });
 
     // banner
-    ctx.font = "11px JetBrains Mono";
+    ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillStyle = "#a855f7"; ctx.fillText("coreset cost / full cost = " + st.ratio.toFixed(3) + "×", pad, H - 30);
     ctx.fillStyle = "#94a3b8"; ctx.fillText("using " + st.cpts.length + " of " + st.N + " points (" + st.used.toFixed(1) + "%)", pad, H - 14);
     ctx.fillStyle = st.ratio < 1.05 ? "#34d399" : "#fbbf24";
@@ -155,9 +155,8 @@ function CoresetDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -244,5 +243,4 @@ function CoresetDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CoresetDemo />);
+window.mountDemo(<CoresetDemo />);

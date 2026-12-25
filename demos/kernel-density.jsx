@@ -111,7 +111,7 @@ function KDEDemo() {
     // axis
     ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(padL, baseY); ctx.lineTo(W - padR, baseY); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("DENSITY ESTIMATE  ·  sum of per-point kernels vs the true distribution", padL, 20);
 
     // individual kernels (each contributes 1/(N h) K((x-xi)/h))
@@ -145,13 +145,12 @@ function KDEDemo() {
     // data rug
     ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
     for (let i = 0; i < xs.length; i++) { ctx.beginPath(); ctx.moveTo(PX(xs[i]), baseY); ctx.lineTo(PX(xs[i]), baseY + 8); ctx.stroke(); }
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono"; ctx.fillText("data (rug)", padL, baseY + 26);
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("data (rug)", padL, baseY + 26);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -264,5 +263,4 @@ function KDEDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<KDEDemo />);
+window.mountDemo(<KDEDemo />);

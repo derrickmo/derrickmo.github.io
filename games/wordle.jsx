@@ -169,5 +169,4 @@ function WordleDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<WordleDemo />);
+window.mountDemo(<WordleDemo />);

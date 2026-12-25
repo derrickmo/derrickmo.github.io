@@ -84,7 +84,7 @@ function ConvolutionDemo() {
         <div key={label} style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
           <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</span>
           <canvas ref={ref} width={SW} height={SH}
-            style={{ width: SW * SCALE, height: SH * SCALE, imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)" }} />
+            style={{ width: SW * SCALE, maxWidth: "100%", height: "auto", imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)" }} />
         </div>
       ))}
     </div>
@@ -192,5 +192,4 @@ function ConvolutionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ConvolutionDemo />);
+window.mountDemo(<ConvolutionDemo />);

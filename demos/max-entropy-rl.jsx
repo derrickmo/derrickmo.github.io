@@ -74,7 +74,7 @@ function MaxEntropyRLDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, CW, CH);
+    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
     const { V, P } = solRef.current;
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < COLS * ROWS; i++) { const [x, y] = [i % COLS, Math.floor(i / COLS)]; if (isWall(x, y) || isGoal(x, y)) continue; lo = Math.min(lo, V[i]); hi = Math.max(hi, V[i]); }
@@ -118,7 +118,7 @@ function MaxEntropyRLDemo() {
     const loop = (t) => {
       if (!alive) return;
       const interval = 1000 / Math.max(1, speed);
-      if (t - last > interval) { last = t; agentStep(); draw(); }
+      if (t - last > interval) { const n = Math.max(1, Math.min(8, Math.floor((t - last) / interval))); last = t; for (let i = 0; i < n; i++) agentStep(); draw(); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -228,5 +228,4 @@ function MaxEntropyRLDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MaxEntropyRLDemo />);
+window.mountDemo(<MaxEntropyRLDemo />);

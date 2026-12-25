@@ -98,7 +98,7 @@ function ModelCascadeDemo() {
   }, [model, thresh]);
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     const { cheapCls, cheapConf, expCls, train, test, toPx } = model;
     const im = ctx.createImageData(CW, CH); const d = im.data;
     for (let i = 0; i < CW * CH; i++) {
@@ -110,7 +110,11 @@ function ModelCascadeDemo() {
       else { r = cls ? 40 : 18; g = cls ? 70 : 40; b = cls ? 120 : 60; } // blue cheap region
       d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
     }
-    ctx.putImageData(im, 0, 0);
+    // putImageData ignores the canvas transform, so go through an offscreen copy. The
+    // field stays blocky (one model evaluation per cell) while the points stay sharp.
+    const off = document.createElement("canvas"); off.width = CW; off.height = CH;
+    off.getContext("2d").putImageData(im, 0, 0);
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, CW, CH);
     // test points
     for (const p of test) {
       const [px, py] = toPx(p.x, p.y);
@@ -123,7 +127,7 @@ function ModelCascadeDemo() {
     <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
       <span className="t-mono-s" style={{ color: "var(--muted)" }}>CHEAP LINEAR MODEL + ESCALATION BAND (sent to expensive kNN)</span>
       <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.3 : 1.7), height: CH * (mobile ? 1.3 : 1.7), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
+        style={{ width: CW * (mobile ? 1.3 : 1.7), maxWidth: "100%", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
       <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>violet = uncertain inputs escalated to the expensive model · dots = test points by true class</span>
     </div>
   );
@@ -221,5 +225,4 @@ function ModelCascadeDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ModelCascadeDemo />);
+window.mountDemo(<ModelCascadeDemo />);

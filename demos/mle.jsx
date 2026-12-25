@@ -60,20 +60,21 @@ function MLEDemo() {
 
     // the log-likelihood surface, coarse enough to stay interactive
     const CX = 56, CY = 40;
-    let lo = Infinity, hi = -Infinity; const grid = [];
+    let hi = -Infinity; const grid = [];
     for (let i = 0; i < CX; i++) {
       grid[i] = [];
       for (let j = 0; j < CY; j++) {
         const m = MU_LO + (i + 0.5) / CX * (MU_HI - MU_LO);
         const s = SG_LO + (j + 0.5) / CY * (SG_HI - SG_LO);
         const v = logLik(m, s); grid[i][j] = v;
-        if (v < lo) lo = v; if (v > hi) hi = v;
+        if (v > hi) hi = v;
       }
     }
     const cw = w / CX, ch = h / CY;
     for (let i = 0; i < CX; i++) for (let j = 0; j < CY; j++) {
-      const t = (grid[i][j] - lo) / ((hi - lo) || 1);
-      const e = Math.pow(t, 6);                       // the peak is extremely sharp; compress it
+      // Shaded by how many nats below the peak a cell is. Scaling by the full range instead
+      // left most of the plot equally bright, because the corners are so far below the peak.
+      const e = Math.exp((grid[i][j] - hi) / 12);
       ctx.fillStyle = `rgba(${Math.round(30 + 70 * e)},${Math.round(50 + 115 * e)},${Math.round(120 + 130 * e)},1)`;
       ctx.fillRect(pad + i * cw, pad + h - (j + 1) * ch, cw + 1, ch + 1);
     }
@@ -83,7 +84,7 @@ function MLEDemo() {
       ctx.beginPath(); ctx.arc(X(m), Y(s), 5, 0, 7);
       ctx.fillStyle = col; ctx.fill();
       ctx.strokeStyle = "#0b1530"; ctx.lineWidth = 1.4; ctx.stroke();
-      if (label) { ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = col; ctx.fillText(label, X(m) + 8, Y(s) - 6); }
+      if (label) { ctx.font = "10px JetBrains Mono, monospace"; const tw = ctx.measureText(label).width; ctx.fillStyle = "rgba(5,6,15,0.78)"; ctx.fillRect(X(m) + 5, Y(s) - 16, tw + 6, 14); ctx.fillStyle = col; ctx.fillText(label, X(m) + 8, Y(s) - 6); }
     };
     if (showTrue) dot(TRUE_MU, TRUE_SD, "#94a3b8", "true θ");
     dot(sMean, sSdML, "#34d399", "MLE");
@@ -194,5 +195,4 @@ function MLEDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MLEDemo />);
+window.mountDemo(<MLEDemo />);

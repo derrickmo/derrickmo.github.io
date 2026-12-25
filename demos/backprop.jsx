@@ -162,7 +162,9 @@ function BackpropDemo() {
       ctx.lineWidth = isActive ? 1.6 : 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       // label
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 4;
+      // A third of the way along: the two crossing edges share a midpoint, so labels put
+      // there landed on top of each other.
+      const mx = a.x + (b.x - a.x) * 0.36, my = a.y + (b.y - a.y) * 0.36 - 5;
       ctx.fillStyle = isActive ? "rgba(224,231,255,0.9)" : "rgba(148,163,184,0.45)";
       ctx.font = "10px 'JetBrains Mono', monospace";
       ctx.fillText(w, mx - 12, my);
@@ -192,7 +194,8 @@ function BackpropDemo() {
       if (isBwd) {
         const g = gradOf(k);
         ctx.fillStyle = "#c084fc"; ctx.font = "10px 'JetBrains Mono', monospace";
-        ctx.fillText(typeof g === "number" ? "∂L/∂" + k + " = " + g.toFixed(3) : "—", n.x - 36, n.y + 24);
+        const txt = typeof g === "number" ? "∂L/∂" + k + " = " + g.toFixed(3) : "—", tw = ctx.measureText(txt).width;
+        ctx.fillText(txt, Math.min(SIZE - tw - 4, n.x - tw / 2), n.y + 36);
       }
     }
 
@@ -204,9 +207,8 @@ function BackpropDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = SIZE * dpr; cv.height = H * dpr;
-    cv.style.width = SIZE + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, SIZE, H);
     draw();
   }, []);
   _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [stepIdx, x1, x2, target]);
@@ -318,5 +320,4 @@ function BackpropDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BackpropDemo />);
+window.mountDemo(<BackpropDemo />);

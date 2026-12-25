@@ -93,7 +93,7 @@ function ReservoirDemo() {
     const st = sim.current; if (!st) return;
 
     // ---- reservoir slots ----
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("RESERVOIR (k slots): items currently held", 16, 20);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("RESERVOIR (k slots): items currently held", 16, 20);
     const bw = 40, gap = 8, total = k * bw + (k - 1) * gap, x0 = (W - total) / 2;
     for (let s = 0; s < k; s++) {
       const x = x0 + s * (bw + gap), y = 34;
@@ -101,20 +101,20 @@ function ReservoirDemo() {
       ctx.fillStyle = "rgba(168,85,247,0.16)"; ctx.strokeStyle = "rgba(168,85,247,0.6)"; ctx.lineWidth = 1.5;
       if (st.flash > 0 && s === st.vslot) { ctx.fillStyle = st.vAcc > 0 ? "rgba(52,211,153,0.3)" : "rgba(168,85,247,0.16)"; }
       ctx.beginPath(); ctx.rect(x, y, bw, 34); ctx.fill(); ctx.stroke();
-      if (held) { ctx.fillStyle = "#e2e8f0"; ctx.font = "600 13px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(held, x + bw / 2, y + 22); ctx.textAlign = "left"; }
+      if (held) { ctx.fillStyle = "#e2e8f0"; ctx.font = "600 13px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(held, x + bw / 2, y + 22); ctx.textAlign = "left"; }
     }
 
     // ---- current item + decision ----
     const i = st.vi, p = method === "reservoir" ? Math.min(1, k / Math.max(1, i)) : (method === "first" ? (i <= k ? 1 : 0) : 1);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("STREAM", 16, 104);
-    ctx.fillStyle = "#60a5fa"; ctx.font = "600 13px JetBrains Mono"; ctx.fillText("item " + i + " of " + N, 80, 104);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("STREAM", 16, 104);
+    ctx.fillStyle = "#60a5fa"; ctx.font = "600 13px JetBrains Mono, monospace"; ctx.fillText("item " + i + " of " + N, 80, 104);
     if (st.flash > 0) { ctx.fillStyle = st.vAcc > 0 ? "#34d399" : "#f87171"; ctx.fillText(st.vAcc > 0 ? "ACCEPT" : "skip", 210, 104); }
-    ctx.fillStyle = "#64748b"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(method === "reservoir" ? `accept prob k/i = ${k}/${i} = ${p.toFixed(2)}` : (method === "first" ? "keep only the first k" : "always keep the last k"), 300, 104);
 
     // ---- histogram: inclusion frequency by position ----
     const hx0 = 20, hy0 = 150, hw = W - 40, hh = H - hy0 - 26;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("HOW OFTEN EACH STREAM POSITION SURVIVES  (over " + st.passes.toLocaleString() + " passes)", hx0, hy0 - 8);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("HOW OFTEN EACH STREAM POSITION SURVIVES  (over " + st.passes.toLocaleString() + " passes)", hx0, hy0 - 8);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(hx0, hy0, hw, hh);
     const barW = hw / N;
     for (let p2 = 0; p2 < N; p2++) {
@@ -127,14 +127,13 @@ function ReservoirDemo() {
     const yTarget = hy0 + hh - (k / N) * hh;
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(hx0, yTarget); ctx.lineTo(hx0 + hw, yTarget); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono"; ctx.fillText("uniform target k/N = " + (k / N).toFixed(2), hx0 + hw - 150, yTarget - 5);
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("stream position 1 .. N", hx0, hy0 + hh + 14);
+    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("uniform target k/N = " + (k / N).toFixed(2), hx0 + hw - 150, yTarget - 5);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("stream position 1 .. N", hx0, hy0 + hh + 14);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -238,5 +237,4 @@ function ReservoirDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ReservoirDemo />);
+window.mountDemo(<ReservoirDemo />);

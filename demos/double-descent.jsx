@@ -16,6 +16,8 @@ const {
 } = window;
 
 const W = 540, H = 500;
+const RMAX = 4, DRAWS = 15;
+const RATIOS = [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
 
 function DoubleDescentDemo() {
   const canvasRef = _useRef(null);
@@ -28,7 +30,7 @@ function DoubleDescentDemo() {
   const [, setTick] = _useState(0);
   const ref = _useRef(null);
 
-  function rng(s0) { let s = s0 >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  function mulberry32(a) { return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   function randn(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
   const target = (x) => Math.sin(3 * x) + 0.3 * x; // truth on [-1,1]
 
@@ -45,52 +47,56 @@ function DoubleDescentDemo() {
     return M.map(row => row[n]);
   }
 
-  function build() {
-    const r = rng(seed * 2246822519 + N * 40503);
-    const Pmax = Math.max(8, Math.round(N * 2.6));
-    // random Fourier feature bank
-    const omega = Array.from({ length: Pmax }, () => 2.2 * randn(r));
-    const phase = Array.from({ length: Pmax }, () => 2 * Math.PI * r());
-    const feat = (x, P) => { const f = new Array(P); for (let k = 0; k < P; k++) f[k] = Math.sqrt(2 / P) * Math.cos(omega[k] * x + phase[k]); return f; };
+  // Features are cosines with weights that decay as 1/sqrt(k), so the minimum-norm fit
+  // prefers smooth functions. The first version of this demo used random cosines of low
+  // frequency; on one dimension those are nearly linearly dependent, the fit never reached
+  // zero training error at P = N, and there was no peak to see.
+  const feat = (x, P) => { const f = new Array(P); f[0] = 1; for (let k = 1; k < P; k++) f[k] = Math.cos(k * Math.PI * (x + 1) / 2) / Math.sqrt(k); return f; };
+  const pred = (x, w) => { const f = feat(x, w.length); let s = 0; for (let k = 0; k < w.length; k++) s += f[k] * w[k]; return s; };
 
-    // data
-    const Xtr = Array.from({ length: N }, () => -1 + 2 * r());
-    const ytr = Xtr.map(x => target(x) + noise * randn(r));
-    const Nte = 200, Xte = Array.from({ length: Nte }, (_, i) => -1 + 2 * i / (Nte - 1));
-    const yte = Xte.map(target);
-
-    // fit min-norm ridge LS at feature count P → weights (length P)
-    function fit(P) {
-      const Phi = Xtr.map(x => feat(x, P));      // N×P
-      const ridge = lam + 1e-8;
-      let w;
-      if (P <= N) {
-        // (ΦᵀΦ + λI) w = Φᵀy
-        const A = Array.from({ length: P }, () => new Array(P).fill(0)), bb = new Array(P).fill(0);
-        for (let a = 0; a < P; a++) { for (let c = 0; c < P; c++) { let s = 0; for (let i = 0; i < N; i++) s += Phi[i][a] * Phi[i][c]; A[a][c] = s + (a === c ? ridge : 0); } let sb = 0; for (let i = 0; i < N; i++) sb += Phi[i][a] * ytr[i]; bb[a] = sb; }
-        w = solve(A, bb);
-      } else {
-        // min-norm: w = Φᵀ (ΦΦᵀ + λI)^{-1} y
-        const G = Array.from({ length: N }, () => new Array(N).fill(0));
-        for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { let s = 0; for (let k = 0; k < P; k++) s += Phi[i][k] * Phi[j][k]; G[i][j] = s + (i === j ? ridge : 0); }
-        const al = solve(G, ytr.slice());
-        w = new Array(P).fill(0);
-        for (let k = 0; k < P; k++) { let s = 0; for (let i = 0; i < N; i++) s += Phi[i][k] * al[i]; w[k] = s; }
+  // Minimum-norm ridge least squares at feature count P.
+  function fitTo(X, y, P) {
+    const Phi = X.map(x => feat(x, P)), ridge = lam + 1e-10, n = X.length;
+    if (P <= n) {
+      const A = [], bb = [];
+      for (let a = 0; a < P; a++) {
+        const row = new Array(P);
+        for (let c = 0; c < P; c++) { let s = a === c ? ridge : 0; for (let i = 0; i < n; i++) s += Phi[i][a] * Phi[i][c]; row[c] = s; }
+        let sb = 0; for (let i = 0; i < n; i++) sb += Phi[i][a] * y[i];
+        A.push(row); bb.push(sb);
       }
-      return w;
+      return solve(A, bb);
     }
-    const pred = (x, w) => { const f = feat(x, w.length); let s = 0; for (let k = 0; k < w.length; k++) s += f[k] * w[k]; return s; };
+    // min-norm: w = Phi^T (Phi Phi^T + lam I)^-1 y
+    const G = [];
+    for (let i = 0; i < n; i++) { const row = new Array(n); for (let j = 0; j < n; j++) { let s = i === j ? ridge : 0; for (let k = 0; k < P; k++) s += Phi[i][k] * Phi[j][k]; row[j] = s; } G.push(row); }
+    const al = solve(G, y.slice()), w = new Array(P).fill(0);
+    for (let k = 0; k < P; k++) for (let i = 0; i < n; i++) w[k] += Phi[i][k] * al[i];
+    return w;
+  }
 
-    // sweep capacity for the curve
-    const Ps = []; for (let P = 2; P <= Pmax; P += Math.max(1, Math.round(Pmax / 48))) Ps.push(P);
-    if (Ps[Ps.length - 1] !== Pmax) Ps.push(Pmax);
-    const curve = Ps.map(P => {
-      const w = fit(P);
-      let tr = 0; for (let i = 0; i < N; i++) { const e = pred(Xtr[i], w) - ytr[i]; tr += e * e; }
-      let te = 0; for (let i = 0; i < Nte; i++) { const e = pred(Xte[i], w) - yte[i]; te += e * e; }
-      return { ratio: P / N, P, train: tr / N, test: te / Nte };
+  // One training set gives a jagged curve, so the plotted curve is the median over DRAWS of
+  // them. The lower panel shows the fit to the first.
+  function build() {
+    const Pmax = Math.round(N * RMAX);
+    const Xte = Array.from({ length: 100 }, (_, i) => -1 + 2 * i / 99), yte = Xte.map(target);
+    const sets = Array.from({ length: DRAWS }, (_, d) => {
+      const r = mulberry32(seed * 100003 + d * 7919 + N);
+      const X = Array.from({ length: N }, (_, i) => -1 + 2 * (i + r()) / N);
+      return { X, y: X.map(x => target(x) + noise * randn(r)) };
     });
-    ref.current = { Xtr, ytr, Xte, yte, curve, fit, pred, N, Pmax };
+    const median = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+    const Ps = [...new Set(RATIOS.map(q => Math.max(2, Math.round(q * N))))];
+    const curve = Ps.map(P => {
+      const tr = [], te = [];
+      for (const { X, y } of sets) {
+        const w = fitTo(X, y, P);
+        tr.push(X.reduce((s, x, i) => s + (pred(x, w) - y[i]) ** 2, 0) / N);
+        te.push(Xte.reduce((s, x, i) => s + (pred(x, w) - yte[i]) ** 2, 0) / Xte.length);
+      }
+      return { ratio: P / N, P, train: median(tr), test: median(te) };
+    });
+    ref.current = { Xtr: sets[0].X, ytr: sets[0].y, Xte, yte, curve, fit: (P) => fitTo(sets[0].X, sets[0].y, P), pred, N, Pmax };
   }
   _useEffect(() => { build(); setTick(t => t + 1); /* eslint-disable-next-line */ }, [N, noise, lam, seed]);
 
@@ -99,7 +105,7 @@ function DoubleDescentDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
 
     // ---- Panel A: double-descent curve ----
@@ -109,11 +115,11 @@ function DoubleDescentDemo() {
     const AX = (ratio) => aPad + (ratio / rMax) * (W - aPad - 20);
     const AY = (e) => aTop + (1 - Math.min(e, maxTest) / maxTest) * aH;
 
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("TEST ERROR vs CAPACITY (P/N)  ·  the bump at P/N=1 is double descent", aPad, 22);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("ERROR vs CAPACITY (P/N)  ·  median of 15 training sets", aPad, 22);
     // interpolation threshold
     ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(AX(1), aTop); ctx.lineTo(AX(1), aTop + aH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#fbbf24"; ctx.font = "9px JetBrains Mono"; ctx.fillText("interpolation P/N=1", AX(1) - 24, aTop - 4);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("interpolation P/N=1", AX(1) - 24, aTop - 4);
 
     const plotCurve = (key, color, wdt) => {
       ctx.strokeStyle = color; ctx.lineWidth = wdt; ctx.beginPath();
@@ -125,11 +131,11 @@ function DoubleDescentDemo() {
     // selected-capacity marker
     ctx.strokeStyle = "rgba(226,232,240,0.8)"; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(AX(ratioSel), aTop); ctx.lineTo(AX(ratioSel), aTop + aH); ctx.stroke();
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono";
-    ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace";
+    ctx.font = "11px JetBrains Mono, monospace";
     // axis labels
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono";
-    [0.5, 1, 1.5, 2, 2.5].forEach(t => { if (t <= rMax) { ctx.fillText(t.toFixed(1), AX(t) - 6, aTop + aH + 12); } });
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
+    [0.5, 1, 2, 3, 4].forEach(t => { if (t <= rMax) { ctx.fillText(t.toFixed(1), AX(t) - 6, aTop + aH + 12); } });
 
     // ---- Panel B: the fit at the selected capacity ----
     const bTop = aTop + aH + 40, bH = H - bTop - 24, bPad = 44;
@@ -139,7 +145,7 @@ function DoubleDescentDemo() {
     const ylo = -2.2, yhi = 2.2;
     const BX = (x) => bPad + (x + 1) / 2 * (W - bPad - 20);
     const BY = (y) => bTop + (1 - (y - ylo) / (yhi - ylo)) * bH;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("FIT AT P=" + P + "  (P/N=" + ratioSel.toFixed(2) + ")", bPad, bTop - 8);
     // truth
     ctx.strokeStyle = "rgba(52,211,153,0.5)"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
@@ -152,9 +158,8 @@ function DoubleDescentDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -169,12 +174,12 @@ function DoubleDescentDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CAPACITY P/N" min={0.2} max={2.5} step={0.05} value={ratioSel} onChange={setRatioSel} tone="violet"
-        help="Parameters per training point. Drag it to 1.0 and look at the bottom panel: the fit goes wild (interpolation threshold). Push past 2.0 and it smooths out again even though there are MORE parameters. That is the over-parameterized regime." />
+      <Slider label="// CAPACITY P/N" min={0.2} max={4} step={0.05} value={ratioSel} onChange={setRatioSel} tone="violet"
+        help="Parameters per training point. At 1.0 the fit in the bottom panel swings between the points (the interpolation threshold). Push to 3 or 4 and it calms down again even though there are more parameters. That is the over-parameterized regime." />
       <Slider label="// LABEL NOISE" min={0} max={0.6} step={0.05} value={noise} onChange={setNoise}
-        help="Noise added to training labels. Double descent is noise-driven. Turn it to 0 and the peak nearly vanishes; turn it up and the spike at P/N=1 grows tall." />
+        help="Noise added to training labels. Double descent is noise-driven. Turn it to 0 and the peak vanishes; turn it up and the spike at P/N=1 grows tall." />
       <Slider label="// RIDGE λ" min={0} max={0.3} step={0.01} value={lam} onChange={setLam}
-        help="Explicit regularization. Optimal ridge tames the interpolation peak entirely. Crank λ and watch the purple test curve flatten into a single descent. Regularization is the cure for double descent." />
+        help="Explicit regularization. Even a small λ cuts the peak by more than half, because it stops the fit from chasing every noisy point. Raise it and watch the purple curve flatten." />
       <Slider label="// TRAIN POINTS N" min={10} max={40} step={1} value={N} onChange={setN}
         help="Number of training samples. The peak always sits at P/N=1, so changing N just moves where 'interpolation' happens along the capacity axis." />
       <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
@@ -194,8 +199,8 @@ function DoubleDescentDemo() {
   const explainer = (
     <>
       <DemoP>
-        The top panel sweeps model capacity, the random-feature count P in units of
-        training points N, and plots error.
+        The top panel sweeps model capacity, the number of cosine features P in units
+        of training points N, and plots the median error over 15 training sets.
       </DemoP>
       <DemoUL>
         <DemoLI>
@@ -214,12 +219,16 @@ function DoubleDescentDemo() {
       </DemoUL>
       <DemoP>
         Drag CAPACITY across the peak and watch the bottom panel. Below P/N=1 the fit
-        underfits the truth, right at 1.0 it whipsaws through every training point,
-        and past 2.0 the minimum-norm solution among the many perfect fits is smooth
-        again. Turn LABEL NOISE to zero and the peak nearly disappears, because
-        double descent is a noise effect. Or raise RIDGE λ and optimal regularization
-        flattens the whole curve into one clean descent. Capacity is not the enemy;
-        unregularized interpolation of noise is.
+        starts to chase noise, right at 1.0 it whips through every training point, and
+        by 3 or 4 the minimum-norm solution among the many perfect fits is smooth again.
+        Turn LABEL NOISE to zero and the peak disappears, because double descent is a
+        noise effect. Or raise RIDGE λ and the peak shrinks to a bump.
+      </DemoP>
+      <DemoP>
+        One thing to notice before quoting this in an interview: the second descent does
+        not have to beat the first. The truth here is a simple curve, so a model with a
+        handful of features still has the lowest error on the plot. What the second
+        descent shows is that huge models are not doomed, not that they always win.
       </DemoP>
     </>
   );
@@ -257,5 +266,4 @@ function DoubleDescentDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DoubleDescentDemo />);
+window.mountDemo(<DoubleDescentDemo />);

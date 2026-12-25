@@ -97,19 +97,18 @@ function MutualInformationDemo() {
     // big readouts on the right
     const { MI, r, Hx, Hy } = resRef.current, rx = 340;
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "11px JetBrains Mono"; ctx.fillText("MUTUAL INFORMATION", rx, 60);
-    ctx.fillStyle = "#34d399"; ctx.font = "30px Space Grotesk, sans-serif"; ctx.fillText(MI.toFixed(3), rx, 92); ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fillText("bits", rx + 78, 90);
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "11px JetBrains Mono"; ctx.fillText("|CORRELATION| (linear only)", rx, 140);
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("MUTUAL INFORMATION", rx, 60);
+    ctx.fillStyle = "#34d399"; ctx.font = "30px Space Grotesk, sans-serif"; ctx.fillText(MI.toFixed(3), rx, 92); ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fillText("bits", rx + 78, 90);
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("|CORRELATION| (linear only)", rx, 140);
     ctx.fillStyle = Math.abs(r) < 0.15 && MI > 0.15 ? "#fb923c" : "#60a5fa"; ctx.font = "30px Space Grotesk, sans-serif"; ctx.fillText(Math.abs(r).toFixed(3), rx, 172);
-    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText(`H(X)=${Hx.toFixed(2)}  H(Y)=${Hy.toFixed(2)} bits`, rx, 200);
-    if (Math.abs(r) < 0.15 && MI > 0.2) { ctx.fillStyle = "#fb923c"; ctx.font = "11px JetBrains Mono"; ctx.fillText("correlation blind here,", rx, 230); ctx.fillText("but MI sees the dependence", rx, 246); }
+    if (Math.abs(r) < 0.15 && MI > 0.2) { ctx.fillStyle = "#fb923c"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("correlation blind here,", rx, 230); ctx.fillText("but MI sees the dependence", rx, 246); }
   }
 
   _ue(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     recompute();
   }, []);
   _ue(() => { recompute(); }, [kind, noise, seed]);
@@ -209,5 +208,4 @@ function MutualInformationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MutualInformationDemo />);
+window.mountDemo(<MutualInformationDemo />);

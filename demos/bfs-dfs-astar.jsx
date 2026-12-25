@@ -27,6 +27,7 @@ function BFSDFSAStarDemo() {
   const [speed, setSpeed] = _useState(30);
   const [running, setRunning] = _useState(false);
   const [step, setStep] = _useState(0);
+  const [, setBuilt] = _useState(0);   // the readouts come from refs, so a new maze has to ask for a render
   const stRef = _useRef(null);
 
   const start = idx(0, ROWS - 1), goal = idx(COLS - 1, 0);
@@ -67,7 +68,7 @@ function BFSDFSAStarDemo() {
     stRef.current = { walls, bfs: search(walls, "bfs"), dfs: search(walls, "dfs"), astar: search(walls, "astar") };
     setStep(0); setRunning(false);
   }
-  _useEffect(() => { build(); /* eslint-disable-next-line */ }, [density]);
+  _useEffect(() => { build(); setBuilt((b) => b + 1); /* eslint-disable-next-line */ }, [density]);
 
   const s = stRef.current;
   const res = s ? s[algo] : null;
@@ -76,7 +77,7 @@ function BFSDFSAStarDemo() {
 
   _useEffect(() => {
     if (!running) return;
-    const loop = (now) => { if (now - lastRef.current >= 1000 / speed) { lastRef.current = now; setStep(v => { if (v >= total) { setRunning(false); return v; } return v + 1; }); } rafRef.current = requestAnimationFrame(loop); };
+    const loop = (now) => { if (now - lastRef.current >= 1000 / speed) { const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) * speed / 1000))); lastRef.current = now; setStep(v => { if (v >= total) { setRunning(false); return v; } return Math.min(total, v + n); }); } rafRef.current = requestAnimationFrame(loop); };
     rafRef.current = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafRef.current);
     // eslint-disable-next-line
@@ -87,7 +88,7 @@ function BFSDFSAStarDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText(({ bfs: "BFS: uniform-cost frontier", dfs: "DFS: dives deep", astar: "A*: goal-directed (g + Manhattan h)" })[algo], 22, 24);
 
     const cell = Math.min((W - 44) / COLS, 300 / ROWS), ox = (W - cell * COLS) / 2, oy = 36;
@@ -111,24 +112,23 @@ function BFSDFSAStarDemo() {
 
     // results panel
     const py = oy + ROWS * cell + 28;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("NODES EXPANDED  ·  fewer = more efficient · optimal = shortest path", 22, py - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("NODES EXPANDED  ·  fewer = more efficient · optimal = shortest path", 22, py - 6);
     const maxExp = Math.max(s.bfs.expanded, s.dfs.expanded, s.astar.expanded, 1);
     const bfsLen = s.bfs.path.length;
     [["bfs", "BFS"], ["dfs", "DFS"], ["astar", "A*"]].forEach(([k, label], i) => {
       const y = py + 6 + i * 26, r = s[k];
-      ctx.fillStyle = k === algo ? "#e2e8f0" : "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText(label, 22, y + 12);
-      ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(70, y, W - 230, 16);
-      ctx.fillStyle = k === "dfs" ? "rgba(248,113,113,0.7)" : "rgba(96,165,250,0.75)"; ctx.fillRect(70, y, (W - 230) * (r.expanded / maxExp), 16);
-      ctx.fillStyle = "#cbd5e1"; ctx.fillText(r.expanded + " exp", 74 + (W - 230) * (r.expanded / maxExp) + 6, y + 12);
+      ctx.fillStyle = k === algo ? "#e2e8f0" : "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(label, 22, y + 12);
+      ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(70, y, W - 250, 16);
+      ctx.fillStyle = k === "dfs" ? "rgba(248,113,113,0.7)" : "rgba(96,165,250,0.75)"; ctx.fillRect(70, y, (W - 250) * (r.expanded / maxExp), 16);
+      ctx.fillStyle = "#cbd5e1"; ctx.fillText(r.expanded + " exp", 74 + (W - 250) * (r.expanded / maxExp) + 6, y + 12);
       const opt = r.path.length === bfsLen;
       ctx.fillStyle = opt ? "#34d399" : "#f87171"; ctx.fillText("len " + (r.path.length - 1) + (opt ? " ✓opt" : " ✗"), W - 110, y + 12);
     });
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -230,5 +230,4 @@ function BFSDFSAStarDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BFSDFSAStarDemo />);
+window.mountDemo(<BFSDFSAStarDemo />);

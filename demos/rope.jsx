@@ -69,7 +69,7 @@ function RopeDemo() {
     const cx = lx0 + lW / 2, cy = ly0 + lH / 2;
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
     ctx.strokeRect(lx0, ly0, lW, lH);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("BAND " + band + " (2D)", lx0, ly0 - 4);
     // axes
     ctx.strokeStyle = "rgba(96,165,250,0.22)";
@@ -117,7 +117,7 @@ function RopeDemo() {
       ctx.strokeStyle = "rgba(96,165,250,0.6)"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(x, my0); ctx.lineTo(x, my0 + mH); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = "#60a5fa"; ctx.font = "9px JetBrains Mono";
+      ctx.fillStyle = "#60a5fa"; ctx.font = "9px JetBrains Mono, monospace";
       ctx.fillText("m_q=" + mq, x + 3, my0 + 10);
     }
 
@@ -140,7 +140,7 @@ function RopeDemo() {
 
     // ── Bottom: schedule of theta_i(m) for visible bands ──
     const px0 = 14, py0 = 220, pW = W - 28, pH = 200;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("rotation angle theta_i(m) per band (low band = fast, high band = slow)", px0, py0 - 4);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(px0, py0, pW, pH);
     // zero line
@@ -161,15 +161,14 @@ function RopeDemo() {
       ctx.stroke();
       // band legend
       ctx.fillStyle = palette[i % palette.length];
-      ctx.font = "9px JetBrains Mono";
+      ctx.font = "9px JetBrains Mono, monospace";
       ctx.fillText("band " + i, px0 + pW - 60, py0 + 14 + i * 12);
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   }, [mq, base, dPairs, band]);
@@ -258,5 +257,4 @@ function RopeDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RopeDemo />);
+window.mountDemo(<RopeDemo />);

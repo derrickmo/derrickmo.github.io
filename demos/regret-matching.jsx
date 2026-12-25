@@ -45,7 +45,11 @@ function RegretMatchingDemo() {
   function n2() { return GAMES[gRef.current].A[0].length; }
 
   function reset() {
-    R1Ref.current = new Array(n1()).fill(0); R2Ref.current = new Array(n2()).fill(0);
+    // Start from uneven regrets. With all zeros both players open uniform, which already IS
+    // the equilibrium of Rock-Paper-Scissors and Matching Pennies: exploitability read 0 on
+    // the first step and nothing on the page ever moved.
+    R1Ref.current = Array.from({ length: n1() }, (_, i) => (i === 0 ? 1 : 0));
+    R2Ref.current = Array.from({ length: n2() }, (_, i) => (i === 1 ? 0.5 : 0));
     avg1Ref.current = new Array(n1()).fill(0); avg2Ref.current = new Array(n2()).fill(0);
     histRef.current = []; itRef.current = 0; setTick(v => v + 1); draw();
   }
@@ -74,7 +78,9 @@ function RegretMatchingDemo() {
     const br2 = Math.max(...A2.map((_, j) => A1.reduce((acc, ai, i) => acc + B[i][j] * ai, 0)));
     const val2 = A2.reduce((acc, aj, j) => acc + aj * A1.reduce((s, ai, i) => s + B[i][j] * ai, 0), 0);
     histRef.current.push(Math.max(0, (br1 - val1) + (br2 - val2)));
-    if (histRef.current.length > 400) histRef.current.shift();
+    // Keep the whole run by halving the resolution when it gets long. Dropping the oldest
+    // points instead left only the tail, so the fall towards zero was never on screen.
+    if (histRef.current.length > 800) histRef.current = histRef.current.filter((_, i) => i % 2 === 1);
   }
 
   function bars(ctx, x, y, w, labels, cur, avg, title) {
@@ -87,9 +93,9 @@ function RegretMatchingDemo() {
       ctx.fillStyle = "rgba(168,85,247,0.85)"; ctx.fillRect(bx + bw * 0.12, base - avg[i] * maxH, bw * 0.38, avg[i] * maxH);
       // current (blue)
       ctx.fillStyle = "rgba(96,165,250,0.85)"; ctx.fillRect(bx + bw * 0.5, base - cur[i] * maxH, bw * 0.38, cur[i] * maxH);
-      ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
       ctx.fillText(labels[i], bx + bw / 2, base + 14);
-      ctx.fillStyle = "rgba(168,85,247,0.9)"; ctx.font = "9px JetBrains Mono"; ctx.fillText((avg[i] * 100).toFixed(0), bx + bw * 0.31, base - avg[i] * maxH - 4);
+      ctx.fillStyle = "rgba(168,85,247,0.9)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText((avg[i] * 100).toFixed(0), bx + bw * 0.31, base - avg[i] * maxH - 4);
     }
     ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x + w, base); ctx.stroke();
     ctx.textAlign = "left";
@@ -106,7 +112,7 @@ function RegretMatchingDemo() {
     bars(ctx, 290, 50, 220, g.acts, s2, A2, "PLAYER 2 strategy");
     // convergence curve (exploitability)
     const ox = 30, oy = 220, ow = 480, oh = 110, hist = histRef.current;
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText("EXPLOITABILITY of the average strategy (-> 0 at Nash)", ox, oy - 6);
     ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ox, oy, ow, oh);
     if (hist.length > 1) {
@@ -114,19 +120,18 @@ function RegretMatchingDemo() {
       ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
       hist.forEach((v, i) => { const px = ox + (i / (hist.length - 1)) * ow, py = oy + oh - (v / hi) * (oh - 8) - 4; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
       ctx.stroke();
-      ctx.fillStyle = "rgba(52,211,153,0.85)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "right";
+      ctx.fillStyle = "rgba(52,211,153,0.85)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "right";
       ctx.fillText(hist[hist.length - 1].toFixed(4), ox + ow - 6, oy + 14);
     }
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono";
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText(g.note, ox, oy + oh + 18);
   }
 
   function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     reset();
   }, []);
   _useEffect(() => { gRef.current = game; setRunning(false); reset(); }, [game]);
@@ -179,7 +184,8 @@ function RegretMatchingDemo() {
         equilibrium solver, just local online learning.
       </DemoP>
       <DemoP>
-        The remarkable result is that while the moment-to-moment strategies in blue
+        Both players start with a habit, one always opening with the first action and the
+        other with the second, so there is something to unlearn. The remarkable result is that while the moment-to-moment strategies in blue
         keep cycling, the <b>average</b> strategy in violet provably converges to a{" "}
         <b>Nash equilibrium</b>, and the{" "}
         <span style={{ color: "#34d399" }}>exploitability</span> of that average drives
@@ -231,5 +237,4 @@ function RegretMatchingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RegretMatchingDemo />);
+window.mountDemo(<RegretMatchingDemo />);

@@ -16,7 +16,9 @@ const {
 
 const W = 540, H = 480, HID = 10;
 const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
+const rng = () => (__rng = __rng || window.repeatableRandom());
+function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
 function LabelNoiseDemo() {
   const canvasRef = _useRef(null);
@@ -28,10 +30,11 @@ function LabelNoiseDemo() {
   const netRef = _useRef(null);
 
   function genData() {
+    rng().restart();
     const mk = (n, flip) => Array.from({ length: n }, (_, i) => {
       const cls = i % 2, cx = cls === 0 ? -0.95 : 0.95, cy = (i % 4 < 2 ? -0.6 : 0.6) * (cls === 0 ? 1 : -1);
       const x = cx + 0.5 * randn(), y = cy + 0.5 * randn();
-      const flipped = flip && Math.random() < noise;
+      const flipped = rng()() < noise && flip;
       return { x, y, t: cls, label: flipped ? 1 - cls : cls, flipped };
     });
     dataRef.current = { train: mk(150, true), test: mk(150, false) };
@@ -39,6 +42,7 @@ function LabelNoiseDemo() {
   function train() {
     if (!dataRef.current) genData();
     const tr = dataRef.current.train;
+    rng().restart();   // same starting weights every time, so EPOCHS and NOISE are the only change
     let W1 = Array.from({ length: HID }, () => [randn() * 0.8, randn() * 0.8]), b1 = new Float64Array(HID);
     let W2 = Array.from({ length: HID }, () => randn() * 0.8), b2 = 0;
     const lr = 0.3;
@@ -75,7 +79,7 @@ function LabelNoiseDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("TRAINING DATA  ·  ringed = label flipped (noise) · shading = learned regions", 20, 22);
 
     const R = 2.4, px = 30, py = 36, pw = W - 60, ph = 290;
@@ -94,7 +98,7 @@ function LabelNoiseDemo() {
 
     // accuracy bars
     const by = py + ph + 36;
-    ctx.font = "11px JetBrains Mono";
+    ctx.font = "11px JetBrains Mono, monospace";
     const bar = (yy, label, v, col) => {
       ctx.fillStyle = "#94a3b8"; ctx.fillText(label, 30, yy + 12);
       ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(190, yy, W - 270, 16);
@@ -104,14 +108,13 @@ function LabelNoiseDemo() {
     bar(by, "train acc (noisy labels)", trainAcc, "rgba(251,191,36,0.8)");
     bar(by + 28, "TRUE test acc (clean)", testAcc, "rgba(52,211,153,0.85)");
     const gap = trainAcc - testAcc;
-    ctx.fillStyle = gap > 0.12 ? "#f87171" : "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = gap > 0.12 ? "#f87171" : "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("memorization gap: " + (gap * 100).toFixed(0) + "pt" + (gap > 0.12 ? "  (model is fitting the noise)" : ""), 30, by + 56);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -122,7 +125,7 @@ function LabelNoiseDemo() {
         help="Fraction of training labels randomly flipped to the wrong class (ringed red). The test set stays clean. As noise rises, true test accuracy falls, and a flexible model starts contorting its boundary to fit the mislabeled points." />
       <Slider label="// EPOCHS" min={20} max={600} step={20} value={epochs} onChange={setEpochs}
         help="How long to train. Early on the net fits the real cluster structure and ignores the noise (good test accuracy); train too long and it memorizes the flipped points, so train-on-noisy accuracy climbs while TRUE test accuracy dips. That's the early-stopping argument." />
-      <DemoButton onClick={fresh} primary>NEW DATA</DemoButton>
+      <DemoButton onClick={() => { rng().next(); fresh(); }} primary>NEW DATA</DemoButton>
       <DemoButton onClick={train}>RETRAIN</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="TRUE TEST" value={(testAcc * 100).toFixed(0) + "%"} accent={testAcc > 0.85 ? "#34d399" : "#fbbf24"} />
@@ -204,5 +207,4 @@ function LabelNoiseDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<LabelNoiseDemo />);
+window.mountDemo(<LabelNoiseDemo />);

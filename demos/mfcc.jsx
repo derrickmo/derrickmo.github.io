@@ -195,5 +195,4 @@ function MFCCDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MFCCDemo />);
+window.mountDemo(<MFCCDemo />);

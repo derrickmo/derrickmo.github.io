@@ -84,7 +84,7 @@ function SelfConsistencyDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     // ── chips: N sampled chains ──
     ctx.fillStyle = "#94a3b8";
@@ -94,13 +94,13 @@ function SelfConsistencyDemo() {
       const cx = x0 + (i % cols) * (chip + gap), cy = y0 + Math.floor(i / cols) * (chip + gap);
       ctx.fillStyle = s === CORRECT ? "#34d399" : (s === 1 ? "#fb923c" : "#f87171");
       ctx.fillRect(cx, cy, chip, chip);
-      ctx.fillStyle = "rgba(11,18,32,0.85)"; ctx.font = "9px JetBrains Mono";
+      ctx.fillStyle = "rgba(11,18,32,0.85)"; ctx.font = "9px JetBrains Mono, monospace";
       ctx.fillText(LABELS[s], cx + 5, cy + 13);
     });
 
     // ── vote tally ──
     const tY = 178, tH = 92, tX = 20, tW = W - 40, slot = tW / K;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("VOTE TALLY  ·  majority wins", tX, tY - 6);
     const maxC = Math.max(...counts, 1);
     for (let i = 0; i < K; i++) {
@@ -109,7 +109,7 @@ function SelfConsistencyDemo() {
       ctx.fillStyle = i === CORRECT ? "rgba(52,211,153,0.85)" : (i === winner ? "rgba(96,165,250,0.85)" : "rgba(148,163,184,0.5)");
       ctx.fillRect(bx, tY + tH - bh, bw, bh);
       if (i === winner) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1.5; ctx.strokeRect(bx, tY + tH - bh, bw, bh); }
-      ctx.fillStyle = i === CORRECT ? "#34d399" : "#94a3b8"; ctx.font = "10px JetBrains Mono";
+      ctx.fillStyle = i === CORRECT ? "#34d399" : "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText(LABELS[i] + (i === CORRECT ? " ✓" : ""), bx + bw / 2 - 6, tY + tH + 12);
       ctx.fillText(String(counts[i]), bx + bw / 2 - 3, tY + tH - bh - 4);
     }
@@ -144,9 +144,8 @@ function SelfConsistencyDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -250,5 +249,4 @@ function SelfConsistencyDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SelfConsistencyDemo />);
+window.mountDemo(<SelfConsistencyDemo />);

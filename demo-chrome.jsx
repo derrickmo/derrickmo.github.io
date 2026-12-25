@@ -197,6 +197,33 @@ function __wireCanvasKeys(root, stage) {
   });
 }
 
+// On a phone a 540px figure is shown at about 60%, which puts a 10px axis label at 6px.
+// The enlarge button shows it at its full size inside a stage that scrolls sideways. The
+// choice is remembered, so a reader who needs it is not asked again on every demo.
+function __useFigureZoom(stageRef) {
+  const KEY = "dm-figure-zoom";
+  const [zoom, setZoom] = _useState(() => { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } });
+  const [small, setSmall] = _useState(false);
+  _useEffect(() => {
+    // After a timeout because this effect runs before the demo's own mount effect, which
+    // is what gives the canvas its size.
+    const measure = () => {
+      const root = stageRef.current; if (!root) return;
+      setSmall([...root.querySelectorAll("canvas")].some((cv) => {
+        const w = parseFloat(cv.style.getPropertyValue("--dm-w"));
+        return w && w > (root.clientWidth - 32) * 1.12;
+      }));
+    };
+    const id = setTimeout(measure, 0);
+    window.addEventListener("resize", measure);
+    return () => { clearTimeout(id); window.removeEventListener("resize", measure); };
+  }, []);
+  const toggle = () => setZoom((z) => { try { localStorage.setItem(KEY, z ? "0" : "1"); } catch (e) {} return !z; });
+  return { small, zoomed: small && zoom, toggle };
+}
+const __ZOOM_CSS = "[data-dm-stage][data-dm-zoomed] canvas{width:var(--dm-w)!important;max-width:none!important;"
+  + "touch-action:pan-x pan-y!important}[data-dm-stage][data-dm-zoomed]>*{flex:0 0 auto}";
+
 function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concepts, relatedConcepts, lessonHref, repoHref, tone = "blue", backHref, backLabel = "VISUALIZE" }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
   const mobile = useIsMobile();
@@ -234,6 +261,7 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
   const _stageRef = __useRef(null);
   __useEffect(() => { __labelCanvases(_stageRef.current, title); });
   __useEffect(() => { __wireCanvasKeys(_stageRef.current, stage); });
+  const _fig = __useFigureZoom(_stageRef);
 
   // A11Y-0001 part 2 -- narrate the demo's live state.
   //
@@ -289,18 +317,27 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
 
           {/* stage | controls */}
           <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "minmax(0, 1fr) 300px", gap: 24, marginTop: 36, alignItems: "start" }}>
-            <div ref={_stageRef} role="group" aria-label={`${title}, interactive visualization`} style={{
-              position: "relative", overflow: "hidden",
-              border: "1px solid var(--border)", borderRadius: 8,
-              background: "rgba(5, 8, 22, 0.6)", padding: 16,
-              display: "flex", alignItems: "center", justifyContent: "center", minHeight: 360,
-            }}>
-              <HudBrackets mode="dark" inset={8} size={18} />
-              {stage}
+            <div style={{ minWidth: 0 }}>
+              <style>{__ZOOM_CSS}</style>
+              {_fig.small && (
+                <button type="button" data-dm-help="" onClick={_fig.toggle} aria-pressed={_fig.zoomed} className="t-mono-s" style={{
+                  display: "block", marginLeft: "auto", marginBottom: 8, padding: "9px 14px", borderRadius: 4, cursor: "pointer",
+                  border: "1px solid var(--border)", background: "rgba(13,24,52,0.4)", color: accent,
+                }}>{_fig.zoomed ? "FIT TO SCREEN" : "ENLARGE FIGURE"}</button>
+              )}
+              <div ref={_stageRef} data-dm-stage="" data-dm-zoomed={_fig.zoomed ? "" : undefined} role="group" aria-label={`${title}, interactive visualization`} style={{
+                position: "relative", overflowX: _fig.zoomed ? "auto" : "hidden", overflowY: "hidden",
+                border: "1px solid var(--border)", borderRadius: 8,
+                background: "rgba(5, 8, 22, 0.6)", padding: 16, colorScheme: "dark",
+                display: "flex", alignItems: "center", justifyContent: _fig.zoomed ? "flex-start" : "center", minHeight: 360,
+              }}>
+                <HudBrackets mode="dark" inset={8} size={18} />
+                {stage}
+              </div>
             </div>
             <div ref={_statsRef} style={{
               border: "1px solid var(--border)", borderRadius: 8,
-              background: "rgba(13, 24, 52, 0.4)", padding: "20px 18px",
+              background: "rgba(13, 24, 52, 0.4)", padding: "20px 18px", colorScheme: "dark",
             }}>
               {controls}
               <div ref={_liveRef} className="sr-only" role="status" aria-live="polite" aria-atomic="true" />
@@ -328,6 +365,7 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
             {_conceptIds && _conceptIds.length > 0 && Connections && (
               <Connections ids={_conceptIds} />
             )}
+            {_registryLesson && <__TestYourself href={_registryLesson.slice(_BASE.length)} accent={accent} />}
             {_slug && <PathsCallout kind="demo" refId={_slug} accent={accent} />}
             {(_lessonHref || repoHref) && (
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 24 }}>
@@ -353,6 +391,98 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
       <Footer />
     </>
   );
+}
+
+// ─── Test yourself ────────────────────────────────────────────
+// Three interview questions from the lesson this demo belongs to, answers hidden. Watching an
+// algorithm run and being able to explain it are different skills, and the second is the one
+// an interview checks.
+//
+// Nothing loads until the block is near the screen, and then only the small index that says
+// whether this lesson has questions (about half the demos link to one that does). The module's
+// question file, a few hundred KB, waits for the button. If a file does not load, the block
+// stays away or says so: it must never take the demo down with it.
+function __TestYourself({ href, accent }) {
+  const box = __useRef(null);
+  const [lesson, setLesson] = _useState(null);
+  const [qs, setQs] = _useState(null);       // null: not asked for yet
+  const [from, setFrom] = _useState(0);
+  const [open, setOpen] = _useState({});
+  const [state, setState] = _useState("");
+  __useEffect(() => {
+    if (!box.current || typeof IntersectionObserver === "undefined") return;
+    let alive = true;
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      fetch(`${_BASE}interview-manifest.json`).then((r) => (r.ok ? r.json() : null))
+        .then((m) => { const l = m && m.lessons.find((x) => x.href === href); if (alive && l && l.questions) setLesson(l); })
+        .catch(() => {});
+    }, { rootMargin: "400px" });
+    io.observe(box.current);
+    return () => { alive = false; io.disconnect(); };
+  }, [href]);
+  const load = () => {
+    setState("LOADING");
+    fetch(`${_BASE}interview/${lesson.module}.json`).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then((j) => {
+        // Two short ones, then one that needs a paragraph; the long derivations stay on the lesson.
+        const mine = j.questions.filter((q) => q.lesson === lesson.lesson);
+        const quick = mine.filter((q) => q.tier === "quick"), std = mine.filter((q) => q.tier === "standard");
+        const out = [];
+        while (quick.length || std.length) out.push(...quick.splice(0, 2), ...std.splice(0, 1));
+        setQs(out); setState("");
+      })
+      .catch(() => setState("COULD NOT LOAD THE QUESTIONS. TRY AGAIN."));
+  };
+  const btn = { padding: "12px 20px", border: `1px solid ${accent}`, borderRadius: 4, color: "var(--white)", background: "rgba(59,130,246,0.10)", cursor: "pointer" };
+  return (
+    <div ref={box}>
+      {lesson && (
+        <div style={{ marginTop: 30, paddingTop: 26, borderTop: "1px solid var(--border)" }}>
+          <MonoLabel color={accent}>// TEST YOURSELF</MonoLabel>
+          <p className="t-body" style={{ color: "var(--muted)", fontSize: 15, lineHeight: 1.6, margin: "12px 0 16px" }}>
+            Interview questions from the lesson{" "}
+            <a href={`${_BASE}${lesson.href}#interview`} style={{ color: "var(--blue-lt)" }}>{lesson.title}</a>.
+            Say your answer out loud before you open one.
+          </p>
+          {!qs && <button type="button" className="t-mono-s" onClick={load} disabled={state === "LOADING"} style={btn}>{state === "LOADING" ? "LOADING" : "SHOW 3 QUESTIONS"}</button>}
+          {state && state !== "LOADING" && <div role="status" className="t-mono-s" style={{ color: "#fbbf24", marginTop: 12 }}>{state}</div>}
+          {qs && qs.slice(from, from + 3).map((q) => (
+            <div key={q.id} style={{ borderBottom: "1px solid var(--border)", padding: "14px 0" }}>
+              <button type="button" aria-expanded={!!open[q.id]} onClick={() => setOpen((o) => ({ ...o, [q.id]: !o[q.id] }))} className="t-body"
+                style={{ display: "flex", gap: 12, alignItems: "baseline", width: "100%", textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", color: "var(--white)", fontSize: 16, lineHeight: 1.55 }}>
+                <span aria-hidden="true" className="t-mono-s" style={{ color: accent }}>{open[q.id] ? "–" : "+"}</span>
+                <span style={{ minWidth: 0 }}>{q.q}</span>
+              </button>
+              {open[q.id] && <div className="t-body" style={{ color: "var(--muted)", fontSize: 15, lineHeight: 1.65, whiteSpace: "pre-wrap", padding: "10px 0 0 22px", overflowWrap: "anywhere" }}>{q.a}</div>}
+            </div>
+          ))}
+          {qs && qs.length > 3 && (
+            <button type="button" className="t-mono-s" onClick={() => { setOpen({}); setFrom((f) => (f + 3 >= qs.length ? 0 : f + 3)); }} style={{ ...btn, marginTop: 16 }}>
+              {from + 3 >= qs.length ? "BACK TO THE FIRST 3" : "NEXT 3"}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Mount a demo once its fonts are in. Every demo and game ends with mountDemo(<App />).
+//
+// Canvas text uses whatever font is loaded at the moment it is drawn and is never repainted
+// when a web font arrives. Most demos draw once on mount, so on a first visit their labels
+// came out in Times, at different widths from the ones the layout was tuned for. Waiting is
+// capped at half a second; past that the monospace fallback in each font string is used.
+function mountDemo(app) {
+  const root = ReactDOM.createRoot(document.getElementById("root"));
+  let done = false;
+  const go = () => { if (!done) { done = true; root.render(app); } };
+  const faces = ['400 12px "JetBrains Mono"', '700 12px "JetBrains Mono"', '600 20px "Space Grotesk"', '700 20px "Space Grotesk"'];
+  if (!document.fonts || !document.fonts.load) return go();
+  Promise.all(faces.map((f) => document.fonts.load(f))).then(go, go);
+  setTimeout(go, 500);
 }
 
 // Small helper for explainer paragraphs
@@ -395,4 +525,4 @@ function DemoLI({ children, nested = false }) {
   );
 }
 
-Object.assign(window, { DemoLayout, DemoP, DemoUL, DemoLI });
+Object.assign(window, { mountDemo, DemoLayout, DemoP, DemoUL, DemoLI });

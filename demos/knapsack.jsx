@@ -70,7 +70,7 @@ function KnapsackDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "10px JetBrains Mono"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
 
     // table geometry
     const cols = C + 1, rows = Nit + 1;
@@ -82,7 +82,7 @@ function KnapsackDemo() {
     // max value for color
     const maxV = s.best || 1;
     // header
-    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("capacity →", tx + cols * cw / 2, ty - 14);
     ctx.save(); ctx.translate(tx - 40, ty + rows * chh / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("items →", 0, 0); ctx.restore();
     for (let c = 0; c <= C; c++) { ctx.fillStyle = "#64748b"; ctx.fillText(String(c), tx + c * cw + cw / 2, ty - 4); }
@@ -94,7 +94,7 @@ function KnapsackDemo() {
       ctx.fillStyle = isFilled ? `rgba(96,165,250,${0.08 + 0.5 * (s.dp[i][c] / maxV)})` : "rgba(30,41,59,0.4)";
       if (cur && cur.i === i && cur.c === c) ctx.fillStyle = "rgba(251,191,36,0.6)";
       ctx.fillRect(x + 1, y + 1, cw - 2, chh - 2);
-      if (isFilled) { ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono"; ctx.fillText(String(s.dp[i][c]), x + cw / 2, y + chh / 2); }
+      if (isFilled) { ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(String(s.dp[i][c]), x + cw / 2, y + chh / 2); }
     }
     // highlight the two source cells of the current fill
     if (cur) {
@@ -114,26 +114,25 @@ function KnapsackDemo() {
     // items list
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     const iy = ty + rows * chh + 28;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("ITEMS  (w = weight, v = value) · green = chosen at completion", tx - 50, iy - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ITEMS  (w = weight, v = value) · green = chosen at completion", tx - 50, iy - 6);
     s.items.forEach((it, idx) => {
       const x = tx - 50 + (idx % 5) * 96, y = iy + Math.floor(idx / 5) * 26;
       const chosen = done && s.chosen.has(idx);
       ctx.fillStyle = chosen ? "rgba(52,211,153,0.18)" : "rgba(148,163,184,0.08)";
       ctx.fillRect(x, y, 88, 20);
-      ctx.fillStyle = chosen ? "#34d399" : "#cbd5e1"; ctx.font = "10px JetBrains Mono";
+      ctx.fillStyle = chosen ? "#34d399" : "#cbd5e1"; ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText("#" + (idx + 1) + " w" + it.w + " v" + it.v, x + 6, y + 14);
     });
     // best value
     if (done) {
-      ctx.fillStyle = "#34d399"; ctx.font = "600 22px Space Grotesk, JetBrains Mono";
+      ctx.fillStyle = "#34d399"; ctx.font = "600 22px Space Grotesk, sans-serif";
       ctx.fillText("best value: " + s.best, tx - 50, iy + 26 * Math.ceil(Nit / 5) + 24);
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -224,5 +223,4 @@ function KnapsackDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<KnapsackDemo />);
+window.mountDemo(<KnapsackDemo />);

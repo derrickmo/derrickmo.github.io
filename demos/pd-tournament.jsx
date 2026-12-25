@@ -71,16 +71,16 @@ function PdTournamentDemo() {
     const maxT = Math.max(...totals, 3), bx = 96, bw = 150, rowH = 30, top = 40;
     order.forEach((idx, rank) => {
       const y = top + rank * rowH, s = STRATS[idx];
-      ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "11px JetBrains Mono"; ctx.textAlign = "right";
+      ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "right";
       ctx.fillText(s.name, bx - 8, y + 13);
       ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(bx, y, bw, 16);
       ctx.fillStyle = s.col; ctx.fillRect(bx, y, bw * (totals[idx] / maxT), 16);
-      ctx.fillStyle = "#fff"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "left";
+      ctx.fillStyle = "#fff"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
       ctx.fillText(totals[idx].toFixed(2), bx + bw + 6, y + 13);
     });
     // matchup matrix (right)
     const gx = 320, gy = 60, cell = 24;
-    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.textAlign = "left"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.textAlign = "left"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("SCORE vs OPPONENT", gx, 22);
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const v = M[i][j], t = Math.max(0, Math.min(1, (v - 0) / 5));
@@ -88,22 +88,22 @@ function PdTournamentDemo() {
       ctx.fillRect(gx + j * cell, gy + i * cell, cell - 1, cell - 1);
     }
     // labels (row strategy initials)
-    ctx.font = "8px JetBrains Mono"; ctx.textAlign = "right";
+    ctx.font = "8px JetBrains Mono, monospace"; ctx.textAlign = "right";
     for (let i = 0; i < n; i++) { ctx.fillStyle = STRATS[i].col; ctx.fillText(STRATS[i].name.slice(0, 4), gx - 3, gy + i * cell + 15); }
     ctx.save(); ctx.textAlign = "left";
     for (let j = 0; j < n; j++) { ctx.fillStyle = STRATS[j].col; ctx.translate(gx + j * cell + 16, gy - 4); ctx.rotate(-Math.PI / 4); ctx.fillText(STRATS[j].name.slice(0, 4), 0, 0); ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0); }
     ctx.restore();
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "left";
-    ctx.fillText("row = my strategy, col = opponent; greener = I score more", gx, gy + n * cell + 16);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left";
+    ctx.fillText("row = me, column = opponent", gx, gy + n * cell + 16);
+    ctx.fillText("greener = I score more", gx, gy + n * cell + 29);
     ctx.fillText("nice + reciprocal strategies rise to the top", 20, top + n * rowH + 18);
   }
 
   function handleRerun() { setSeed(s => s + 1); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     run();
   }, []);
   _useEffect(() => { run(); }, [seed, rounds, noise]);
@@ -188,5 +188,4 @@ function PdTournamentDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PdTournamentDemo />);
+window.mountDemo(<PdTournamentDemo />);

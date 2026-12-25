@@ -162,5 +162,4 @@ function DecodingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DecodingDemo />);
+window.mountDemo(<DecodingDemo />);

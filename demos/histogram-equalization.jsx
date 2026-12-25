@@ -79,7 +79,7 @@ function HistogramEqualizationDemo() {
     const hx = 30, hy = 230, hw = 230, hh = 110;
     const drawHist = (h, col, ox, label) => {
       const mx = Math.max(...h);
-      ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText(label, ox, hy - 6);
+      ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, ox, hy - 6);
       ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ox, hy, hw, hh);
       ctx.fillStyle = col; for (let i = 0; i < BINS; i++) { const bh = (h[i] / mx) * (hh - 4); ctx.fillRect(ox + i * (hw / BINS), hy + hh - bh, hw / BINS - 0.5, bh); }
     };
@@ -89,13 +89,12 @@ function HistogramEqualizationDemo() {
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
     for (let i = 0; i < BINS; i++) { const cx = 290 + i * (hw / BINS), cy = hy + hh - cdf[i] * (hh - 4); i ? ctx.lineTo(cx, cy) : ctx.moveTo(cx, cy); }
     ctx.stroke();
-    ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.font = "9px JetBrains Mono"; ctx.fillText("CDF = transfer curve", 290 + hw - 96, hy + 12);
+    ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("CDF = transfer curve", 290 + hw - 96, hy + 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { setTick(v => v + 1); draw(); }, [contrast, clip, seed]);
@@ -191,5 +190,4 @@ function HistogramEqualizationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HistogramEqualizationDemo />);
+window.mountDemo(<HistogramEqualizationDemo />);

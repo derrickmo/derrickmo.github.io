@@ -90,7 +90,7 @@ function RNNGatesDemo() {
     const inH = 80;
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
     ctx.strokeRect(padL, top, plotW, inH);
-    ctx.font = "10px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
     ctx.fillText("INPUT x_t", padL, top - 4);
     ctx.beginPath();
     for (let t = 0; t < xs.length; t++) {
@@ -105,7 +105,7 @@ function RNNGatesDemo() {
 
     // heatmap
     const hmTop = top + inH + 22, hmH = 170, rowH = hmH / HID;
-    ctx.font = "10px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
     const viewLabel = view === "forget" ? "FORGET f_t" : view === "input" ? "INPUT i_t" : view === "output" ? "OUTPUT o_t" : "CELL c_t";
     ctx.fillText("GATE: " + viewLabel, padL, hmTop - 5);
     ctx.strokeRect(padL, hmTop, plotW, hmH);
@@ -123,13 +123,13 @@ function RNNGatesDemo() {
         }
         ctx.fillRect(padL + t * cellW + 1, hmTop + h * rowH + 1, cellW - 2, rowH - 2);
       }
-      ctx.fillStyle = "#475569"; ctx.font = "9px JetBrains Mono";
+      ctx.fillStyle = "#475569"; ctx.font = "9px JetBrains Mono, monospace";
       ctx.fillText("h" + h, padL - 18, hmTop + h * rowH + rowH / 2 + 3);
     }
 
     // cell-state mean line plot
     const csTop = hmTop + hmH + 28, csH = 80;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("CELL STATE (mean of c_t)", padL, csTop - 4);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
     ctx.strokeRect(padL, csTop, plotW, csH);
@@ -146,9 +146,8 @@ function RNNGatesDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   }, [shape, view, seed]);
@@ -243,5 +242,4 @@ function RNNGatesDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RNNGatesDemo />);
+window.mountDemo(<RNNGatesDemo />);

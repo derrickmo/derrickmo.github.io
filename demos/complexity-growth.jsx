@@ -181,5 +181,4 @@ function ComplexityDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ComplexityDemo />);
+window.mountDemo(<ComplexityDemo />);

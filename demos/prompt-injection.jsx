@@ -282,5 +282,4 @@ function PromptInjectionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PromptInjectionDemo />);
+window.mountDemo(<PromptInjectionDemo />);

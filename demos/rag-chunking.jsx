@@ -104,9 +104,13 @@ function RagChunkingDemo() {
   const isMobile = useIsMobile ? useIsMobile() : false;
   const [queryId, setQueryId] = _useState("overlap");
   const [size, setSize] = _useState(18);
-  const [overlap, setOverlap] = _useState(0);
+  const [overlapWanted, setOverlap] = _useState(0);
   const [topK, setTopK] = _useState(2);
   const [sentenceAware, setSentenceAware] = _useState(false);
+
+  // Overlap has to be smaller than the chunk, or the window never moves on. It used to be let
+  // through, which cut one chunk per word and froze the page for a third of a second.
+  const overlapMax = Math.min(30, size - 2), overlap = Math.min(overlapWanted, overlapMax);
 
   const query = QUERIES.find(q => q.value === queryId);
   const [aStart, aEnd] = SENT_RANGE[query.ans];
@@ -133,15 +137,14 @@ function RagChunkingDemo() {
     const retrieved = topSet.has(idx);
     const rank = ranked.findIndex(r => r.i === idx) + 1;
     const simPct = (sims[idx] / maxSim) * 100;
-    const words = [];
-    for (let i = cs; i < ce; i++) {
-      const inAns = i >= aStart && i < aEnd;
-      words.push(
-        <span key={i} style={inAns ? { background: "rgba(52,211,153,0.22)", borderBottom: "2px solid #34d399", borderRadius: 2 } : null}>
-          {WORDS[i]}{i < ce - 1 ? " " : ""}
-        </span>
-      );
-    }
+    // Three runs of text: before the answer, the answer, after it.
+    const cutA = Math.max(cs, Math.min(ce, aStart)), cutB = Math.max(cutA, Math.min(ce, aEnd));
+    const run = (a, b) => WORDS.slice(a, b).join(" ");
+    const words = [
+      <React.Fragment key="a">{run(cs, cutA)}{cutA > cs && cutA < ce ? " " : ""}</React.Fragment>,
+      cutB > cutA && <span key="b" style={{ background: "rgba(52,211,153,0.22)", borderBottom: "2px solid #34d399", borderRadius: 2 }}>{run(cutA, cutB)}</span>,
+      <React.Fragment key="c">{cutB > cutA && cutB < ce ? " " : ""}{run(cutB, ce)}</React.Fragment>,
+    ];
     return (
       <div key={idx} style={{
         border: `1px solid ${retrieved ? "var(--blue-lt)" : "var(--border)"}`,
@@ -189,7 +192,7 @@ function RagChunkingDemo() {
         help="Pick a question. Each one is answered by a specific sentence in the document (the green span); the demo checks whether your chunking keeps that sentence intact and retrievable." />
       <Slider label="// CHUNK SIZE (words)" min={6} max={70} step={2} value={size} onChange={setSize}
         help="Max words per chunk. Small chunks slice facts across boundaries; large chunks bury the answer among unrelated sentences and dilute its similarity score. Watch the verdict flip as you sweep it." />
-      <Slider label="// OVERLAP (words)" min={0} max={30} step={2} value={overlap} onChange={setOverlap}
+      <Slider label="// OVERLAP (words)" min={0} max={overlapMax} step={2} value={overlap} onChange={setOverlap}
         help="How many words consecutive chunks share. Overlap lets a fact that straddles a boundary appear whole in at least one chunk, the cheapest fix for split answers. (In sentence-aware mode, any overlap > 0 repeats the previous sentence.)" />
       <Toggle label="// SENTENCE-AWARE" checked={sentenceAware} onChange={setSentenceAware}
         help="On: chunk on sentence boundaries so a sentence is never cut mid-fact (packing whole sentences up to the size limit). Off: a blind fixed word window that will happily split a sentence, and an answer, in two." />
@@ -271,5 +274,4 @@ function RagChunkingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<RagChunkingDemo />);
+window.mountDemo(<RagChunkingDemo />);

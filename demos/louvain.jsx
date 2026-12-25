@@ -1,5 +1,5 @@
 // demos/louvain.jsx — community detection by greedy modularity maximization
-// (Louvain local-moving phase).
+// (Louvain), moving single nodes first and then whole communities.
 //
 // Modularity Q measures how much more densely connected a partition's communities
 // are than you'd expect by chance:
@@ -57,6 +57,7 @@ function LouvainDemo() {
   const [Q, setQ] = _useState(0);
   const [nc, setNc] = _useState(0);
   const [done, setDone] = _useState(false);
+  const [phase, setPhase] = _useState(1);
 
   const gRef = _useRef(null), stRef = _useRef(null), spRef = _useRef(speed);
   _useEffect(() => { spRef.current = speed; }, [speed]);
@@ -64,19 +65,31 @@ function LouvainDemo() {
   function init() {
     const g = buildGraph(seed * 277 + 3, pout); gRef.current = g;
     const comm = Array.from({ length: g.N }, (_, i) => i);
-    stRef.current = { comm, cursor: 0, changedInPass: false, finished: false, last: -1 };
-    setQ(modularity(g, comm)); setNc(new Set(comm).size); setDone(false);
+    // units: what one step moves. Phase 1 moves single nodes; each later phase moves the
+    // communities found so far as blocks, which is Louvain's "collapse into super-nodes".
+    stRef.current = { comm, units: comm.map((i) => [i]), phase: 1, cursor: 0, changedInPass: false, finished: false, last: -1 };
+    setQ(modularity(g, comm)); setNc(new Set(comm).size); setDone(false); setPhase(1);
   }
 
   function step() {
     const g = gRef.current, st = stRef.current; if (st.finished) return true;
-    const i = st.cursor; const comm = st.comm;
-    const cands = new Set([comm[i]]); for (const j of g.A[i]) cands.add(comm[j]);
+    const unit = st.units[st.cursor], i = unit[0]; const comm = st.comm;
+    const put = (c) => { for (const u of unit) comm[u] = c; };
+    const cands = new Set([comm[i]]); for (const u of unit) for (const j of g.A[u]) cands.add(comm[j]);
     let bestC = comm[i], bestQ = -Infinity; const orig = comm[i];
-    for (const c of cands) { comm[i] = c; const q = modularity(g, comm); if (q > bestQ + 1e-12) { bestQ = q; bestC = c; } }
-    comm[i] = bestC; if (bestC !== orig) st.changedInPass = true; st.last = i;
+    for (const c of cands) { put(c); const q = modularity(g, comm); if (q > bestQ + 1e-12) { bestQ = q; bestC = c; } }
+    put(bestC); if (bestC !== orig) st.changedInPass = true; st.last = i;
     st.cursor++;
-    if (st.cursor >= g.N) { st.cursor = 0; if (!st.changedInPass) { st.finished = true; setDone(true); } st.changedInPass = false; }
+    if (st.cursor >= st.units.length) {
+      st.cursor = 0;
+      if (!st.changedInPass) {
+        const groups = new Map(); comm.forEach((c, u) => groups.set(c, [...(groups.get(c) || []), u]));
+        // Collapse and go again, until collapsing gives nothing smaller to move.
+        if (groups.size < st.units.length) { st.units = [...groups.values()]; st.phase++; setPhase(st.phase); }
+        else { st.finished = true; setDone(true); }
+      }
+      st.changedInPass = false;
+    }
     setQ(modularity(g, comm)); setNc(new Set(comm).size);
     return st.finished;
   }
@@ -126,7 +139,7 @@ function LouvainDemo() {
         <StatReadout label="MODULARITY Q" value={Q.toFixed(3)} accent={Q > 0.3 ? "#34d399" : "#fbbf24"} />
         <StatReadout label="COMMUNITIES" value={nc} accent="var(--violet-lt)" />
         <StatReadout label="TRUE COMMUNITIES" value={3} accent="var(--dim)" />
-        <StatReadout label="STATUS" value={done ? "CONVERGED" : "MERGING"} accent={done ? "#34d399" : "#fbbf24"} />
+        <StatReadout label="STATUS" value={done ? "CONVERGED" : phase === 1 ? "MOVING NODES" : "MOVING GROUPS"} accent={done ? "#34d399" : "#fbbf24"} />
       </div>
     </ControlGroup>
   );
@@ -148,13 +161,15 @@ function LouvainDemo() {
           raises Q the most.
         </DemoLI>
         <DemoLI>
-          Watch the colors coalesce into the three planted clusters and Q climb toward
-          its peak.
+          When no single node wants to move, each community becomes one block and the
+          moves start again with whole blocks. Watch the last few groups merge into the
+          three planted clusters.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        This is the local-moving heart of the <b>Louvain</b> method. The full version
-        then collapses each community into a super-node and repeats. The catch lives in
+        That second phase is what the <b>Louvain</b> method adds. At the starting settings
+        single-node moves get stuck at six groups, because no one node can leave a small
+        group without lowering Q, and moving blocks takes it to three. The catch lives in
         the <b>inter-community edge</b> slider: with few cross-edges the clusters pop
         out cleanly, but as you blur them modularity flattens and the algorithm starts
         merging real groups or splitting them. There is no ground-truth label to appeal
@@ -195,5 +210,4 @@ function LouvainDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<LouvainDemo />);
+window.mountDemo(<LouvainDemo />);

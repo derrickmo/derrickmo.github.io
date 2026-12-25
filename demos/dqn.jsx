@@ -180,7 +180,7 @@ function DQNDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const s = st.current;
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     // ── top: Q(s,a) curves over the state line ──
     const topY = 34, topH = 158;
@@ -253,9 +253,8 @@ function DQNDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -264,7 +263,11 @@ function DQNDemo() {
     if (!running) return;
     const loop = (now) => {
       const interval = 1000 / speed;
-      if (now - lastRef.current >= interval) { lastRef.current = now; step(); force(x => x + 1); }
+      if (now - lastRef.current >= interval) {
+        // More than one step per frame above 60 a second, or the top half of SPEED does nothing.
+        const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) / interval)));
+        lastRef.current = now; for (let i = 0; i < n; i++) step(); force(x => x + 1);
+      }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
@@ -376,5 +379,4 @@ function DQNDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DQNDemo />);
+window.mountDemo(<DQNDemo />);

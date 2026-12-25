@@ -111,7 +111,7 @@ function DatasetDistillationDemo() {
   // one GD step on synthetic point coordinates via central finite differences
   function gdStep() {
     const st = S.current, Xs = st.Xs.map(p => p.slice()), ys = st.ys;
-    const eps = 1e-3, lr = 0.6;
+    const eps = 1e-3;
     const grad = Xs.map(() => [0, 0]);
     for (let i = 0; i < Xs.length; i++) {
       for (let d = 0; d < 2; d++) {
@@ -122,11 +122,18 @@ function DatasetDistillationDemo() {
         grad[i][d] = (lp - lm) / (2 * eps);
       }
     }
-    for (let i = 0; i < Xs.length; i++) for (let d = 0; d < 2; d++) {
-      Xs[i][d] = Math.max(0.02, Math.min(0.98, Xs[i][d] - lr * grad[i][d]));
+    // Backtracking: halve the step until the loss really drops, then let it grow again. The
+    // surface is steep where two points nearly touch, and one fixed step size threw the points
+    // into the corners, more often the more of them there were.
+    const before = lossOf(Xs, ys);
+    let lr = Math.min(0.6, (st.lr || 0.1) * 1.6), next = Xs;
+    for (let t = 0; t < 12; t++, lr /= 2) {
+      const cand = Xs.map((p, i) => p.map((v, d) => Math.max(0.02, Math.min(0.98, v - lr * grad[i][d]))));
+      if (lossOf(cand, ys) < before) { next = cand; break; }
     }
-    const mtr = metrics(Xs, ys);
-    st.Xs = Xs; st.step++; st.acc = mtr.acc; st.loss = mtr.loss;
+    st.lr = lr;
+    const mtr = metrics(next, ys);
+    st.Xs = next; st.step++; st.acc = mtr.acc; st.loss = mtr.loss;
   }
 
   _useEffect(() => {
@@ -146,7 +153,7 @@ function DatasetDistillationDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = S.current; if (!st.Xt.length) return;
     const pad = 24, plot = H - 56;
     const PX = (x) => pad + x * (W - 2 * pad);
@@ -183,9 +190,8 @@ function DatasetDistillationDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -286,5 +292,4 @@ function DatasetDistillationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DatasetDistillationDemo />);
+window.mountDemo(<DatasetDistillationDemo />);

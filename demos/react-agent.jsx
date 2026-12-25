@@ -215,5 +215,4 @@ function ReactAgentDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ReactAgentDemo />);
+window.mountDemo(<ReactAgentDemo />);

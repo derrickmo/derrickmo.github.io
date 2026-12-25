@@ -185,5 +185,4 @@ function MatmulDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MatmulDemo />);
+window.mountDemo(<MatmulDemo />);

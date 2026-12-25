@@ -101,7 +101,7 @@ function PolicyGradientDemo() {
 
     // ── Top panel: policy + reward curve over actions ──
     const topY = 30, topH = 200;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("ACTION SPACE  ·  policy pdf (yellow) and reward landscape (violet)", PAD, topY - 8);
     ctx.strokeStyle = "rgba(96,165,250,0.18)";
     ctx.strokeRect(PAD, topY, W - 2 * PAD, topH);
@@ -136,7 +136,7 @@ function PolicyGradientDemo() {
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
     ctx.beginPath(); ctx.moveTo(xOf(target), topY); ctx.lineTo(xOf(target), topY + topH); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("target=" + target.toFixed(2), xOf(target) + 4, topY + 12);
 
     // mu marker
@@ -190,9 +190,8 @@ function PolicyGradientDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -304,5 +303,4 @@ function PolicyGradientDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PolicyGradientDemo />);
+window.mountDemo(<PolicyGradientDemo />);

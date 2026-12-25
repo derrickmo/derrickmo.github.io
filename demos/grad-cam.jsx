@@ -254,9 +254,8 @@ function GradCamDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     rand = rng(17);
     dataRef.current = { train: Array.from({ length: 700 }, sample), test: Array.from({ length: 150 }, sample) };
     curRef.current = sample();
@@ -362,5 +361,4 @@ function GradCamDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GradCamDemo />);
+window.mountDemo(<GradCamDemo />);

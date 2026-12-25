@@ -132,17 +132,16 @@ function ConjugateUpdatingDemo() {
     const rec = recentRef.current.slice(-Math.floor((x1 - x0) / gap));
     rec.forEach((x, i) => {
       const px = x0 + i * gap, py = botY + 50;
-      if (famRef.current === "beta") { ctx.fillStyle = x ? "#60a5fa" : "#475569"; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#0a0e1a"; ctx.font = "8px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(x ? "H" : "T", px, py + 3); ctx.textAlign = "left"; }
-      else { ctx.fillStyle = "rgba(96,165,250,0.85)"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(F.obsLabel(x), px + 4, py + 3); ctx.textAlign = "left"; }
+      if (famRef.current === "beta") { ctx.fillStyle = x ? "#60a5fa" : "#475569"; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#0a0e1a"; ctx.font = "8px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(x ? "H" : "T", px, py + 3); ctx.textAlign = "left"; }
+      else { ctx.fillStyle = "rgba(96,165,250,0.85)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(F.obsLabel(x), px + 4, py + 3); ctx.textAlign = "left"; }
     });
   }
 
   function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     resetRun();
   }, []);
   _useEffect(() => { famRef.current = fam; setRunning(false); const F = FAMILIES[fam]; setTrueVal(F.trueDefault); trueRef.current = F.trueDefault; resetRun(); }, [fam]);
@@ -270,5 +269,4 @@ function ConjugateUpdatingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ConjugateUpdatingDemo />);
+window.mountDemo(<ConjugateUpdatingDemo />);

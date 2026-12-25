@@ -3,42 +3,94 @@
 
 const { useState: _useState } = React;
 
-// ─── Help superscript (hover tooltip describing a parameter) ──
-function HelpTip({ text }) {
-  if (!text) return null;
-  return (
-    <sup title={text} role="img" aria-label={"Help: " + text}
-      style={{ marginLeft: 5, cursor: "help", color: "var(--blue-lt)", fontSize: 8.5, fontWeight: 700, border: "1px solid var(--border)", borderRadius: 999, padding: "1px 4px", verticalAlign: "super", lineHeight: 1, userSelect: "none" }}>?</sup>
+// ─── Help ("?" beside a parameter) ───────────────────────────
+// This was a <sup title="...">, so the explanation of every parameter on the site was
+// reachable only by hovering a mouse: not by touch, and not from a keyboard. It is now a
+// real button that opens the text in place. The title stays, so hovering still works.
+//
+// useHelp returns the two halves separately because the button sits beside the label
+// while the text belongs on its own line below it.
+function useHelp(text, label) {
+  const [open, setOpen] = _useState(false);
+  const id = React.useId();
+  if (!text) return { tip: null, note: null };
+  const tip = (
+    <button type="button" data-dm-help="" title={open ? undefined : text}
+      aria-label={"Help: " + (typeof label === "string" ? label : "this control")}
+      aria-expanded={open} aria-controls={id}
+      onClick={() => setOpen((v) => !v)}
+      style={{ position: "relative", margin: "-6px 0 -6px 1px", padding: 6, border: 0, background: "none", cursor: "help", lineHeight: 1, flex: "0 0 auto" }}>
+      <span aria-hidden="true" style={{ display: "inline-block", minWidth: 7, textAlign: "center", color: open ? "var(--white)" : "var(--blue-lt)", background: open ? "rgba(59,130,246,0.35)" : "transparent", fontFamily: "var(--f-mono)", fontSize: 9, fontWeight: 700, border: "1px solid var(--border)", borderRadius: 999, padding: "2px 4px" }}>?</span>
+    </button>
   );
+  const note = (
+    <span id={id} hidden={!open} className="t-body"
+      style={{ display: open ? "block" : "none", fontSize: 13, lineHeight: 1.5, color: "var(--white)", opacity: 0.85, borderLeft: "2px solid var(--blue-lt)", paddingLeft: 10 }}>{text}</span>
+  );
+  return { tip, note };
 }
+
+// Round a value to the precision its own slider can produce. Sliders printed the raw
+// float, so stepping by 0.01 showed "0.18000000000000002".
+function __stepValue(value, step, min) {
+  if (typeof value !== "number" || !isFinite(value)) return value;
+  const dec = (n) => { const m = /(?:\.(\d+))?(?:e-(\d+))?$/.exec(String(n)); return (m[1] || "").length + (+m[2] || 0); };
+  return String(+value.toFixed(Math.min(12, Math.max(dec(step), dec(min)))));
+}
+
+// ─── Repeatable random draws ──────────────────────────────────
+// A drop-in for Math.random for demos that build a data set. Call restart() at the top of
+// the generator and the same draws come back, so moving a slider changes only what the
+// slider controls. Without it the data was re-drawn on every move and the reader could not
+// tell the effect of the parameter from the luck of the new sample. next() is for the
+// "new data" button.
+window.repeatableRandom = function repeatableRandom(seed = 1) {
+  let a = 0;
+  const rand = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  rand.restart = () => { a = Math.imul(seed, 7919); };
+  rand.next = () => { seed++; rand.restart(); };
+  rand.restart();
+  return rand;
+};
 
 // ─── Slider ───────────────────────────────────────────────────
 function Slider({ label, min, max, step = 1, value, onChange, suffix = "", tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  const { tip, note } = useHelp(help, label);
+  const id = React.useId();
   return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}<HelpTip text={help} /></span>
-        <span className="t-mono" style={{ color: accent, fontSize: 13 }}>{value}{suffix}</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ display: "inline-flex", alignItems: "center" }}>
+          <label htmlFor={id} className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</label>{tip}
+        </span>
+        <span className="t-mono" style={{ color: accent, fontSize: 13 }}>{__stepValue(value, step, min)}{suffix}</span>
       </span>
-      <input type="range" min={min} max={max} step={step} value={value}
+      {note}
+      <input id={id} type="range" min={min} max={max} step={step} value={value}
         onChange={e => onChange(parseFloat(e.target.value))}
         style={{ width: "100%", accentColor: accent, cursor: "pointer" }} />
-    </label>
+    </div>
   );
 }
 
 // ─── Segmented control ────────────────────────────────────────
 function SegmentedControl({ label, options, value, onChange, tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  const { tip, note } = useHelp(help, label);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {label && <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}<HelpTip text={help} /></span>}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, border: "1px solid var(--border)", borderRadius: "var(--r-md)", padding: 4 }}>
+      {label && (
+        <span style={{ display: "inline-flex", alignItems: "center" }}>
+          <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</span>{tip}
+        </span>
+      )}
+      {note}
+      <div role="group" aria-label={typeof label === "string" ? label : undefined} style={{ display: "flex", flexWrap: "wrap", gap: 6, border: "1px solid var(--border)", borderRadius: "var(--r-md)", padding: 4 }}>
         {options.map(o => {
           const active = o.value === value;
           return (
-            <button key={o.value} onClick={() => onChange(o.value)}
+            <button key={o.value} onClick={() => onChange(o.value)} aria-pressed={active}
               className="t-mono-s"
               style={{
                 flex: "1 1 auto", padding: "8px 10px", borderRadius: 4,
@@ -60,24 +112,33 @@ function SegmentedControl({ label, options, value, onChange, tone = "blue", help
 // ─── Toggle ───────────────────────────────────────────────────
 function Toggle({ label, checked, onChange, tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  const { tip, note } = useHelp(help, label);
   return (
-    <button onClick={() => onChange(!checked)}
-      style={{
-        display: "flex", alignItems: "center", justifyContent: "space-between",
-        gap: 12, padding: "10px 12px", borderRadius: "var(--r-md)", cursor: "pointer",
-        border: "1px solid var(--border)", background: "rgba(13,24,52,0.4)", width: "100%",
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{
+        display: "flex", alignItems: "center", borderRadius: "var(--r-md)",
+        border: "1px solid var(--border)", background: "rgba(13,24,52,0.4)", paddingRight: tip ? 6 : 0,
       }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}<HelpTip text={help} /></span>
-      <span style={{
-        width: 38, height: 20, borderRadius: 999, position: "relative",
-        background: checked ? accent : "var(--dim)", transition: "background .2s", flexShrink: 0,
-      }}>
-        <span style={{
-          position: "absolute", top: 2, left: checked ? 20 : 2, width: 16, height: 16,
-          borderRadius: 999, background: "var(--bg-deep)", transition: "left .2s",
-        }} />
-      </span>
-    </button>
+        <button role="switch" aria-checked={!!checked} onClick={() => onChange(!checked)}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            gap: 12, padding: "10px 12px", cursor: "pointer", border: 0, background: "none", flex: "1 1 auto", minWidth: 0,
+          }}>
+          <span className="t-mono-s" style={{ color: "var(--muted)", textAlign: "left" }}>{label}</span>
+          <span style={{
+            width: 38, height: 20, borderRadius: 999, position: "relative",
+            background: checked ? accent : "var(--dim)", transition: "background .2s", flexShrink: 0,
+          }}>
+            <span style={{
+              position: "absolute", top: 2, left: checked ? 20 : 2, width: 16, height: 16,
+              borderRadius: 999, background: "var(--bg-deep)", transition: "left .2s",
+            }} />
+          </span>
+        </button>
+        {tip}
+      </div>
+      {note}
+    </div>
   );
 }
 
@@ -100,33 +161,81 @@ function DemoButton({ onClick, children, tone = "blue", primary = false, disable
   );
 }
 
-// ─── Stat readout ─────────────────────────────────────────────
-// ─── fitCanvas ────────────────────────────────────────────────
-// Size a canvas's BACKING STORE to the pixels it will actually occupy, and return a
-// context scaled so the demo keeps drawing in its own logical W x H coordinates.
+// ─── Canvas sizing ────────────────────────────────────────────
+// The two ways a demo sizes its canvas. Both keep the figure's proportions, which is the
+// part that used to break: demos set a fixed width AND a fixed height in CSS, the stage
+// then capped only the width, and on a phone two thirds of the figures on the site were
+// squashed sideways by 1.4x to 1.9x. Circles were ellipses and slopes were wrong.
 //
-// Nine demos rendered a small buffer and let CSS stretch it - dtw was a 210px buffer
-// shown at 338px, a 1.61x stretch, and the graph demos were at 1.51x. That is soft on
-// an ordinary 1x display, before device pixel ratio enters into it at all. This fixes
-// both at once: the scale factor is (occupied CSS width / logical width) x dpr.
+// sizeCanvas(cv, W, H) -- call once from the mount effect, keep the return value as the
+//   dpr for setTransform. For demos that draw in W x H coordinates at a fixed scale.
+// fitCanvas(cv, W, H)  -- call at the top of every draw, returns a scaled context. For
+//   demos whose displayed width comes from their own CSS.
 //
-// Height is set from the measured width and the logical aspect ratio, so a demo's
-// existing `maxWidth: "100%"` responsiveness still governs the layout.
+// Neither may set a CSS height in pixels. `npm run sweep` fails on a squashed canvas.
+const MAX_FIGURE_SCALE = 1.4;   // a 540px figure fills the 758px stage
+window.sizeCanvas = function sizeCanvas(cv, W, H) {
+  if (!cv) return 1;
+  const dpr = window.devicePixelRatio || 1;
+  const stage = cv.closest("[data-dm-stage]");
+  // Several canvases on one stage are laid out side by side, so growing them would push
+  // them onto separate rows. Those keep their own size.
+  const grow = stage && stage.querySelectorAll("canvas").length === 1 ? MAX_FIGURE_SCALE : 1;
+  // Grow to fill the stage, but not past the height of the window, and never below W.
+  const cap = Math.min(W * grow, Math.max(W, window.innerHeight * 0.78 * W / H));
+  const room = stage ? stage.clientWidth - 32 : cap;
+  const ratio = Math.min(3, Math.max(1, Math.min(cap, room) / W) * dpr);
+  cv.width = Math.round(W * ratio); cv.height = Math.round(H * ratio);
+  cv.style.width = Math.round(cap) + "px";
+  cv.style.maxWidth = "100%";
+  cv.style.height = "auto";
+  cv.style.setProperty("--dm-w", W + "px");
+  return ratio;
+};
+
 window.fitCanvas = function fitCanvas(cv, W, H) {
   if (!cv) return null;
   const dpr = window.devicePixelRatio || 1;
   const cssW = cv.getBoundingClientRect().width || W;
-  cv.style.height = (cssW * H / W) + "px";
-  const s = Math.max(1, cssW / W) * dpr;
+  const s = Math.min(4, Math.max(1, cssW / W) * dpr);
   const bw = Math.round(W * s), bh = Math.round(H * s);
   // Assigning width/height CLEARS the canvas, so only do it when it actually changed -
   // otherwise every frame wipes itself and demos that draw incrementally break.
-  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  if (cv.width !== bw || cv.height !== bh) {
+    cv.width = bw; cv.height = bh;
+    cv.style.height = "auto";
+    cv.style.setProperty("--dm-w", W + "px");
+  }
   const ctx = cv.getContext("2d");
   ctx.setTransform(s, 0, 0, s, 0, 0);
   return ctx;
 };
 
+// ─── Edge weights on a drawn graph ────────────────────────────
+// Weights used to be printed at each edge's midpoint, so two edges that cross near the
+// middle printed one number on top of the other. This slides each label along its own edge
+// until it is clear of the labels already placed and of the nodes, and backs it with the
+// figure's background so the line does not run through the digits.
+// items: [{ a, b, text, color }] with a and b as {x, y}; nodes: [{ x, y }].
+window.drawEdgeLabels = function drawEdgeLabels(ctx, items, nodes = [], bg = "#0b1530", px = 9) {
+  const placed = [];
+  ctx.save();
+  ctx.font = px + "px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const { a, b, text, color } of items) {
+    const at = (t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const crowd = (p) => placed.filter((q) => Math.abs(q.x - p.x) < px * 1.7 && Math.abs(q.y - p.y) < px * 1.2).length
+      + nodes.filter((n) => Math.hypot(n.x - p.x, n.y - p.y) < px + 7).length;
+    let best = at(0.5), bc = crowd(best);
+    for (const t of [0.42, 0.58, 0.35, 0.65, 0.28, 0.72]) { if (!bc) break; const p = at(t), c = crowd(p); if (c < bc) { best = p; bc = c; } }
+    placed.push(best);
+    const w = ctx.measureText(String(text)).width + 3;
+    ctx.fillStyle = bg; ctx.fillRect(best.x - w / 2, best.y - px * 0.6, w, px * 1.2);
+    ctx.fillStyle = color; ctx.fillText(text, best.x, best.y + 0.5);
+  }
+  ctx.restore();
+};
+
+// ─── Stat readout ─────────────────────────────────────────────
 function StatReadout({ label, value, accent = "var(--blue-lt)" }) {
   return (
     // data-dm-stat is how DemoLayout's live region finds these. The label and value

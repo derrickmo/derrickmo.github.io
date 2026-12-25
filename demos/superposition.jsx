@@ -100,11 +100,12 @@ function SuperpositionDemo() {
       const t = imp[i] / (imp[0] || 1);
       ctx.strokeStyle = ImportanceColor(t); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
       ctx.fillStyle = ImportanceColor(t); ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "9px JetBrains Mono"; ctx.fillText(String(i), ex + 5, ey);
+      // A dropped feature has no direction; numbering them all would pile labels on the origin.
+      if (nrm > 0.12) { ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(String(i), ex + 5, ey); }
     }
     // right: W^T W interference matrix
     const gx = 330, gy = 60, cell = Math.min(28, 170 / f);
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("INTERFERENCE  W^T W", gx, 44);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("INTERFERENCE  W^T W", gx, 44);
     for (let i = 0; i < f; i++) for (let j = 0; j < f; j++) {
       let v = 0; for (let d = 0; d < D; d++) v += Wm[d][i] * Wm[d][j];
       const x = gx + j * cell, y = gy + i * cell;
@@ -112,9 +113,9 @@ function SuperpositionDemo() {
       else { const a = Math.min(0.85, Math.abs(v) * 2.2); ctx.fillStyle = v >= 0 ? `rgba(251,191,36,${a})` : `rgba(96,165,250,${a})`; }
       ctx.fillRect(x, y, cell - 1, cell - 1);
     }
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono";
-    ctx.fillText("diagonal = how strongly a feature is stored", gx, gy + f * cell + 16);
-    ctx.fillText("off-diagonal = interference between features", gx, gy + f * cell + 30);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace";
+    ctx.fillText("diagonal = feature strength", gx, gy + f * cell + 16);
+    ctx.fillText("off-diagonal = interference", gx, gy + f * cell + 30);
     // metric: avg off-diagonal interference
     let off = 0, cnt = 0; for (let i = 0; i < f; i++) for (let j = 0; j < f; j++) if (i !== j) { let v = 0; for (let d = 0; d < D; d++) v += Wm[d][i] * Wm[d][j]; off += Math.abs(v); cnt++; }
     metricRef.current = { represented, off: cnt ? off / cnt : 0 };
@@ -123,9 +124,8 @@ function SuperpositionDemo() {
   function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     reinit();
   }, []);
   _useEffect(() => { Fref.current = F; reinit(); }, [F]);
@@ -233,5 +233,4 @@ function SuperpositionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SuperpositionDemo />);
+window.mountDemo(<SuperpositionDemo />);

@@ -306,9 +306,8 @@ function GANDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [tick, steps]);
@@ -407,5 +406,4 @@ function GANDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GANDemo />);
+window.mountDemo(<GANDemo />);

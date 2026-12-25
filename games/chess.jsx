@@ -164,7 +164,7 @@ function ChessDemo() {
   const stage = (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
       <div className="t-mono" style={{ color: over ? (s.turn === "w" ? "#f87171" : "#34d399") : checked ? "#fbbf24" : "var(--blue-lt)", fontSize: 14 }}>{status}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 42px)", gridTemplateRows: "repeat(8, 42px)", border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
+      <div style={{ display: "grid", width: 338, maxWidth: "100%", gridTemplateColumns: "repeat(8, 1fr)", border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
         {s.board.map((p, i) => {
           const r = R(i), c = C(i), light = (r + c) % 2 === 0;
           const isSel = sel === i, isTarget = targets.includes(i);
@@ -172,7 +172,7 @@ function ChessDemo() {
           if (isSel) bg = "rgba(251,191,36,0.35)";
           return (
             <button key={i} onClick={() => clickSquare(i)}
-              style={{ width: 42, height: 42, padding: 0, border: "none", background: bg, cursor: (over || s.turn !== "w") ? "default" : "pointer", position: "relative", fontSize: 28, lineHeight: "42px", color: colorOf(p) === "w" ? "#eaf0ff" : "#c084fc", textShadow: colorOf(p) === "w" ? "0 1px 2px rgba(0,0,0,0.6)" : "none" }}>
+              style={{ width: "100%", aspectRatio: "1", padding: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: bg, cursor: (over || s.turn !== "w") ? "default" : "pointer", position: "relative", fontSize: 28, lineHeight: 1, color: colorOf(p) === "w" ? "#eaf0ff" : "#c084fc", textShadow: colorOf(p) === "w" ? "0 1px 2px rgba(0,0,0,0.6)" : "none" }}>
               {p ? GLYPH[p] : ""}
               {isTarget && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><span style={{ width: p ? 38 : 12, height: p ? 38 : 12, borderRadius: 999, border: p ? "2px solid rgba(52,211,153,0.8)" : "none", background: p ? "transparent" : "rgba(52,211,153,0.7)" }} /></span>}
             </button>
@@ -253,5 +253,4 @@ function ChessDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ChessDemo />);
+window.mountDemo(<ChessDemo />);

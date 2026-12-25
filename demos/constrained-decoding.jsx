@@ -107,13 +107,13 @@ function ConstrainedDecodingDemo() {
     ctx.textBaseline = "alphabetic";
 
     const drawStream = (label, stream, y) => {
-      ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
       ctx.fillText(label, 20, y);
       let badge = stream.broken ? "✗ parse error" : stream.done ? "✓ valid JSON" : "…";
       ctx.fillStyle = stream.broken ? "#f87171" : stream.done ? "#34d399" : "#64748b";
       ctx.fillText(badge, W - 110, y);
       // tokens
-      ctx.font = "13px JetBrains Mono";
+      ctx.font = "13px JetBrains Mono, monospace";
       let x = 20; const ty = y + 22;
       stream.toks.forEach(t => {
         const txt = VOCAB[t.i];
@@ -129,8 +129,8 @@ function ConstrainedDecodingDemo() {
     // ── token palette at the constrained stream's current stage ──
     const stage = Math.min(s.con.stage, NSTAGE - 1);
     const valid = new Set(STAGE_VALID[stage]);
-    ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`NEXT-TOKEN DISTRIBUTION  ·  ${STAGE_LABEL[stage]}  ·  green = grammar-valid (constrained keeps only these)`, 20, 148);
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
+    ctx.fillText(`NEXT-TOKEN DISTRIBUTION  ·  ${STAGE_LABEL[stage]}  ·  green = grammar-valid`, 20, 148);
     const cols = 7, cw = (W - 40) / cols, ch = 30, gy = 162, barMax = 40;
     VOCAB.forEach((tok, i) => {
       const r = Math.floor(i / cols), c = i % cols;
@@ -143,21 +143,21 @@ function ConstrainedDecodingDemo() {
       // token cell
       ctx.strokeStyle = ok ? "#34d399" : "rgba(148,163,184,0.25)"; ctx.lineWidth = ok ? 1.5 : 1;
       ctx.strokeRect(cx + 2, cy + barMax + 2, cw - 8, ch - 4);
-      ctx.fillStyle = ok ? "#e2e8f0" : "#64748b"; ctx.font = "10px JetBrains Mono";
+      ctx.fillStyle = ok ? "#e2e8f0" : "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
       const txt = tok.length > 7 ? tok.slice(0, 7) : tok;
       ctx.fillText(txt, cx + 7, cy + barMax + ch / 2 + 5);
     });
 
     // ── validity tally ──
     const tY = 340, tH = H - tY - 16, tX = 20, tW = W - 40;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`VALID-JSON RATE over ${s.gens} completed generations`, tX, tY - 8);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(tX, tY, tW, tH);
     const unRate = s.gens ? s.validUn / s.gens : 0;
     const bar = (yy, label, rate, color) => {
-      const bw = (tW - 120) * rate;
+      const bw = (tW - 160) * rate;
       ctx.fillStyle = color; ctx.fillRect(tX + 110, yy, bw, 20);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText(label, tX + 8, yy + 14);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, tX + 8, yy + 14);
       ctx.fillStyle = "#e2e8f0"; ctx.fillText((rate * 100).toFixed(0) + "%", tX + 114 + bw + 6, yy + 14);
     };
     bar(tY + 22, "unconstrained", unRate, "rgba(248,113,113,0.8)");
@@ -165,9 +165,8 @@ function ConstrainedDecodingDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
     // eslint-disable-next-line
   });
@@ -287,5 +286,4 @@ function ConstrainedDecodingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ConstrainedDecodingDemo />);
+window.mountDemo(<ConstrainedDecodingDemo />);

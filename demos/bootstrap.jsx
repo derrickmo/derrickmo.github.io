@@ -227,5 +227,4 @@ function BootstrapDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BootstrapDemo />);
+window.mountDemo(<BootstrapDemo />);

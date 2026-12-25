@@ -132,9 +132,8 @@ function SparseAutoencoderDemo() {
   function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     init();
   }, []);
   _useEffect(() => { GRef.current = G; HRef.current = Hdict; rngRef.current = mulberry32(seed); setRunning(false); init(); }, [G, Hdict, seed]);
@@ -246,5 +245,4 @@ function SparseAutoencoderDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SparseAutoencoderDemo />);
+window.mountDemo(<SparseAutoencoderDemo />);

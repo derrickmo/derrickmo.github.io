@@ -64,7 +64,7 @@ function GAEDemo() {
   }, [critErr, sigma, gamma, L, pat]);
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
 
@@ -201,5 +201,4 @@ function GAEDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GAEDemo />);
+window.mountDemo(<GAEDemo />);

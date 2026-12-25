@@ -38,22 +38,22 @@ function ChannelCapacityDemo() {
     const edge = (x1, y1, x2, y2, prob, flip) => {
       ctx.strokeStyle = flip ? `rgba(248,113,113,${0.25 + prob})` : `rgba(96,165,250,${0.25 + prob})`;
       ctx.lineWidth = 1 + prob * 5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      ctx.fillStyle = flip ? "rgba(248,113,113,0.9)" : "rgba(96,165,250,0.8)"; ctx.font = "9px JetBrains Mono";
+      ctx.fillStyle = flip ? "rgba(248,113,113,0.9)" : "rgba(96,165,250,0.8)"; ctx.font = "9px JetBrains Mono, monospace";
       ctx.fillText(prob.toFixed(2), (x1 + x2) / 2 - 8, (y1 + y2) / 2 - 4 + (flip ? 12 : -4));
     };
     edge(ix, oy0, ox, oy0, 1 - p, false); edge(ix, oy0, ox, oy1, p, true);
     edge(ix, oy1, ox, oy1, 1 - p, false); edge(ix, oy1, ox, oy0, p, true);
-    const node = (x, y, r, lab, col) => { ctx.fillStyle = "#0a0e1a"; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = "#fff"; ctx.font = "12px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(lab, x, y + 4); ctx.textAlign = "left"; };
+    const node = (x, y, r, lab, col) => { ctx.fillStyle = "#0a0e1a"; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = "#fff"; ctx.font = "12px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(lab, x, y + 4); ctx.textAlign = "left"; };
     node(ix, oy0, inR0, "0", "#60a5fa"); node(ix, oy1, inR1, "1", "#a855f7");
     node(ox, oy0, 16, "0", "#94a3b8"); node(ox, oy1, 16, "1", "#94a3b8");
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
     ctx.fillText("X (input)", ix, oy1 + 44); ctx.fillText("Y (output)", ox, oy1 + 44);
     ctx.fillText(`P(X=1) = ${q.toFixed(2)}`, ix, oy0 - 30);
 
     // ---- I vs input-distribution curve (right top) ----
     const c = 1 - Hb(p); // capacity
     const cx = 330, cyT = 50, cw = 180, chh = 90;
-    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono";
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("I(X;Y) vs input P(X=1)", cx, cyT - 6);
     ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(cx, cyT, cw, chh);
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
@@ -63,24 +63,23 @@ function ChannelCapacityDemo() {
     const mi = MI(q, p), px = cx + q * cw, py = cyT + chh - (mi / Math.max(c, 1e-6)) * (chh - 6) - 3;
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "rgba(52,211,153,0.4)"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(cx + 0.5 * cw, cyT); ctx.lineTo(cx + 0.5 * cw, cyT + chh); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.font = "9px JetBrains Mono"; ctx.fillText("max at 0.5", cx + 0.5 * cw - 22, cyT + chh + 12);
+    ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("max at 0.5", cx + 0.5 * cw - 22, cyT + chh + 12);
 
     // ---- capacity vs noise curve (right bottom) ----
     const cyB = 210;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("CAPACITY  C = 1 - H(p)", cx, cyB - 6);
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("CAPACITY  C = 1 - H(p)", cx, cyB - 6);
     ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(cx, cyB, cw, chh);
     ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.8; ctx.beginPath();
     for (let i = 0; i <= 100; i++) { const pp = i / 100, cc = 1 - Hb(pp); const xx = cx + pp * cw, yy = cyB + chh - cc * (chh - 6) - 3; i ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); }
     ctx.stroke();
     const xx = cx + p * cw, yy = cyB + chh - c * (chh - 6) - 3;
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(xx, yy, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono"; ctx.fillText("p=0", cx, cyB + chh + 12); ctx.fillText("0.5 (useless)", cx + cw / 2 - 18, cyB + chh + 12);
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("p=0", cx, cyB + chh + 12); ctx.fillText("0.5 (useless)", cx + cw / 2 - 18, cyB + chh + 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { draw(); }, [p, q]);
@@ -173,5 +172,4 @@ function ChannelCapacityDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ChannelCapacityDemo />);
+window.mountDemo(<ChannelCapacityDemo />);

@@ -221,5 +221,4 @@ function BroadcastingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BroadcastingDemo />);
+window.mountDemo(<BroadcastingDemo />);

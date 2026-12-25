@@ -263,5 +263,4 @@ function EdgeDetectionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<EdgeDetectionDemo />);
+window.mountDemo(<EdgeDetectionDemo />);

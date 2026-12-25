@@ -15,7 +15,9 @@ const {
 
 const W = 540, H = 480;
 const GCOL = ["#60a5fa", "#a855f7", "#fbbf24", "#34d399"];
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
+const rng = () => (__rng = __rng || window.repeatableRandom());
+function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 function lsSlope(pts) {
   const n = pts.length; if (n < 2) return 0;
   let mx = 0, my = 0; pts.forEach(p => { mx += p.x; my += p.y; }); mx /= n; my /= n;
@@ -34,6 +36,7 @@ function SimpsonsDemo() {
   const ptsRef = _useRef([]);
 
   function gen() {
+    rng().restart();
     const pts = [];
     for (let g = 0; g < G; g++) {
       const off = (g - (G - 1) / 2);
@@ -59,7 +62,7 @@ function SimpsonsDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     const R = 2.6, px = 40, py = 40, pw = W - 80, ph = 300;
     const sx = (x) => px + ((x + R) / (2 * R)) * pw, sy = (y) => py + ph - ((y + R) / (2 * R)) * ph;
@@ -90,19 +93,18 @@ function SimpsonsDemo() {
 
     // verdict
     const vy = py + ph + 36;
-    ctx.font = "11px JetBrains Mono";
+    ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillStyle = pooledSlope >= 0 ? "#34d399" : "#f87171";
     ctx.fillText("pooled slope: " + (pooledSlope >= 0 ? "+" : "") + pooledSlope.toFixed(2) + (pooledSlope >= 0 ? "  (X↑ → Y↑)" : "  (X↑ → Y↓)"), px, vy);
     ctx.fillStyle = avgWithin >= 0 ? "#34d399" : "#f87171";
     ctx.fillText("within-group slope: " + (avgWithin >= 0 ? "+" : "") + avgWithin.toFixed(2), px, vy + 18);
-    if (flip) { ctx.fillStyle = "#fbbf24"; ctx.font = "600 13px JetBrains Mono"; ctx.fillText("⚠ the conclusion REVERSES when you account for the group", px, vy + 40); }
+    if (flip) { ctx.fillStyle = "#fbbf24"; ctx.font = "600 13px JetBrains Mono, monospace"; ctx.fillText("⚠ the conclusion REVERSES when you account for the group", px, vy + 40); }
     else { ctx.fillStyle = "#34d399"; ctx.fillText("pooled and within-group agree (no paradox)", px, vy + 40); }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -117,7 +119,7 @@ function SimpsonsDemo() {
         help="Number of confounding subgroups (e.g., severity levels, departments, batches). More groups make the staircase of group means, and thus the misleading pooled trend, clearer." />
       <Toggle label="// SHOW GROUPS" checked={showGroups} onChange={setShowGroups}
         help="Off: see the data as a naive analyst would: one gray cloud and the pooled trend. On: reveal the subgroups and their real (opposite) within-group trends. Toggling is the whole 'aha'." />
-      <DemoButton onClick={gen} primary>RESAMPLE</DemoButton>
+      <DemoButton onClick={() => { rng().next(); gen(); }} primary>RESAMPLE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="POOLED" value={(pooledSlope >= 0 ? "+" : "") + pooledSlope.toFixed(2)} accent={pooledSlope >= 0 ? "#34d399" : "#f87171"} />
         <StatReadout label="WITHIN" value={(avgWithin >= 0 ? "+" : "") + avgWithin.toFixed(2)} accent={avgWithin >= 0 ? "#34d399" : "#f87171"} />
@@ -188,5 +190,4 @@ function SimpsonsDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SimpsonsDemo />);
+window.mountDemo(<SimpsonsDemo />);

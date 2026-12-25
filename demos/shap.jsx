@@ -71,7 +71,7 @@ function ShapDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("SHAP WATERFALL  ·  how each feature pushes this applicant's score", 20, 24);
@@ -107,9 +107,9 @@ function ShapDemo() {
       ctx.moveTo(ax, y - 9); ctx.lineTo(ax + dir * 6, y); ctx.lineTo(ax, y + 9); ctx.fill();
       // label
       const f = FEATURES[o.i];
-      ctx.fillStyle = "#cbd5e1"; ctx.textAlign = "right"; ctx.font = "11px JetBrains Mono";
+      ctx.fillStyle = "#cbd5e1"; ctx.textAlign = "right"; ctx.font = "11px JetBrains Mono, monospace";
       ctx.fillText(f.name + " (" + x[o.i].toFixed(2) + ")", 158, y + 4);
-      ctx.textAlign = "left"; ctx.fillStyle = col; ctx.font = "10px JetBrains Mono";
+      ctx.textAlign = "left"; ctx.fillStyle = col; ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText((o.p >= 0 ? "+" : "") + o.p.toFixed(2), Math.max(x1, x2) + 6, y + 4);
       cum += o.p;
     });
@@ -118,22 +118,21 @@ function ShapDemo() {
     const yf = y0 + (K + 1) * rh;
     ctx.strokeStyle = approved ? "rgba(52,211,153,0.7)" : "rgba(248,113,113,0.7)"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(xOf(full), y0 - 4); ctx.lineTo(xOf(full), yf); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("score", 158, yf + 4); ctx.textAlign = "left";
 
     // big outcome
-    ctx.fillStyle = approved ? "#34d399" : "#f87171"; ctx.font = "600 30px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = approved ? "#34d399" : "#f87171"; ctx.font = "600 30px Space Grotesk, sans-serif";
     ctx.fillText((prob * 100).toFixed(0) + "%", 170, yf + 46);
-    ctx.font = "12px JetBrains Mono"; ctx.fillStyle = approved ? "#34d399" : "#f87171";
+    ctx.font = "12px JetBrains Mono, monospace"; ctx.fillStyle = approved ? "#34d399" : "#f87171";
     ctx.fillText(approved ? "APPROVE" : "DECLINE", 250, yf + 46);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("base " + (baseProb * 100).toFixed(0) + "% → applicant " + (prob * 100).toFixed(0) + "%   (Σφ = " + (full - base).toFixed(2) + " logit)", 170, yf + 64);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -225,5 +224,4 @@ function ShapDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ShapDemo />);
+window.mountDemo(<ShapDemo />);

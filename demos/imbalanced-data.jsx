@@ -267,5 +267,4 @@ function ImbalancedDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ImbalancedDemo />);
+window.mountDemo(<ImbalancedDemo />);

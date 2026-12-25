@@ -71,8 +71,11 @@ function ReplicatorDynamicsDemo() {
   }
 
   function step() {
-    const x = xRef.current, d = deriv(x), r = rRef.current;
-    let nx = x.map((xi, i) => Math.max(0, xi + r * d[i]));
+    // Fourth-order Runge-Kutta. A plain Euler step always lands slightly outside a closed orbit,
+    // so Rock-Paper-Scissors spiralled out to the edge within seconds instead of cycling.
+    const x = xRef.current, r = rRef.current, at = (k, h) => x.map((xi, i) => xi + h * k[i]);
+    const k1 = deriv(x), k2 = deriv(at(k1, r / 2)), k3 = deriv(at(k2, r / 2)), k4 = deriv(at(k3, r));
+    let nx = x.map((xi, i) => Math.max(0, xi + r * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6));
     const s = nx[0] + nx[1] + nx[2] || 1; nx = nx.map(v => v / s);
     xRef.current = nx; trailRef.current.push(nx.slice()); if (trailRef.current.length > 1400) trailRef.current.shift();
   }
@@ -106,7 +109,7 @@ function ReplicatorDynamicsDemo() {
     // current point
     const [cx, cy] = bary2px(xRef.current);
     ctx.fillStyle = "#fff"; ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText("each point = a population mix of the 3 strategies; click to reseed", 16, H - 14);
   }
 
@@ -119,9 +122,8 @@ function ReplicatorDynamicsDemo() {
   function handleRun() { if (running) { setRunning(false); return; } setRunning(true); }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     reset([0.5, 0.3, 0.2]);
   }, []);
   _useEffect(() => { gRef.current = game; setRunning(false); reset(xRef.current); }, [game]);
@@ -222,5 +224,4 @@ function ReplicatorDynamicsDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ReplicatorDynamicsDemo />);
+window.mountDemo(<ReplicatorDynamicsDemo />);

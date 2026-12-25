@@ -74,7 +74,7 @@ function TDLambdaDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
+    const ctx = window.fitCanvas(cv, CW, CH);
     ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const st = stRef.current; if (!st) return;
@@ -122,7 +122,7 @@ function TDLambdaDemo() {
     const loop = (t) => {
       if (!alive) return;
       const interval = 1000 / Math.max(1, spRef.current);
-      if (t - last > interval) { last = t; const err = runEpisode(); setEp(stRef.current.episodes); setRms(err); draw(); }
+      if (t - last > interval) { const n = Math.max(1, Math.min(8, Math.floor((t - last) / interval))); last = t; let err = 0; for (let i = 0; i < n; i++) err = runEpisode(); setEp(stRef.current.episodes); setRms(err); draw(); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -235,5 +235,4 @@ function TDLambdaDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<TDLambdaDemo />);
+window.mountDemo(<TDLambdaDemo />);

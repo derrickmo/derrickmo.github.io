@@ -139,7 +139,7 @@ function HoughTransformDemo() {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
         <span className="t-mono-s" style={{ color: "var(--muted)" }}>ACCUMULATOR (theta x rho)</span>
-        <canvas ref={accRef} width={T_BINS} height={R_BINS}
+        <canvas ref={accRef} data-dm-stretch width={T_BINS} height={R_BINS}
           style={{ width: T_BINS * (mobile ? 1.0 : 1.4), height: R_BINS * (mobile ? 0.42 : 0.56), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
         <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>each point votes along a sinusoid; lines = bright crossings</span>
       </div>
@@ -230,5 +230,4 @@ function HoughTransformDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HoughTransformDemo />);
+window.mountDemo(<HoughTransformDemo />);

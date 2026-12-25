@@ -76,47 +76,46 @@ function ClassificationMetricsDemo() {
     ctx.clearRect(0, 0, W, H);
     const { C } = dataRef.current, m = metrics(C, K);
     // confusion matrix (left)
-    const gx = 70, gy = 56, cell = Math.min(46, 180 / K);
+    const gx = 70, gy = 56, cell = Math.min(46, 176 / K);
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("CONFUSION MATRIX", 20, 28);
+    ctx.fillText("CONFUSION MATRIX", 20, 18);
     ctx.fillText("pred -->", gx, gy - 8); ctx.save(); ctx.translate(gx - 30, gy + K * cell / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("true -->", 0, 0); ctx.restore();
     let mx = 0; for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) mx = Math.max(mx, C[i][j]);
     for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) {
       const t = mx > 0 ? C[i][j] / mx : 0, diag = i === j;
       ctx.fillStyle = diag ? `rgba(52,211,153,${0.15 + t * 0.8})` : `rgba(248,113,113,${0.1 + t * 0.7})`;
       ctx.fillRect(gx + j * cell, gy + i * cell, cell - 1, cell - 1);
-      ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
       ctx.fillText(C[i][j], gx + j * cell + cell / 2, gy + i * cell + cell / 2 + 3);
     }
     // class labels
-    for (let i = 0; i < K; i++) { ctx.fillStyle = CLS_COL[i]; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText("C" + i, gx + i * cell + cell / 2, gy - 18); ctx.textAlign = "right"; ctx.fillText("C" + i, gx - 6, gy + i * cell + cell / 2 + 3); }
+    for (let i = 0; i < K; i++) { ctx.fillStyle = CLS_COL[i]; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText("C" + i, gx + i * cell + cell / 2, gy - 18); ctx.textAlign = "right"; ctx.fillText("C" + i, gx - 6, gy + i * cell + cell / 2 + 3); }
     // per-class P/R/F1 (left bottom)
-    const by = gy + K * cell + 30; ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.fillText("PER CLASS   prec  rec   F1   (n)", 20, by - 6);
+    const by = gy + K * cell + 40; ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("      prec   rec    F1     (n)   per class", 20, by - 18);
     m.per.forEach((p, i) => {
       const y = by + i * 18;
       ctx.fillStyle = CLS_COL[i]; ctx.fillText("C" + i, 20, y);
-      ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = "10px JetBrains Mono";
+      ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText(p.P.toFixed(2), 60, y); ctx.fillText(p.R.toFixed(2), 100, y);
       ctx.fillStyle = p.F1 < 0.5 ? "#fb923c" : "#34d399"; ctx.fillText(p.F1.toFixed(2), 140, y);
       ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.fillText("(" + p.support + ")", 178, y);
     });
     // aggregate metrics (right)
     const rx = 300, c1 = "#34d399";
-    const bigNum = (label, val, y, col) => { ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "left"; ctx.fillText(label, rx, y); ctx.fillStyle = col; ctx.font = "26px Space Grotesk, sans-serif"; ctx.fillText(val, rx, y + 28); };
+    const bigNum = (label, val, y, col) => { ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(label, rx, y); ctx.fillStyle = col; ctx.font = "26px Space Grotesk, sans-serif"; ctx.fillText(val, rx, y + 28); };
     bigNum("ACCURACY  (= micro-F1)", (m.acc * 100).toFixed(1) + "%", 50, "#60a5fa");
     bigNum("MACRO-F1  (per-class mean)", m.macroF1.toFixed(3), 116, m.macroF1 < m.acc - 0.08 ? "#fb923c" : c1);
     bigNum("WEIGHTED-F1  (support-weighted)", m.weightedF1.toFixed(3), 182, "#a855f7");
     // F-beta (macro)
     const macroFb = m.per.reduce((a, p) => { const b2 = beta * beta; const fb = (b2 * p.P + p.R) > 0 ? (1 + b2) * p.P * p.R / (b2 * p.P + p.R) : 0; return a + fb; }, 0) / K;
     bigNum(`MACRO-F${beta.toFixed(1)}  ${beta < 1 ? "(favors precision)" : beta > 1 ? "(favors recall)" : "(= F1)"}`, macroFb.toFixed(3), 248, "#fbbf24");
-    if (m.macroF1 < m.acc - 0.1) { ctx.fillStyle = "#fb923c"; ctx.font = "10px JetBrains Mono"; ctx.textAlign = "left"; ctx.fillText("accuracy hides weak minority classes ->", rx, 300); ctx.fillText("trust macro-F1 on imbalanced data", rx, 314); }
+    if (m.macroF1 < m.acc - 0.1) { ctx.fillStyle = "#fb923c"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText("accuracy hides weak minority classes ->", rx, 300); ctx.fillText("trust macro-F1 on imbalanced data", rx, 314); }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     recompute();
   }, []);
   _useEffect(() => { recompute(); }, [K, imbalance, skill, seed]);
@@ -235,5 +234,4 @@ function ClassificationMetricsDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<ClassificationMetricsDemo />);
+window.mountDemo(<ClassificationMetricsDemo />);

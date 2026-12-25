@@ -83,7 +83,7 @@ function KVCacheEvictionDemo() {
   const ppl = 1 / Math.max(0.001, retained); // relative perplexity proxy (full = 1.00x)
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const pad = 8, baseY = CH - 26, maxBar = baseY - 12;
@@ -109,7 +109,7 @@ function KVCacheEvictionDemo() {
     <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
       <span className="t-mono-s" style={{ color: "var(--muted)" }}>KV CACHE: bar height = attention mass · kept vs evicted under the policy</span>
       <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.05 : 1.4), height: CH * (mobile ? 1.05 : 1.4), borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
+        style={{ width: CW * (mobile ? 1.05 : 1.4), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
       <Legend items={[
         { label: "kept (in cache)", color: "#a855f7" },
         { label: "evicted", color: "#64748b" },
@@ -209,5 +209,4 @@ function KVCacheEvictionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<KVCacheEvictionDemo />);
+window.mountDemo(<KVCacheEvictionDemo />);

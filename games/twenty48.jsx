@@ -176,5 +176,4 @@ function Game2048() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<Game2048 />);
+window.mountDemo(<Game2048 />);

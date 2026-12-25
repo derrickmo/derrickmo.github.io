@@ -79,7 +79,7 @@ function WeightInitDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
 
     // ---- Panel A: log(std) vs depth, all three schemes ----
@@ -93,7 +93,7 @@ function WeightInitDemo() {
     // target std=1 line
     ctx.strokeStyle = "rgba(251,191,36,0.7)"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(pad, AY(1)); ctx.lineTo(W - 20, AY(1)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#fbbf24"; ctx.font = "9px JetBrains Mono"; ctx.fillText("ideal std = 1 (healthy)", W - 150, AY(1) - 4);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("ideal std = 1 (healthy)", W - 150, AY(1) - 4);
     // gridlines at 0.01,0.1,1,10,100
     ctx.fillStyle = "#475569"; [0.01, 0.1, 1, 10, 100].forEach(v => ctx.fillText(v.toString(), 8, AY(v) + 3));
 
@@ -104,7 +104,7 @@ function WeightInitDemo() {
       ctx.beginPath(); st.all[s].stds.forEach((v, l) => { const x = AX(l), y = AY(v); l === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }); ctx.stroke();
     });
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("layer →  (1 … " + L + ")", pad, aTop + aH + 14);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("layer →  (1 … " + L + ")", pad, aTop + aH + 14);
 
     // ---- Panel B: final-layer activation histogram (selected scheme) ----
     const bTop = aTop + aH + 36, bH = H - bTop - 20, bPad = 44;
@@ -113,16 +113,15 @@ function WeightInitDemo() {
     const bins = 30, hist = new Array(bins).fill(0);
     flat.forEach(v => { const t = (Math.max(rng2[0], Math.min(rng2[1], v)) - rng2[0]) / (rng2[1] - rng2[0]); hist[Math.min(bins - 1, Math.floor(t * bins))]++; });
     const hmax = Math.max(...hist, 1), bw = (W - 2 * bPad) / bins;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("FINAL-LAYER ACTIVATIONS  (" + scheme + ")", bPad, bTop - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("FINAL-LAYER ACTIVATIONS  (" + scheme + ")", bPad, bTop - 6);
     hist.forEach((c, i) => { const h = (c / hmax) * bH; ctx.fillStyle = colors[scheme]; ctx.globalAlpha = 0.6; ctx.fillRect(bPad + i * bw + 1, bTop + bH - h, bw - 2, h); });
     ctx.globalAlpha = 1;
   }
   function percentile(arr, p) { if (!arr || !arr.length) return 1; const s = arr.map(Math.abs).sort((a, b) => a - b); return s[Math.floor(s.length * p)] || 1; }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -232,5 +231,4 @@ function WeightInitDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<WeightInitDemo />);
+window.mountDemo(<WeightInitDemo />);

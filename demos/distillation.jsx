@@ -79,7 +79,7 @@ function DistillationDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("STUDENT regions + teacher-labeled points", 20, 22);
 
     const R = 2.4, sx = (x) => 30 + ((x + R) / (2 * R)) * 300, sy = (y) => 36 + ((R - y) / (2 * R)) * 256;
@@ -90,19 +90,21 @@ function DistillationDemo() {
       const sp = studentProb(x, y, 1), c = sp.indexOf(Math.max(...sp));
       ctx.fillStyle = COL[c] + "22"; ctx.fillRect(px, py, step, step);
     }
-    // points colored by teacher label
+    // points colored by teacher label (a few land past the edge of the plot)
+    ctx.save(); ctx.beginPath(); ctx.rect(30, 36, 300, 256); ctx.clip();
     pts.forEach(d => { ctx.fillStyle = COL[d.hard]; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(sx(d.x), sy(d.y), 3, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; });
+    ctx.restore();
     // prototypes + probe
     PROTO.forEach((p, i) => { ctx.strokeStyle = COL[i]; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(p[0]), sy(p[1]), 8, 0, Math.PI * 2); ctx.stroke(); });
     ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(probe.x), sy(probe.y), 6, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono"; ctx.fillText("probe", sx(probe.x) + 9, sy(probe.y));
+    ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("probe", sx(probe.x) + 9, sy(probe.y));
 
     // probe soft-label bars: teacher vs student
     const bx = 360, bw = 150;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("PROBE softmax @ T=" + T.toFixed(1), bx, 30);
     const barGroup = (label, dist, y0) => {
-      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText(label, bx, y0 - 4);
+      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(label, bx, y0 - 4);
       dist.forEach((v, i) => {
         const y = y0 + i * 18;
         ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(bx + 18, y, bw - 18, 12);
@@ -116,20 +118,19 @@ function DistillationDemo() {
 
     // metrics
     const my = 330;
-    ctx.fillStyle = "#60a5fa"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#60a5fa"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText((acc * 100).toFixed(0) + "%", 30, my + 30);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("top-class match", 30, my + 46);
-    ctx.fillStyle = agree > 0.85 ? "#34d399" : "#fbbf24"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("top-class match", 30, my + 46);
+    ctx.fillStyle = agree > 0.85 ? "#34d399" : "#fbbf24"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText((agree * 100).toFixed(0) + "%", 180, my + 30);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("distribution match (dark knowledge)", 180, my + 46);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("distribution match (dark knowledge)", 180, my + 46);
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("α=" + alpha.toFixed(2) + " soft / " + (1 - alpha).toFixed(2) + " hard", 30, my + 70);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -227,5 +228,4 @@ function DistillationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DistillationDemo />);
+window.mountDemo(<DistillationDemo />);

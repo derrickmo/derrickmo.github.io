@@ -23,14 +23,14 @@ function SpectralClusteringDemo() {
   const dprRef = _useRef(1);
   const [dataset, setDataset] = _useState("circles");
   const [method, setMethod] = _useState("spectral");
-  const [sigma, setSigma] = _useState(0.12);
+  const [sigma, setSigma] = _useState(0.06);
   const [K, setK] = _useState(2);
   const [seed, setSeed] = _useState(1);
   const [showEdges, setShowEdges] = _useState(true);
   const [, setTick] = _useState(0);
   const ref = _useRef(null);
 
-  function rng(s0) { let s = s0 >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  function rng(a) { return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   function randn(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
   const d2 = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const t = a[i] - b[i]; s += t * t; } return s; };
 
@@ -38,12 +38,12 @@ function SpectralClusteringDemo() {
     const pts = [];
     if (dataset === "circles") {
       const n = 50;
-      for (let i = 0; i < n; i++) { const a = 2 * Math.PI * r(); pts.push([0.5 + 0.16 * Math.cos(a) + 0.03 * randn(r), 0.5 + 0.16 * Math.sin(a) + 0.03 * randn(r)]); }
-      for (let i = 0; i < n; i++) { const a = 2 * Math.PI * r(); pts.push([0.5 + 0.4 * Math.cos(a) + 0.03 * randn(r), 0.5 + 0.4 * Math.sin(a) + 0.03 * randn(r)]); }
+      for (let i = 0; i < n; i++) { const a = 2 * Math.PI * (i + r()) / n; pts.push([0.5 + 0.16 * Math.cos(a) + 0.02 * randn(r), 0.5 + 0.16 * Math.sin(a) + 0.02 * randn(r)]); }
+      for (let i = 0; i < n; i++) { const a = 2 * Math.PI * (i + r()) / n; pts.push([0.5 + 0.4 * Math.cos(a) + 0.02 * randn(r), 0.5 + 0.4 * Math.sin(a) + 0.02 * randn(r)]); }
     } else if (dataset === "moons") {
       const n = 50;
-      for (let i = 0; i < n; i++) { const t = Math.PI * r(); pts.push([0.32 + 0.28 * Math.cos(t) + 0.03 * randn(r), 0.42 + 0.28 * Math.sin(t) + 0.03 * randn(r)]); }
-      for (let i = 0; i < n; i++) { const t = Math.PI * r(); pts.push([0.68 - 0.28 * Math.cos(t) + 0.03 * randn(r), 0.58 - 0.28 * Math.sin(t) + 0.03 * randn(r)]); }
+      for (let i = 0; i < n; i++) { const t = Math.PI * (i + r()) / n; pts.push([0.32 + 0.28 * Math.cos(t) + 0.02 * randn(r), 0.48 + 0.28 * Math.sin(t) + 0.02 * randn(r)]); }
+      for (let i = 0; i < n; i++) { const t = Math.PI * (i + r()) / n; pts.push([0.68 - 0.28 * Math.cos(t) + 0.02 * randn(r), 0.52 - 0.28 * Math.sin(t) + 0.02 * randn(r)]); }
     } else { // blobs
       const ctr = [[0.3, 0.35], [0.7, 0.4], [0.5, 0.72]];
       for (let c = 0; c < 3; c++) for (let i = 0; i < 34; i++) pts.push([ctr[c][0] + 0.07 * randn(r), ctr[c][1] + 0.07 * randn(r)]);
@@ -51,11 +51,13 @@ function SpectralClusteringDemo() {
     return pts;
   }
 
-  // top-k eigenvectors of symmetric M via power iteration + deflation
-  function topEig(M, k, iters) {
+  // top-k eigenvectors of symmetric M via power iteration + deflation. Stops when the vector
+  // stops turning; near-connected clusters have eigenvalues close to 1 and need hundreds of
+  // steps, which the original fixed 120 did not give them.
+  function topEig(M, k, r, iters) {
     const N = M.length, vecs = [];
     for (let e = 0; e < k; e++) {
-      let v = Array.from({ length: N }, () => Math.random() - 0.5);
+      let v = Array.from({ length: N }, () => r() - 0.5);
       for (let it = 0; it < iters; it++) {
         // Mv
         let mv = new Array(N).fill(0);
@@ -63,7 +65,10 @@ function SpectralClusteringDemo() {
         // deflate against previous eigvecs
         for (const u of vecs) { let dot = 0; for (let i = 0; i < N; i++) dot += mv[i] * u[i]; for (let i = 0; i < N; i++) mv[i] -= dot * u[i]; }
         let nrm = Math.sqrt(mv.reduce((a, x) => a + x * x, 0)) || 1e-9;
-        v = mv.map(x => x / nrm);
+        const next = mv.map(x => x / nrm);
+        let turn = 0; for (let i = 0; i < N; i++) turn += Math.abs(next[i] - v[i]);
+        v = next;
+        if (turn < 1e-7) break;
       }
       vecs.push(v);
     }
@@ -103,8 +108,10 @@ function SpectralClusteringDemo() {
     } else {
       // M = D^-1/2 W D^-1/2
       const M = Array.from({ length: N }, () => new Array(N).fill(0));
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) M[i][j] = Wm[i][j] / Math.sqrt((deg[i] || 1e-9) * (deg[j] || 1e-9));
-      const vecs = topEig(M, K, 120);            // K top eigenvectors (length N each)
+      // Adding the identity shifts every eigenvalue from [-1, 1] to [0, 2] without moving the
+      // vectors, so the largest in magnitude is also the largest.
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) M[i][j] = Wm[i][j] / Math.sqrt((deg[i] || 1e-9) * (deg[j] || 1e-9)) + (i === j ? 1 : 0);
+      const vecs = topEig(M, K, rng(4242), 1500);            // K top eigenvectors (length N each)
       // embedding rows, normalized
       const emb = [];
       for (let i = 0; i < N; i++) { const row = vecs.map(v => v[i]); const nrm = Math.sqrt(row.reduce((a, x) => a + x * x, 0)) || 1e-9; emb.push(row.map(x => x / nrm)); }
@@ -119,7 +126,7 @@ function SpectralClusteringDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
     const pad = 36, plot = H - 40;
     const PX = (x) => pad + x * (W - 2 * pad);
@@ -143,18 +150,17 @@ function SpectralClusteringDemo() {
     st.pts.forEach((p, i) => { ctx.fillStyle = PAL[st.asn[i] % PAL.length]; ctx.beginPath(); ctx.arc(PX(p[0]), PY(p[1]), 4, 0, 7); ctx.fill(); });
 
     if (method === "kmeans" && (dataset === "circles" || dataset === "moons")) {
-      ctx.fillStyle = "#f87171"; ctx.font = "11px JetBrains Mono";
+      ctx.fillStyle = "#f87171"; ctx.font = "11px JetBrains Mono, monospace";
       ctx.fillText("k-means slices the shapes: it only sees distance, not connectivity", pad, H - 14);
     } else if (method === "spectral") {
-      ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono";
+      ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono, monospace";
       ctx.fillText("clusters = connected pieces of the graph", pad, H - 14);
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -248,5 +254,4 @@ function SpectralClusteringDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SpectralClusteringDemo />);
+window.mountDemo(<SpectralClusteringDemo />);

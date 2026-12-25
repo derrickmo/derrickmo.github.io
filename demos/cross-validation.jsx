@@ -119,7 +119,7 @@ function CrossValDemo() {
     const tx0 = 16, ty0 = 26, tw = W - 32, th = 220;
     const PX = (x) => tx0 + ((x + 1) / 2) * tw;
     const PY = (y) => ty0 + th / 2 - y * (th / 2 / 1.3);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`DATA + DEGREE-${degree} FIT   ·   held-out fold ${f + 1}/${k} circled`, tx0, 18);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(tx0, ty0, tw, th);
     // true function
@@ -146,7 +146,7 @@ function CrossValDemo() {
     emax = emax * 1.1 || 1;
     const QX = (d) => bx0 + (d / DMAX) * bw;
     const QY = (e) => by0 + bh - Math.min(1, e / emax) * bh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("ERROR vs MODEL COMPLEXITY (polynomial degree)", bx0, by0 - 8);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ERROR vs MODEL COMPLEXITY (polynomial degree)", bx0, by0 - 8);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(bx0, by0, bw, bh);
     // CV ±std band
     ctx.fillStyle = "rgba(168,85,247,0.14)"; ctx.beginPath();
@@ -161,18 +161,17 @@ function CrossValDemo() {
     for (let d = 0; d <= DMAX; d++) { const x = QX(d), y = QY(st.cvMean[d]); d ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
     for (let d = 0; d <= DMAX; d++) { ctx.fillStyle = "#a855f7"; ctx.beginPath(); ctx.arc(QX(d), QY(st.cvMean[d]), 2.5, 0, 7); ctx.fill(); }
     // CV-best star
-    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono"; ctx.fillText("★ best = " + st.best, QX(st.best) - 10, QY(st.cvMean[st.best]) - 8);
+    ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("★ best = " + st.best, QX(st.best) - 10, QY(st.cvMean[st.best]) - 8);
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(QX(st.best), QY(st.cvMean[st.best]), 5, 0, 7); ctx.stroke();
     // current-degree marker
     ctx.strokeStyle = "rgba(226,232,240,0.5)"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(QX(degree), by0); ctx.lineTo(QX(degree), by0 + bh); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
     for (let d = 0; d <= DMAX; d++) ctx.fillText(d, QX(d) - 2, by0 + bh + 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -280,5 +279,4 @@ function CrossValDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CrossValDemo />);
+window.mountDemo(<CrossValDemo />);

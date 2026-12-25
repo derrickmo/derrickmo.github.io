@@ -80,7 +80,7 @@ function SpectrogramDemo() {
   }, [kind, winPow]);
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     ctx.clearRect(0, 0, CW, CH); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     // waveform strip
     const wy0 = 6, wh = 34, x = spec.x;
@@ -101,7 +101,10 @@ function SpectrogramDemo() {
         const o = (py * gw + px) * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = 255;
       }
     }
-    ctx.putImageData(im, gx0, gy0);
+    // putImageData ignores the canvas transform, so go through an offscreen copy.
+    const off = document.createElement("canvas"); off.width = gw; off.height = gh;
+    off.getContext("2d").putImageData(im, 0, 0);
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(off, gx0, gy0, gw, gh);
     // axes
     ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "right";
     ctx.fillText((SR / 2000).toFixed(0) + "k", gx0 - 3, gy0 + 6); ctx.fillText("0", gx0 - 3, gy0 + gh);
@@ -204,5 +207,4 @@ function SpectrogramDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SpectrogramDemo />);
+window.mountDemo(<SpectrogramDemo />);

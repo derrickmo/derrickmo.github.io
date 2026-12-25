@@ -141,7 +141,7 @@ function NaiveBayesDemo() {
     const naive = model === "naive";
 
     if (regRef.current) { ctx.imageSmoothingEnabled = true; ctx.drawImage(regRef.current, 0, 0, W, H); }
-    ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`DECISION REGIONS  ·  ${naive ? "naive (diagonal covariance)" : "full covariance (QDA)"}`, 14, 20);
 
     // points
@@ -153,14 +153,13 @@ function NaiveBayesDemo() {
     drawEllipse(ctx, st.fit.models[0], naive, "#1e3a8a");
     drawEllipse(ctx, st.fit.models[1], naive, "#7f1d1d");
 
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText(naive ? "axis-aligned ellipses = independence assumption" : "tilted ellipses capture feature correlation", 14, H - 12);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -258,5 +257,4 @@ function NaiveBayesDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<NaiveBayesDemo />);
+window.mountDemo(<NaiveBayesDemo />);

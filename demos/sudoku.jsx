@@ -8,7 +8,7 @@
 // explodes — the same algorithm, vastly more search. The whole run is recorded as
 // a replayable trace of fill / unfill events.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
   DemoLayout, DemoP, DemoUL, DemoLI,
   Toggle, Slider, DemoButton, StatReadout, Legend, ControlGroup,
@@ -37,7 +37,6 @@ function SudokuDemo() {
   const [speed, setSpeed] = _useState(20);
   const [running, setRunning] = _useState(false);
   const [step, setStep] = _useState(0);
-  const planRef = _useRef({ events: [], solved: false, guesses: 0, backtracks: 0 });
 
   const given = PUZZLE.split("").map(Number);
 
@@ -83,10 +82,10 @@ function SudokuDemo() {
     return { events, solved, guesses, backtracks, capped };
   }
 
-  function rebuild() { planRef.current = plan(propagate); setStep(0); setRunning(false); }
-  _useEffect(() => { rebuild(); /* eslint-disable-next-line */ }, [propagate]);
+  // Derived, not built in an effect: see the same note in graph-coloring.jsx.
+  const p = _useMemo(() => plan(propagate), [propagate]);
+  _useEffect(() => { setStep(0); setRunning(false); }, [propagate]);
 
-  const p = planRef.current;
   const board = given.slice();
   let curIdx = -1, guesses = 0, backtracks = 0;
   for (let i = 0; i < step && i < p.events.length; i++) {
@@ -125,7 +124,7 @@ function SudokuDemo() {
       if (board[i] !== 0) {
         const isGiven = given[i] !== 0;
         ctx.fillStyle = isGiven ? "#e2e8f0" : (finished && p.solved ? "#34d399" : "#60a5fa");
-        ctx.font = (isGiven ? "600 " : "") + "18px JetBrains Mono";
+        ctx.font = (isGiven ? "600 " : "") + "18px JetBrains Mono, monospace";
         ctx.fillText(String(board[i]), x + cell / 2, y + cell / 2 + 1);
       }
     }
@@ -138,7 +137,7 @@ function SudokuDemo() {
     }
     // status
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("guesses: " + guesses + "    backtracks: " + backtracks + "    events: " + step + "/" + p.events.length, ox, oy + G + 22);
     if (finished) {
       ctx.fillStyle = p.solved ? "#34d399" : "#f87171";
@@ -147,9 +146,8 @@ function SudokuDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -238,5 +236,4 @@ function SudokuDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SudokuDemo />);
+window.mountDemo(<SudokuDemo />);

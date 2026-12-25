@@ -87,7 +87,7 @@ function BayesDemo() {
       ctx.strokeStyle = "rgba(148,163,184,0.10)"; ctx.beginPath();
       ctx.moveTo(x, PAD_T); ctx.lineTo(x, PAD_T + PH); ctx.stroke();
     }
-    ctx.fillText("p (bias)", PAD_L + PW - 50, PAD_T + PH + 16);
+    ctx.fillText("p (bias)", PAD_L + PW * 0.625 - 24, PAD_T + PH + 16);
 
     // true rate marker
     const tx = PAD_L + trueP * PW;
@@ -118,9 +118,8 @@ function BayesDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
   _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [alpha0, beta0, trueP, heads, tails]);
@@ -214,5 +213,4 @@ function BayesDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BayesDemo />);
+window.mountDemo(<BayesDemo />);

@@ -56,7 +56,7 @@ function QuantizationDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText(bits + "-bit quantization  ·  each weight snaps to the nearest grid level", 20, 24);
 
@@ -77,7 +77,7 @@ function QuantizationDemo() {
     // axis
     ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(40, axisY); ctx.lineTo(W - 40, axisY); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("0", xOf(0) - 3, axisY + 12);
 
     // weights snapping to levels
@@ -93,23 +93,22 @@ function QuantizationDemo() {
 
     // metrics
     const my = 290;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("LEVELS: " + levels + "   ·   step (scale): " + scale.toFixed(3) + (clip ? "   ·   clipped at ±" + clipVal.toFixed(2) : ""), 40, my);
-    ctx.fillStyle = "#60a5fa"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#60a5fa"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText((32 / bits).toFixed(1) + "×", 40, my + 36);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("smaller", 40, my + 52);
-    ctx.fillStyle = rmse < scale * 0.4 ? "#34d399" : "#fbbf24"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("smaller", 40, my + 52);
+    ctx.fillStyle = rmse < scale * 0.4 ? "#34d399" : "#fbbf24"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText(rmse.toFixed(3), 160, my + 36);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("RMSE", 160, my + 52);
-    ctx.fillStyle = "#c084fc"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("RMSE", 160, my + 52);
+    ctx.fillStyle = "#c084fc"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText(sqnr.toFixed(1) + "dB", 300, my + 36);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("signal/quant-noise", 300, my + 52);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("signal/quant-noise", 300, my + 52);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -216,5 +215,4 @@ function QuantizationDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<QuantizationDemo />);
+window.mountDemo(<QuantizationDemo />);

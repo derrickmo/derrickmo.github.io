@@ -193,5 +193,4 @@ function EigenDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<EigenDemo />);
+window.mountDemo(<EigenDemo />);

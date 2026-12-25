@@ -34,7 +34,7 @@ function HydeDemo() {
   const docsRef = _useRef([]);
   const hypsRef = _useRef([]);
 
-  const [asym, setAsym] = _useState(0.6);
+  const [asym, setAsym] = _useState(0.9);
   const [M, setM] = _useState(3);
   const [noise, setNoise] = _useState(0.3);
   const [k, setK] = _useState(5);
@@ -86,7 +86,7 @@ function HydeDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("EMBEDDING SPACE  ·  4 topic clusters · green = relevant to the query", 20, 24);
 
@@ -123,7 +123,7 @@ function HydeDemo() {
       const full = (W - 40 - 150);
       ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(150, yy, full, 18);
       ctx.fillStyle = color; ctx.fillRect(150, yy, full * (hits / k), 18);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText(label, 20, yy + 13);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, 20, yy + 13);
       ctx.fillStyle = "#e2e8f0"; ctx.fillText(hits + "/" + k, 150 + full * (hits / k) + 6, yy + 13);
     };
     bar(bY + 4, "query-only", relIn(topQuery), "rgba(168,85,247,0.8)");
@@ -131,9 +131,8 @@ function HydeDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -229,5 +228,4 @@ function HydeDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HydeDemo />);
+window.mountDemo(<HydeDemo />);

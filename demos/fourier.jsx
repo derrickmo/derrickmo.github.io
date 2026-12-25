@@ -73,9 +73,8 @@ function FourierDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
       // A11Y-0002: this loop starts on its own and never stops, so under reduced
       // motion we draw a single frame. The epicycle diagram is complete at t=0;
       // only the sweep is lost.
@@ -156,5 +155,4 @@ function FourierDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<FourierDemo />);
+window.mountDemo(<FourierDemo />);

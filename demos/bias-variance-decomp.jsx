@@ -84,7 +84,7 @@ function BiasVarianceDecompDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
 
     // ---- Panel A: decomposition vs degree ----
@@ -96,7 +96,7 @@ function BiasVarianceDecompDemo() {
     // irreducible noise line
     ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(pad, AY(st.sigma2)); ctx.lineTo(W - 20, AY(st.sigma2)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("σ² (irreducible)", W - 110, AY(st.sigma2) - 3);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("σ² (irreducible)", W - 110, AY(st.sigma2) - 3);
 
     const curve = (key, color, wd) => { ctx.strokeStyle = color; ctx.lineWidth = wd; ctx.beginPath(); st.byDeg.forEach((d, i) => { const x = AX(i + 1), y = AY(d[key]); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }); ctx.stroke(); };
     curve("bias2", "#60a5fa", 2);
@@ -106,7 +106,7 @@ function BiasVarianceDecompDemo() {
     ctx.strokeStyle = "rgba(226,232,240,0.7)"; ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(AX(degSel), aTop); ctx.lineTo(AX(degSel), aTop + aH); ctx.stroke();
     // degree ticks
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
     for (let d = 1; d <= MAXD; d += (MAXD > 8 ? 2 : 1)) ctx.fillText(String(d), AX(d) - 3, aTop + aH + 12);
 
     // ---- Panel B: ensemble of fits at selected degree ----
@@ -115,7 +115,7 @@ function BiasVarianceDecompDemo() {
     const ylo = -0.3, yhi = 1.3;
     const BX = (x) => bPad + x * (W - bPad - 20);
     const BY = (y) => bTop + (1 - (y - ylo) / (yhi - ylo)) * bH;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("THE " + T + " FITTED MODELS at degree " + degSel + "  (spread = variance)", bPad, bTop - 8);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("THE " + T + " FITTED MODELS at degree " + degSel + "  (spread = variance)", bPad, bTop - 8);
     // spaghetti
     ctx.lineWidth = 1; const showT = Math.min(T, 40);
     for (let t = 0; t < showT; t++) {
@@ -131,9 +131,8 @@ function BiasVarianceDecompDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -242,5 +241,4 @@ function BiasVarianceDecompDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BiasVarianceDecompDemo />);
+window.mountDemo(<BiasVarianceDecompDemo />);

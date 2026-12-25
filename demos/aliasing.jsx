@@ -154,5 +154,4 @@ function AliasingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AliasingDemo />);
+window.mountDemo(<AliasingDemo />);

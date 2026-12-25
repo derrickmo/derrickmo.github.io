@@ -70,12 +70,12 @@ function AttentionRolloutDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("ROLLOUT MATRIX R  ·  row = token's attribution back to input tokens", 20, 22);
 
     // matrix heatmap
     const ox = 90, oy = 40, cell = 30;
-    ctx.font = "10px JetBrains Mono"; ctx.textAlign = "center";
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
     for (let j = 0; j < N; j++) { ctx.fillStyle = "#64748b"; ctx.save(); ctx.translate(ox + j * cell + cell / 2, oy - 6); ctx.rotate(-0.5); ctx.fillText(TOKENS[j], 0, 0); ctx.restore(); }
     for (let i = 0; i < N; i++) { ctx.fillStyle = i === sel ? "#a855f7" : "#64748b"; ctx.textAlign = "right"; ctx.fillText(TOKENS[i], ox - 6, oy + i * cell + cell / 2 + 3); ctx.textAlign = "center"; }
     let mx = 0; R.forEach(r => r.forEach(v => mx = Math.max(mx, v)));
@@ -88,7 +88,7 @@ function AttentionRolloutDemo() {
 
     // compare bars for selected token
     const by = oy + N * cell + 30;
-    ctx.textAlign = "left"; ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.textAlign = "left"; ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("token \"" + TOKENS[sel] + "\":  last-layer attention (slate) vs rollout (violet)", 20, by - 4);
     const bx = 30, bw = (W - 60) / N;
     for (let j = 0; j < N; j++) {
@@ -96,14 +96,13 @@ function AttentionRolloutDemo() {
       const hL = lastA[j] * 70, hR = rollRow[j] * 70;
       ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.fillRect(x + 4, by + 80 - hL, bw / 2 - 5, hL);
       ctx.fillStyle = "rgba(168,85,247,0.85)"; ctx.fillRect(x + bw / 2 + 1, by + 80 - hR, bw / 2 - 5, hR);
-      ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono"; ctx.textAlign = "center"; ctx.fillText(TOKENS[j], x + bw / 2, by + 92); ctx.textAlign = "left";
+      ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(TOKENS[j], x + bw / 2, by + 92); ctx.textAlign = "left";
     }
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -194,5 +193,4 @@ function AttentionRolloutDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<AttentionRolloutDemo />);
+window.mountDemo(<AttentionRolloutDemo />);

@@ -68,9 +68,11 @@ function MSTDemo() {
     const treeEdges = new Set();
     if (st) for (let i = 0; i < g.N; i++) if (st.inTree[i] && st.parent[i] !== -1) { const j = st.parent[i]; treeEdges.add(i < j ? i + "," + j : j + "," + i); }
     // all edges
-    for (let i = 0; i < g.N; i++) for (const e of g.adj[i]) { if (e.to < i) continue; const k = i + "," + e.to; const inMST = treeEdges.has(k); const a = g.nodes[i], b = g.nodes[e.to]; ctx.strokeStyle = inMST ? "#34d399" : "rgba(148,163,184,0.22)"; ctx.lineWidth = inMST ? 3 : 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); if (!inMST) { ctx.fillStyle = "rgba(148,163,184,0.55)"; ctx.font = "8px monospace"; ctx.textAlign = "center"; ctx.fillText(e.w, (a.x + b.x) / 2, (a.y + b.y) / 2 - 2); } }
+    const labels = [];
+    for (let i = 0; i < g.N; i++) for (const e of g.adj[i]) { if (e.to < i) continue; const k = i + "," + e.to; const inMST = treeEdges.has(k); const a = g.nodes[i], b = g.nodes[e.to]; ctx.strokeStyle = inMST ? "#34d399" : "rgba(148,163,184,0.22)"; ctx.lineWidth = inMST ? 3 : 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); labels.push({ a, b, text: e.w, color: inMST ? "#34d399" : "rgba(203,213,225,0.7)" }); }
     // frontier candidate edges (cheapest connection of each non-tree node)
     if (st && !st.finished) for (let i = 0; i < g.N; i++) if (!st.inTree[i] && st.parent[i] !== -1 && st.key[i] < INF) { const j = st.parent[i]; const a = g.nodes[i], b = g.nodes[j]; ctx.strokeStyle = "rgba(251,191,36,0.55)"; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); }
+    window.drawEdgeLabels(ctx, labels, g.nodes);
     // nodes
     for (let i = 0; i < g.N; i++) { const n = g.nodes[i]; let col = "#475569"; if (st && st.inTree[i]) col = "#34d399"; else if (st && st.key[i] < INF) col = "#fbbf24"; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(n.x, n.y, i === (st ? st.last : -1) ? 9 : 7, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1; ctx.stroke(); }
   }
@@ -180,5 +182,4 @@ function MSTDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MSTDemo />);
+window.mountDemo(<MSTDemo />);

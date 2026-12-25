@@ -4,12 +4,19 @@
 //   npm run sweep                     every sitemap route: did it mount, did anything throw?
 //   npm run sweep -- --drive          also move every control on /visualize/, /play/ and the
 //                                     stateful hubs, then check the page survived
+//   npm run sweep -- --watch 15       run every demo that has a RUN or TRAIN button for 15 seconds at
+//                                     top speed and print its readouts. A person reads the result:
+//                                     a demo that never learns throws nothing and looks fine
 //   npm run sweep -- --width 390      the same pass at a phone width, plus sideways scroll
 //   npm run sweep -- --only play/     routes whose path contains a string (no leading slash: Git Bash
 //                                     rewrites an argument like /play/ into a Windows path)
 //   npm run sweep -- --shard 1/4     one part of the routes, so parts can run side by side
 //   npm run sweep -- --json out.json  write every flagged row
-//   npm run sweep -- --plant          CONTROL: break one page on purpose; must be flagged
+//   npm run sweep -- --plant          CONTROL: break two pages on purpose; both must be flagged
+//
+// On every page it also measures the canvases: a figure drawn at the wrong proportions, and a
+// label cut off by the edge of its own canvas. Both had shipped: 144 squashed figures on phones
+// and 15 cut-off labels. Mark a canvas that is stretched on purpose with data-dm-stretch.
 //
 // WHY THIS EXISTS. `npm run build` and all of `npm run audit` execute zero components, so a
 // page that renders a blank screen passes every one of them. That has happened: three blank
@@ -37,6 +44,7 @@ const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 && argv[
 
 const DRIVE = flag("drive");
 const PLANT = flag("plant");
+const WATCH = Number(opt("watch", 0));
 const WIDTH = Number(opt("width", 1280));
 const ONLY = opt("only", "");
 const JSON_OUT = opt("json", "");
@@ -55,8 +63,12 @@ let routes = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[
 if (ONLY) routes = routes.filter((r) => r.includes(ONLY));
 const [SHARD, SHARDS] = opt("shard", "1/1").split("/").map(Number);
 routes = routes.filter((_, i) => i % SHARDS === SHARD - 1);
+if (WATCH) routes = routes.filter((r) => /^\/(visualize|play)\/[^/]+\/$/.test(r));
 if (!routes.length) { console.error(`!! no route matches "${ONLY}"`); process.exit(1); }
 const planted = PLANT ? routes[Math.floor(routes.length / 2)] : null;
+// The second fault: squash one demo's figure and draw a label off its edge. Repeated after every
+// frame, as a real one would be: planted once, an animated demo simply drew over it.
+const plantedCanvas = PLANT ? routes.find((r) => /^\/visualize\/[^/]+\/$/.test(r) && r !== planted) : null;
 
 // Pages whose whole point is their controls. Everything else is only loaded.
 const STATEFUL = ["/interview/", "/pitfalls/", "/paths/", "/concept-map/", "/playground/", "/concepts/"];
@@ -78,6 +90,9 @@ const server = createServer((req, res) => {
   let body = readFileSync(file);
   if (path === planted) {
     body = Buffer.from(String(body).replace(/<div id="root">/, '<script>addEventListener("load",()=>{document.body.innerHTML="";throw new Error("planted")})</script><div id="root">'));
+  }
+  if (path === plantedCanvas) {
+    body = Buffer.from(String(body).replace("</body>", '<script>addEventListener("load",()=>{const plant=()=>{const m=document.querySelector("main");if(!m)return;const c=m.querySelector("canvas")||m.appendChild(document.createElement("canvas"));c.style.width="300px";c.style.height="40px";const x=c.getContext("2d");x.setTransform(1,0,0,1,0,0);x.font="20px monospace";x.fillText("planted label",c.width-20,20)};const go=()=>{setTimeout(plant,0);requestAnimationFrame(go)};setTimeout(go,150)})</script></body>'));
   }
   res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
   res.end(body);
@@ -149,6 +164,36 @@ const PROBE = `(() => {
   return { len: txt.length, h1: d.querySelectorAll("h1").length, main: !!d.querySelector("main"), slid, bad, imgs, out };
 })()`;
 
+// Remembers the text on each canvas since it was last cleared. Runs before the page's own code.
+const TEXT_HOOK = `(() => {
+  const T = window.__dmText = new Map(), P = CanvasRenderingContext2D.prototype;
+  for (const k of ["clearRect", "fillRect"]) { const o = P[k]; P[k] = function (x, y, w, h) {
+    const t = this.getTransform();
+    if (Math.abs(w * t.a) >= this.canvas.width * 0.95 && Math.abs(h * t.d) >= this.canvas.height * 0.95) T.set(this.canvas, []);
+    return o.call(this, x, y, w, h); }; }
+  const o = P.fillText;
+  P.fillText = function (s, x, y, ...rest) {
+    const t = this.getTransform();
+    if (Math.abs(t.b) < 1e-6) {
+      const list = T.get(this.canvas) || []; if (!T.has(this.canvas)) T.set(this.canvas, list);
+      if (list.length < 600) { const m = this.measureText(s); list.push([String(s), (x - m.actualBoundingBoxLeft) * t.a + t.e, (x + m.actualBoundingBoxRight) * t.a + t.e, this.canvas.width]); }
+    }
+    return o.call(this, s, x, y, ...rest);
+  };
+})()`;
+
+const CANVASES = `(() => {
+  const out = [];
+  for (const c of document.querySelectorAll("main canvas")) {
+    const r = c.getBoundingClientRect(); if (r.width < 20 || !c.height) continue;
+    const off = (r.width / r.height) / (c.width / c.height);
+    if ((off > 1.04 || off < 0.96) && !c.hasAttribute("data-dm-stretch")) out.push("figure drawn at " + (off > 1 ? off : 1 / off).toFixed(2) + "x the wrong proportions");
+    const cut = (window.__dmText.get(c) || []).filter((t) => t[0].trim() && t[3] === c.width && ((t[2] > c.width + 3 && t[1] < c.width) || (t[1] < -3 && t[2] > 0)));
+    if (cut.length) out.push("label cut off at the canvas edge: " + cut[0][0].slice(0, 40));
+  }
+  return [...new Set(out)].slice(0, 3);
+})()`;
+
 const FRAMES = `new Promise((r) => { let n = 0; const f = () => { if (++n >= 3) r(n); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => r(n), 1500); })`;
 
 const DRIVER = `(async () => {
@@ -171,7 +216,8 @@ const DRIVER = `(async () => {
     for (const s of [...root.querySelectorAll("select")]) for (const o of [...s.options].slice(0, 6)) {
       setSel.call(s, o.value); s.dispatchEvent(new Event("change", { bubbles: true })); await step("select " + o.value);
     }
-    for (const b of [...root.querySelectorAll("button")].slice(0, 40)) {
+    // The "?" help buttons only open a line of text; left in, they used up the limit of 40.
+    for (const b of [...root.querySelectorAll("button:not([data-dm-help])")].slice(0, 40)) {
       if (!b.isConnected || b.disabled) continue;
       const label = "button " + (b.textContent || b.getAttribute("aria-label") || "?").trim().slice(0, 24);
       b.click(); await step(label); if (b.isConnected && !b.disabled) { b.click(); await step(label + " x2"); }
@@ -184,8 +230,25 @@ const DRIVER = `(async () => {
   } catch (e) { return { n, blank: true, why: String(e.message || e) }; }
 })()`;
 
+const WATCHER = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), main = document.querySelector("main");
+  const read = () => [...main.querySelectorAll("[data-dm-stat]")].map((e) => e.getAttribute("data-dm-stat")).join("; ");
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set, start = read();
+  for (const i of main.querySelectorAll("input[type=range]")) {
+    const name = i.getAttribute("aria-label") || (i.labels && i.labels[0] && i.labels[0].textContent) || "";
+    if (/speed/i.test(name)) { set.call(i, i.max); i.dispatchEvent(new Event("input", { bubbles: true })); }
+  }
+  await wait(100);
+  const run = [...main.querySelectorAll("button")].find((b) => !b.disabled && /^\\W*(run|play|start|train|auto|evolve|solve|optimize|grow|replay|stream|generate|fill|diffuse|step 100)\\b/i.test(b.textContent.trim()));
+  if (run) run.click();
+  await wait(3000); const early = read(); await wait(${Math.max(1, WATCH - 3)} * 1000);
+  const late = read();
+  return start === early && early === late ? null : [start, early, late];
+})()`;
+
 // ── one worker = one tab ──────────────────────────────────────────────────────────────────
 const rows = [];
+let alone = false;   // true on the second pass, when one window reloads what was flagged
 let next = 0, done = 0, ok = 0, driven = 0, minChars = Infinity, minRoute = "";
 async function worker() {
   // Its own WINDOW, not a tab. A background tab never runs requestAnimationFrame, so an animated
@@ -210,6 +273,7 @@ async function worker() {
     else if (m.method === "Page.javascriptDialogOpening") { send("Page.handleJavaScriptDialog", { accept: true }, s).catch(() => {}); }
   });
   await Promise.all([send("Page.enable", {}, s), send("Runtime.enable", {}, s), send("Network.enable", {}, s)]);
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: TEXT_HOOK }, s);
   await send("Emulation.setFocusEmulationEnabled", { enabled: true }, s);
   await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: 900, deviceScaleFactor: 1, mobile: WIDTH < 600 }, s);
   const evaluate = async (expression, ms) => {
@@ -235,7 +299,11 @@ async function worker() {
       // The first paint uses the desktop layout and phones switch a frame later: measure the settled page.
       await sleep(250); p = await evaluate(PROBE, 15000);
       // Proves the sweep itself can see animation errors on this page. Not optional.
-      if ((await evaluate(FRAMES, 5000)) < 3) why.push("SWEEP BLIND: requestAnimationFrame is not running here");
+      // Now and then every browser on the machine stops drawing for a minute or more. That says
+      // nothing about the page, so the second pass waits it out instead of reporting it.
+      let frames = await evaluate(FRAMES, 5000);
+      for (let t = 0; alone && frames < 3 && t < 6; t++) { await send("Page.bringToFront", {}, s); await sleep(4000); frames = await evaluate(FRAMES, 5000); }
+      if (frames < 3) why.push("SWEEP BLIND: requestAnimationFrame is not running here (the page was not judged)");
       if (p.len < MIN_CHARS) why.push(`BLANK len=${p.len}`);
       else if (p.len < minChars) { minChars = p.len; minRoute = url; }
       if (p.h1 !== 1) why.push(`h1=${p.h1}`);
@@ -244,6 +312,11 @@ async function worker() {
       if (p.imgs.length) why.push("broken img: " + p.imgs.join(" "));
       if (p.out.length) why.push("outside its panel: " + p.out.join(" ~ "));
       if (WIDTH < 760 && p.slid > 1) why.push(`scrolls sideways by ${p.slid}px or more`);
+      why.push(...await evaluate(CANVASES, 15000));
+      if (WATCH) {
+        const seen = await evaluate(WATCHER, (WATCH + 15) * 1000);
+        if (seen) console.log(`${url}\n    start  ${seen[0]}\n    3s     ${seen[1]}\n    ${(WATCH + "s").padEnd(7)}${seen[2]}`);
+      }
       if (DRIVE && drivable(url)) {
         const r = await evaluate(DRIVER, 60000);
         driven += r.n;
@@ -270,7 +343,7 @@ await Promise.all(Array.from({ length: Math.min(WORKERS, routes.length) }, worke
 // reported as broken; what passes is still listed, because a real fault can be intermittent.
 const first = rows.splice(0);
 if (first.length) {
-  routes = first.map((r) => r.url); next = 0; done = 0;
+  routes = first.map((r) => r.url); next = 0; done = 0; alone = true;
   await worker();
 }
 const recovered = first.filter((r) => !rows.some((x) => x.url === r.url));
@@ -290,8 +363,9 @@ if (rows.length > 60) console.log(`  … ${rows.length - 60} more (use --json)`)
 console.log(`\n${ok}/${total} routes ok${DRIVE ? ` · ${driven} control moves` : ""} · shortest page ${minChars} chars (${minRoute}) · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 
 if (PLANT) {
-  const hit = rows.some((r) => r.url === planted);
-  console.log(hit ? "CONTROL OK - the planted fault was flagged." : "CONTROL FAILED - the planted fault was NOT flagged; a clean run proves nothing.");
+  const drawn = rows.find((r) => r.url === plantedCanvas)?.why.join(" ") || "";
+  const hit = rows.some((r) => r.url === planted) && (!plantedCanvas || (/proportions/.test(drawn) && /label cut off/.test(drawn)));
+  console.log(hit ? "CONTROL OK - the planted faults were flagged." : "CONTROL FAILED - a planted fault was NOT flagged; a clean run proves nothing.");
   process.exit(hit ? 0 : 1);
 }
 process.exit(rows.length ? 1 : 0);

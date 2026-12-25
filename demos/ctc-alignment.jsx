@@ -289,5 +289,4 @@ function CTCDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CTCDemo />);
+window.mountDemo(<CTCDemo />);

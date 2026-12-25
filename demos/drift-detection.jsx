@@ -69,7 +69,7 @@ function DriftDetectionDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("FEATURE DISTRIBUTION  ·  reference (outline) vs live window (filled)", 20, 22);
 
     // histograms
@@ -83,11 +83,11 @@ function DriftDetectionDemo() {
       ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.lineWidth = 1.5; ctx.strokeRect(x + 2, py + ph - rh, bw - 4, rh);
     }
     ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(px, py + ph); ctx.lineTo(px + pw, py + ph); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("mean shift: " + (s.mu || 0).toFixed(2), px, py + ph + 12);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("mean shift: " + (s.mu || 0).toFixed(2), px, py + ph + 12);
 
     // PSI over time
     const sy = py + ph + 36, sh = 130, sX = 30, sW = W - 60, N = 160;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("DRIFT (PSI) over time  ·  alarm when it crosses the threshold", sX, sy - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("DRIFT (PSI) over time  ·  alarm when it crosses the threshold", sX, sy - 6);
     ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(sX, sy, sW, sh);
     const maxPsi = Math.max(thresh * 2, ...s.hist, 0.4);
     const yOf = (p) => sy + sh - (p / maxPsi) * (sh - 8) - 4;
@@ -102,14 +102,13 @@ function DriftDetectionDemo() {
       ctx.fillStyle = lp > thresh ? "#f87171" : "#34d399"; ctx.beginPath(); ctx.arc(lx, yOf(lp), 4, 0, Math.PI * 2); ctx.fill();
     }
     // status
-    ctx.font = "600 16px Space Grotesk, JetBrains Mono"; ctx.fillStyle = alarm ? "#f87171" : "#34d399";
+    ctx.font = "600 16px Space Grotesk, sans-serif"; ctx.fillStyle = alarm ? "#f87171" : "#34d399";
     ctx.fillText(alarm ? "⚠ DRIFT DETECTED: retrain" : "✓ stable (PSI " + curPsi.toFixed(2) + ")", sX, sy + sh + 26);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -207,5 +206,4 @@ function DriftDetectionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DriftDetectionDemo />);
+window.mountDemo(<DriftDetectionDemo />);

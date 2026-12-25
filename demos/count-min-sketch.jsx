@@ -84,7 +84,7 @@ function CountMinDemo() {
     const st = sim.current; if (!st) return;
 
     // ---- counter heatmap ----
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`SKETCH TABLE  ${d} rows x ${w} counters  =  ${d * w} ints (vs ${M} true keys)`, 16, 20);
     const gx = 18, gy = 34, cw = (W - 36) / w, ch = 26;
     let maxc = 1; for (let row = 0; row < d; row++) for (let c = 0; c < w; c++) maxc = Math.max(maxc, st.table[row][c]);
@@ -95,25 +95,25 @@ function CountMinDemo() {
       ctx.fillRect(gx + c * cw + 0.5, gy + row * (ch + 3), cw - 1, ch);
       if (probeCols[row] === c) { ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.strokeRect(gx + c * cw + 1, gy + row * (ch + 3) + 1, cw - 2, ch - 2); }
     }
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("amber = the cells item #" + probe + " hashes to (one per row)", gx, gy + d * (ch + 3) + 12);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("amber = the cells item #" + probe + " hashes to (one per row)", gx, gy + d * (ch + 3) + 12);
 
     // ---- probe comparison ----
     const py = gy + d * (ch + 3) + 30;
     const est = estimate(st, probe), tru = st.trueC[probe];
     const err = est - tru;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("QUERY item #" + probe + "  -  estimate = MIN of its " + d + " counters", 16, py);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("QUERY item #" + probe + "  -  estimate = MIN of its " + d + " counters", 16, py);
     const counts = []; for (let row = 0; row < d; row++) counts.push(st.table[row][probeCols[row]]);
-    ctx.font = "11px JetBrains Mono"; ctx.fillStyle = "#cbd5e1";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#cbd5e1";
     ctx.fillText("counters: [ " + counts.map(c => c | 0).join(", ") + " ]   ->  min = " + (est | 0), 16, py + 18);
 
     // bars: true vs estimate
     const by = py + 36, bx = 16, bw = W - 200, maxv = Math.max(est, tru, 1) * 1.1;
-    ctx.fillStyle = "#34d399"; ctx.fillRect(bx, by, (tru / maxv) * bw, 16); ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono"; ctx.fillText("true " + (tru | 0), bx + (tru / maxv) * bw + 6, by + 13);
+    ctx.fillStyle = "#34d399"; ctx.fillRect(bx, by, (tru / maxv) * bw, 16); ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("true " + (tru | 0), bx + (tru / maxv) * bw + 6, by + 13);
     ctx.fillStyle = "#a855f7"; ctx.fillRect(bx, by + 22, (est / maxv) * bw, 16); ctx.fillStyle = "#e2e8f0"; ctx.fillText("estimate " + (est | 0), bx + (est / maxv) * bw + 6, by + 35);
 
     // full spectrum: estimate-vs-true for all items (mini)
     const sx = 16, sy = by + 64, sw = W - 32, sh = H - sy - 16;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText("ALL KEYS: true (green) vs estimate (violet), sorted by frequency", sx, sy - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("ALL KEYS: true (green) vs estimate (violet), sorted by frequency", sx, sy - 6);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(sx, sy, sw, sh);
     const order = Array.from({ length: M }, (_, i) => i).sort((a, b) => st.trueC[b] - st.trueC[a]);
     let mxAll = 1; for (let i = 0; i < M; i++) mxAll = Math.max(mxAll, estimate(st, i));
@@ -126,9 +126,8 @@ function CountMinDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -239,5 +238,4 @@ function CountMinDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<CountMinDemo />);
+window.mountDemo(<CountMinDemo />);

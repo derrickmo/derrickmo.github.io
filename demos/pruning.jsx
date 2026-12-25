@@ -91,7 +91,7 @@ function PruningDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     // accuracy vs sparsity curve
     const pX = 40, pY = 50, pW = W - 80, pH = 200;
@@ -108,13 +108,13 @@ function PruningDemo() {
     ctx.strokeStyle = "rgba(251,191,36,0.6)"; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(xOf(sparsity), pY); ctx.lineTo(xOf(sparsity), pY + pH); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(xOf(sparsity), yOf(acc), 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono";
+    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.fillText("0%", pX, pY + pH + 12); ctx.fillText("100% pruned", pX + pW - 56, pY + pH + 12);
     ctx.fillText("40%", pX - 22, yOf(0.4) + 3); ctx.fillText("100%", pX - 26, yOf(1) + 3);
 
     // weight grid: which weights survive
     const gy = 286;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("WEIGHTS  ·  kept (colored by magnitude) vs pruned (gray)", pX, gy - 6);
     const cs = 18, gap = 4;
     let bx = pX;
@@ -123,25 +123,24 @@ function PruningDemo() {
       if (pruned) { ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(x, y, cs, cs); ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(x + 3, y + 3); ctx.lineTo(x + cs - 3, y + cs - 3); ctx.moveTo(x + cs - 3, y + 3); ctx.lineTo(x + 3, y + cs - 3); ctx.stroke(); }
       else { const t = Math.min(1, Math.abs(w) / 1.6); const c = [60 + 108 * t, 130 - 45 * t, 246 - 99 * t]; ctx.fillStyle = `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`; ctx.fillRect(x, y, cs, cs); }
     };
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("W1 (8×2)", bx, gy + 4);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("W1 (8×2)", bx, gy + 4);
     for (let j = 0; j < HID; j++) for (let k = 0; k < 2; k++) cellAt(net.W1[j][k], bx + k * (cs + gap), gy + 10 + j * (cs + gap) * 0.62 + 6);
     bx = pX + 180;
     ctx.fillStyle = "#64748b"; ctx.fillText("W2 (8×1)", bx, gy + 4);
     for (let j = 0; j < HID; j++) cellAt(net.W2[j], bx, gy + 10 + j * (cs + gap) * 0.62 + 6);
 
     // big readouts
-    ctx.fillStyle = "#c084fc"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#c084fc"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText((sparsity * 100).toFixed(0) + "%", pX + 320, gy + 40);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("pruned", pX + 320, gy + 56);
-    ctx.fillStyle = acc > curve[0].a - 0.03 ? "#34d399" : "#f87171"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("pruned", pX + 320, gy + 56);
+    ctx.fillStyle = acc > curve[0].a - 0.03 ? "#34d399" : "#f87171"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText((acc * 100).toFixed(0) + "%", pX + 410, gy + 40);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("accuracy", pX + 410, gy + 56);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("accuracy", pX + 410, gy + 56);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -235,5 +234,4 @@ function PruningDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PruningDemo />);
+window.mountDemo(<PruningDemo />);

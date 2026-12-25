@@ -35,9 +35,10 @@ function kernel(a, b, type, gamma) {
 
 // kernelized Pegasos — returns per-point coefficients beta_i = alpha_i*y_i/(lambda*T)
 function train(pts, type, gamma, C, iters = 4000) {
+  const rand = window.repeatableRandom();   // same visiting order each fit, so C and gamma are the only change
   const n = pts.length, lambda = 1 / (n * C), alpha = new Array(n).fill(0);
   for (let t = 1; t <= iters; t++) {
-    const i = (Math.random() * n) | 0;
+    const i = (rand() * n) | 0;
     let s = 0;
     for (let j = 0; j < n; j++) if (alpha[j]) s += alpha[j] * pts[j].label * kernel(pts[j], pts[i], type, gamma);
     s /= (lambda * t);
@@ -110,9 +111,8 @@ function SVMDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     fit();
   }, []);
   _useEffect(() => { modelRef.current = null; dataRef.current = genData(dataset); fit(); /* eslint-disable-next-line */ }, [dataset]);
@@ -211,5 +211,4 @@ function SVMDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<SVMDemo />);
+window.mountDemo(<SVMDemo />);

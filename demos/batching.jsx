@@ -40,7 +40,7 @@ function BatchingDemo() {
   if (!sim.current) resetSim();
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     let raf, lastNow = performance.now();
 
     function step(dtMs) {
@@ -145,7 +145,7 @@ function BatchingDemo() {
     let uiAcc = 0;
     function frame(now) {
       let dt = now - lastNow; lastNow = now;
-      if (dt > 100) dt = 100;            // clamp after tab-away
+      dt = Math.max(0, Math.min(100, dt));   // clamp after tab-away, and a first frame stamped early
       step(dt);
       draw();
       uiAcc += dt;
@@ -164,7 +164,7 @@ function BatchingDemo() {
         {overloaded ? "OVERLOADED: arrivals exceed capacity, queue grows without bound" : "INFERENCE SERVER: requests in, batches out"}
       </span>
       <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 0.92 : 1.2), height: CH * (mobile ? 0.92 : 1.2), borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
+        style={{ width: CW * (mobile ? 0.92 : 1.2), maxWidth: "100%", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
       <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>capacity at this batch size: {stats.cap ? stats.cap.toFixed(1) : "--"} req/s</span>
     </div>
   );
@@ -267,5 +267,4 @@ function BatchingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BatchingDemo />);
+window.mountDemo(<BatchingDemo />);

@@ -192,5 +192,4 @@ function PokerDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PokerDemo />);
+window.mountDemo(<PokerDemo />);

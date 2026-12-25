@@ -55,7 +55,7 @@ function PPODemo() {
   const raw = _useMemo(() => optimize(A, eps, lr, K, false), [A, eps, lr, K]);
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
+    const ctx = window.fitCanvas(cvRef.current, CW, CH);
     ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
 
@@ -200,5 +200,4 @@ function PPODemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<PPODemo />);
+window.mountDemo(<PPODemo />);

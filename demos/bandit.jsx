@@ -13,10 +13,13 @@ function makeArms(k) {
   return Array.from({ length: k }, () => ({ p: Math.random() * 0.7 + 0.1, n: 0, q: 0, a: 1, b: 1 }));
 }
 
+// Fixed for the first run so there is a clear best arm to find; NEW ARMS draws random ones.
+const FIRST_ARMS = [0.35, 0.6, 0.2, 0.75, 0.45, 0.3];
+
 function BanditDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
-  const armsRef = _useRef(makeArms(6));
+  const armsRef = _useRef(FIRST_ARMS.map((p) => ({ p, n: 0, q: 0, a: 1, b: 1 })));
   const tRef = _useRef(0);
   const regretRef = _useRef(0);
   const optRef = _useRef(0);
@@ -135,12 +138,11 @@ function BanditDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
-  _useEffect(() => { armsRef.current = makeArms(k); reset(false); }, [k]);
+  _useEffect(() => { if (armsRef.current.length !== k) armsRef.current = makeArms(k); reset(false); }, [k]);
 
   _useEffect(() => {
     if (!running) return;
@@ -254,5 +256,4 @@ function BanditDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BanditDemo />);
+window.mountDemo(<BanditDemo />);

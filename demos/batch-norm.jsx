@@ -77,7 +77,7 @@ function BatchNormDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
     const L = st.layers.length, pad = 36, plotH = H - 92;
 
@@ -112,22 +112,21 @@ function BatchNormDemo() {
       ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(cx - colW * 0.34, PY(ly.mean)); ctx.lineTo(cx + colW * 0.34, PY(ly.mean)); ctx.stroke();
       // layer label
-      ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono"; ctx.fillText(String(l + 1), cx - 3, plotH + 12);
+      ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono, monospace"; ctx.fillText(String(l + 1), cx - 3, plotH + 12);
     });
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.fillText("layer →", pad, plotH + 24);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("layer →", pad, plotH + 24);
 
     // std-across-depth strip
     const sy = plotH + 34, sH = 34, smax = Math.max(...st.layers.map(l => l.std), 1e-6);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText("std per layer (flat = healthy):", pad, sy + 4);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("std per layer (flat = healthy):", pad, sy + 4);
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath();
     st.layers.forEach((ly, l) => { const x = PX(l), y = sy + 16 + (1 - ly.std / smax) * sH; l === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
     ctx.stroke();
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -232,5 +231,4 @@ function BatchNormDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<BatchNormDemo />);
+window.mountDemo(<BatchNormDemo />);

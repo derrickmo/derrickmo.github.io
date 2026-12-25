@@ -47,7 +47,7 @@ function MixedPrecisionDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("GRADIENT MAGNITUDES (log scale) vs the " + f.label + " representable window", 20, 24);
 
     const px = 30, pw = W - 60, axisY = 250, top = 50;
@@ -72,7 +72,7 @@ function MixedPrecisionDemo() {
     }
     // axis ticks (powers of 10)
     ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(px, axisY); ctx.lineTo(px + pw, axisY); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center";
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center";
     for (let L = LMIN; L <= LMAX; L += 4) ctx.fillText("1e" + L, xOf(L), axisY + 12);
     ctx.textAlign = "left";
     ctx.fillStyle = "rgba(248,113,113,0.8)"; ctx.fillText("← underflow → 0", px + 4, top + 14);
@@ -80,7 +80,7 @@ function MixedPrecisionDemo() {
 
     // readout bars
     const by = axisY + 40;
-    ctx.font = "11px JetBrains Mono";
+    ctx.font = "11px JetBrains Mono, monospace";
     const bar = (yy, label, frac, col) => {
       ctx.fillStyle = "#94a3b8"; ctx.fillText(label, 30, yy + 12);
       ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(160, yy, W - 240, 16);
@@ -90,14 +90,13 @@ function MixedPrecisionDemo() {
     bar(by, "preserved", ok / n, "rgba(52,211,153,0.8)");
     bar(by + 26, "underflowed (lost)", under / n, "rgba(248,113,113,0.7)");
     bar(by + 52, "overflowed (NaN)", over / n, "rgba(251,191,36,0.8)");
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("loss scale S = " + S.toLocaleString() + "   ·   mantissa: " + f.mant + " bits   ·   format: " + f.label, 30, by + 80);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -200,5 +199,4 @@ function MixedPrecisionDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MixedPrecisionDemo />);
+window.mountDemo(<MixedPrecisionDemo />);

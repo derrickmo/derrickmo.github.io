@@ -77,7 +77,7 @@ function NQueensDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const s = st.current; if (!s) return;
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
 
     const boardPx = 360, cell = boardPx / s.N, bx = (W - boardPx) / 2, by = 46;
     // attacked cells from placed queens
@@ -114,16 +114,15 @@ function NQueensDemo() {
 
     // status
     const sy = by + boardPx + 24;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("nodes tried: " + s.nodes + "    backtracks: " + s.backtracks, bx, sy);
     ctx.fillStyle = s.solutions > 0 ? "#34d399" : s.done ? "#f87171" : "#64748b";
     ctx.fillText(s.done ? (s.solutions > 0 ? "✓ solved" : "no solution") : (s.lastEvent || "searching…"), bx, sy + 18);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -231,5 +230,4 @@ function NQueensDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<NQueensDemo />);
+window.mountDemo(<NQueensDemo />);

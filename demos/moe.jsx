@@ -72,7 +72,7 @@ function MoEDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#94a3b8"; ctx.fillText("EXPERTS  ·  bar = cumulative load · glow = active for the current token", 20, 22);
 
     const ew = (W - 40) / N, ex = 20, etop = 40, ebot = 200;
@@ -82,7 +82,7 @@ function MoEDemo() {
       ctx.fillStyle = active.has(i) ? "rgba(52,211,153,0.85)" : "rgba(96,165,250,0.45)";
       ctx.fillRect(x + 3, ebot - bh, ew - 6, bh);
       if (active.has(i)) { ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.strokeRect(x + 2, ebot - bh - 1, ew - 4, bh + 1); }
-      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center";
       ctx.fillText("E" + i, x + ew / 2, ebot + 12); ctx.textAlign = "left";
     }
     // current token + routing lines
@@ -90,7 +90,7 @@ function MoEDemo() {
       const tx = ex, ty = 224;
       ctx.fillStyle = TYPE_COL[s.cur.t];
       ctx.beginPath(); ctx.arc(tx + 8, ty, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono"; ctx.fillText("token (type " + s.cur.t + ") → top-" + topk, tx + 22, ty + 4);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("token (type " + s.cur.t + ") → top-" + topk, tx + 22, ty + 4);
       s.cur.idx.forEach(i => {
         const exX = ex + i * ew + ew / 2;
         ctx.strokeStyle = TYPE_COL[s.cur.t]; ctx.globalAlpha = 0.5; ctx.lineWidth = 1.5;
@@ -100,9 +100,9 @@ function MoEDemo() {
 
     // routing heatmap: types x experts
     const hy = 250, hh = 96, ch = hh / T;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("SPECIALIZATION  ·  how often each token type routes to each expert", 20, hy - 6);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("SPECIALIZATION  ·  how often each token type routes to each expert", 20, hy - 6);
     for (let t = 0; t < T; t++) {
-      ctx.fillStyle = TYPE_COL[t]; ctx.font = "9px JetBrains Mono"; ctx.fillText("t" + t, 6, hy + t * ch + ch / 2 + 3);
+      ctx.fillStyle = TYPE_COL[t]; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("t" + t, 6, hy + t * ch + ch / 2 + 3);
       const tot = s.typeCount[t] || 1;
       for (let i = 0; i < N; i++) {
         const frac = s.route[t][i] / tot;
@@ -113,19 +113,18 @@ function MoEDemo() {
 
     // metrics
     const my = hy + hh + 28;
-    ctx.fillStyle = "#60a5fa"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#60a5fa"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText(activePct.toFixed(0) + "%", 20, my);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("active params (k/N)", 20, my + 16);
-    ctx.fillStyle = imbalance < 1.5 ? "#34d399" : imbalance < 2.5 ? "#fbbf24" : "#f87171"; ctx.font = "600 26px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("active params (k/N)", 20, my + 16);
+    ctx.fillStyle = imbalance < 1.5 ? "#34d399" : imbalance < 2.5 ? "#fbbf24" : "#f87171"; ctx.font = "600 26px Space Grotesk, sans-serif";
     ctx.fillText(imbalance.toFixed(2) + "×", 200, my);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono"; ctx.fillText("load imbalance (max/mean)", 200, my + 16);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("load imbalance (max/mean)", 200, my + 16);
     ctx.fillStyle = "#64748b"; ctx.fillText("tokens routed: " + s.total, 20, my + 40);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -229,5 +228,4 @@ function MoEDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<MoEDemo />);
+window.mountDemo(<MoEDemo />);

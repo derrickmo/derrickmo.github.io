@@ -109,7 +109,7 @@ function DistributionalRLDemo() {
 
   function draw() {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, CW, CH);
+    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH);
     ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
     const st = stRef.current; if (!st) return;
     const Z = st.Z;
@@ -120,7 +120,7 @@ function DistributionalRLDemo() {
     const selK = Math.min(sel, Z.length - 1);
     // small multiples row
     const sy0 = 18, sh = 46, pad = 6; const sw = (CW - 12 - (K - 1) * pad) / K;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("return distribution Z(s) per state, contracting toward 0 by γ each step back", 6, sy0 - 5);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "left"; ctx.fillText("return distribution Z(s) per state, shrinking by γ per step back", 6, sy0 - 5);
     for (let k = 0; k < K; k++) {
       const x0 = 6 + k * (sw + pad);
       ctx.fillStyle = k === selK ? "rgba(168,85,247,0.12)" : "transparent"; ctx.fillRect(x0 - 2, sy0 - 2, sw + 4, sh + 14);
@@ -136,7 +136,8 @@ function DistributionalRLDemo() {
     // mean marker
     const mu = meanOf(Z[selK]); const mx = bx0 + ((mu - VMIN) / (VMAX - VMIN)) * bw;
     ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(mx, by0); ctx.lineTo(mx, by0 + bh); ctx.stroke();
-    ctx.fillStyle = "#fbbf24"; ctx.textAlign = "center"; ctx.font = "8px monospace"; ctx.fillText("mean=V=" + mu.toFixed(2), mx, by0 - 0 + bh + 11);
+    // Below the axis numbers, not among them: the mean often sits right on the 0 tick.
+    ctx.fillStyle = "#fbbf24"; ctx.textAlign = "center"; ctx.font = "8px monospace"; ctx.fillText("mean = V = " + mu.toFixed(2), Math.max(bx0 + 26, Math.min(bx0 + bw - 26, mx)), by0 + bh + 21);
     // axis ticks
     ctx.fillStyle = "#64748b"; ctx.textAlign = "left"; ctx.fillText(VMIN.toFixed(1), bx0, by0 + bh + 11); ctx.textAlign = "right"; ctx.fillText(VMAX.toFixed(1), bx0 + bw, by0 + bh + 11);
     ctx.textAlign = "center"; ctx.fillText("0", bx0 + ((0 - VMIN) / (VMAX - VMIN)) * bw, by0 + bh + 11);
@@ -276,5 +277,4 @@ function DistributionalRLDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<DistributionalRLDemo />);
+window.mountDemo(<DistributionalRLDemo />);

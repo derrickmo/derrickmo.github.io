@@ -96,7 +96,7 @@ function TSNEDemo() {
         const q = num[i][j] / qsum;
         const mult = (exa * P[i][j] - q) * num[i][j];
         gx += mult * (Y[i][0] - Y[j][0]); gy += mult * (Y[i][1] - Y[j][1]);
-        if (exa === 1 && q > 1e-12) kl += P[i][j] * Math.log(P[i][j] / q);
+        if (q > 1e-12 && P[i][j] > 1e-12) kl += P[i][j] * Math.log(P[i][j] / q);
       }
       vel[i][0] = mom * vel[i][0] - (lr / N) * 4 * gx;
       vel[i][1] = mom * vel[i][1] - (lr / N) * 4 * gy;
@@ -125,7 +125,7 @@ function TSNEDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = sim.current; if (!st) return;
     const { N, Y, lab } = st;
     // auto-fit
@@ -140,16 +140,15 @@ function TSNEDemo() {
     ctx.fillStyle = "#94a3b8"; ctx.fillText(K + " Gaussian blobs in " + DIM + "-D → 2-D, color = true cluster", pad, 20);
     for (let i = 0; i < N; i++) { ctx.fillStyle = hue(lab[i]); ctx.beginPath(); ctx.arc(PX(Y[i][0]), PY(Y[i][1]), 3.4, 0, 7); ctx.fill(); }
 
-    ctx.fillStyle = "#a855f7"; ctx.font = "600 15px Space Grotesk, JetBrains Mono";
+    ctx.fillStyle = "#a855f7"; ctx.font = "600 15px Space Grotesk, sans-serif";
     ctx.fillText("iter " + st.iter, pad, H - 16);
-    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("KL(P‖Q) " + st.kl.toFixed(3), pad + 110, H - 16);
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -243,5 +242,4 @@ function TSNEDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<TSNEDemo />);
+window.mountDemo(<TSNEDemo />);

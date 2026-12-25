@@ -142,7 +142,7 @@ function KVCacheDemo() {
     const colGap = 32;
 
     function drawGrid(x0, label, M, accent) {
-      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
       ctx.fillText(label, x0, padT - 8);
       ctx.strokeStyle = "rgba(96,165,250,0.18)";
       ctx.strokeRect(x0, padT, Dk * cellW, MAX * cellH);
@@ -157,7 +157,7 @@ function KVCacheDemo() {
         }
         // row labels
         ctx.fillStyle = t < seqRef.current.length ? "#e2e8f0" : "#334155";
-        ctx.font = "9px JetBrains Mono";
+        ctx.font = "9px JetBrains Mono, monospace";
         ctx.fillText("t" + t, x0 - 18, padT + t * cellH + 14);
       }
     }
@@ -167,7 +167,7 @@ function KVCacheDemo() {
     // FLOPs bar chart on the right
     const x0 = padL + 18 + 2 * (Dk * cellW) + 2 * colGap + 18;
     const barW = (W - x0 - 12) / MAX;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText("FLOPs / step", x0, padT - 8);
     ctx.strokeStyle = "rgba(96,165,250,0.18)";
     ctx.strokeRect(x0, padT, MAX * barW, MAX * cellH);
@@ -184,9 +184,8 @@ function KVCacheDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw(); force(x => x + 1);
     // eslint-disable-next-line
   }, [step, useCache]);
@@ -282,5 +281,4 @@ function KVCacheDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<KVCacheDemo />);
+window.mountDemo(<KVCacheDemo />);

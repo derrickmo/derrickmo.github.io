@@ -212,5 +212,4 @@ function HogDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<HogDemo />);
+window.mountDemo(<HogDemo />);

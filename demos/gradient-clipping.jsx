@@ -91,7 +91,7 @@ function GradientClippingDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono"; ctx.textBaseline = "alphabetic";
+    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = sim.current; if (!st) return;
     const pad = 24, plotH = H - 60;
     const PX = (x) => pad + (x - X0) / (X1 - X0) * (W - 2 * pad);
@@ -126,7 +126,7 @@ function GradientClippingDemo() {
 
     // gradient-norm bars
     const by = plotH + 8, bw = W - 2 * pad;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono";
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText("raw ‖g‖ " + st.gRaw.toFixed(1), pad, by + 10);
     ctx.fillText("clipped ‖g‖ " + st.gClip.toFixed(1) + "  (τ=" + tau.toFixed(1) + ")", pad + 180, by + 10);
     if (st.exploded) { ctx.fillStyle = "#f87171"; ctx.fillText("⚠ unclipped trajectory EXPLODED off the map", pad, by + 26); }
@@ -134,9 +134,8 @@ function GradientClippingDemo() {
   }
 
   _useEffect(() => {
-    const cv = canvasRef.current, dpr = window.devicePixelRatio || 1;
-    dprRef.current = dpr; cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const cv = canvasRef.current;
+    dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   });
 
@@ -245,5 +244,4 @@ function GradientClippingDemo() {
   );
 }
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<GradientClippingDemo />);
+window.mountDemo(<GradientClippingDemo />);
