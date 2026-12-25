@@ -2818,7 +2818,7 @@ function Demos() {
           }}>The lineup.</h2>
           <div className="t-body" style={{ color: "var(--muted)", maxWidth: 660, fontSize: 16, marginTop: 4 }}>
             Grouped by what they teach. All {liveCount} run in the browser and compute the real
-            algorithm, and most link straight to the matching lesson. Start anywhere.
+            algorithm, and each one links straight to a lesson that covers it. Start anywhere.
           </div>
         </div>
 

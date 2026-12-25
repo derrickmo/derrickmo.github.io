@@ -86,14 +86,14 @@ function audit(name, reg, dir, pageDir, listKey) {
   }
 
   // 7. every `lesson` path must point at a page that exists. This is the "READ THE LESSON"
-  //    destination; a demo without one falls back to the 25-module hub, which is fine and
-  //    deliberate for a demo that several lessons share. A lesson path that no longer resolves
-  //    is NOT fine — it is a dead link, and 174 of these are now set, so a single renamed
-  //    lesson would break a lot of them silently. Checked against source, so it runs before
+  //    destination and what turns on TEST YOURSELF. All demos have had one since 2026-12-24 and
+  //    the hub says so, so a demo without one is an error (games have no lessons). A path that no
+  //    longer resolves is a dead link: a single renamed lesson would break several silently.
+  //    Checked against source, so it runs before
   //    a build too: a concept page lives at learn/<module>/<slug>/.
   let linked = 0;
   for (const d of entries) {
-    if (!d.lesson) continue;
+    if (!d.lesson) { if (dir === "demos") bad(`${d.slug}: no lesson link`); continue; }
     linked++;
     const rel = String(d.lesson).replace(/^\/+/, "").replace(/\/+$/, "");
     const parts = rel.split("/");
