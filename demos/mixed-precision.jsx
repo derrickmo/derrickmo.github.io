@@ -9,151 +9,81 @@
 // bf16 keeps fp32's exponent range (no scaling needed) but fewer mantissa bits.
 // Real format bounds; honest log-scale gradient histogram you shift with S.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, SegmentedControl, Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const FMT = {
-  fp16: { min: Math.pow(2, -14), max: 65504, mant: 10, label: "fp16" },
-  bf16: { min: Math.pow(2, -126), max: 3.39e38, mant: 7, label: "bf16" },
-  fp32: { min: Math.pow(2, -126), max: 3.4e38, mant: 23, label: "fp32" },
-};
-const LMIN = -10, LMAX = 6;
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const W = 720, H = 440, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", BLUE = "#60a5fa", N = 40, STEPS = 2400;
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+// Round a number the way a small format does: a fixed count of digits, a smallest step, a largest value.
+const squeeze = (v, f) => { if (!v || f.bits > 20) return v; const a = Math.abs(v); if (a > f.top) return v > 0 ? Infinity : -Infinity; const u = 2 ** Math.max(Math.floor(Math.log2(a)) - f.bits + 1, f.low); return Math.round(v / u) * u; };
+const FORMATS = { fp32: { label: "32 bits", bits: 24, low: -149, top: 3e38, lo: -45 }, fp16: { label: "16 bits (fp16)", bits: 11, low: -24, top: 65504, lo: -7.2 }, bf16: { label: "16 bits (bf16)", bits: 8, low: -133, top: 3e38, lo: -40 } };
+// Forty weights look for their target. Their gradients have very different sizes.
+function train(fmt, scale, size, keep) {
+  const r = window.repeatableRandom(3), f = FORMATS[fmt], goal = Array.from({ length: N }, () => 0.3 + 1.7 * r()), sens = goal.map(() => 10 ** (0.9 * gauss(r))), w = goal.map(() => 1), hist = [], all = [], S = 2 ** scale; let lost = 0, seen = 0, skipped = 0;
+  for (let s = 0; s < STEPS; s++) { let loss = 0, bad = false; const g = w.map((v, i) => { const e = v - goal[i]; loss += e * e / N; const real = 10 ** size * sens[i] * e * (1 + 0.5 * gauss(r)), q = squeeze(real * S, f); if (s < 120) { all.push(Math.log10(Math.abs(real * S) + 1e-30)); seen++; if (!q || !isFinite(q)) lost++; } if (!isFinite(q)) bad = true; return q / S; }); if (s % 20 === 0) hist.push(loss); if (bad) { skipped++; continue; } g.forEach((v, i) => { if (!v) return; const up = 0.0007 * Math.sign(v) * Math.min(1, Math.abs(w[i] - goal[i]) * 40); w[i] = keep ? w[i] - up : squeeze(w[i] - up, f); }); }
+  return { hist, all, lost: lost / seen, skipped: skipped / STEPS, end: hist[hist.length - 1] };
+}
 
 function MixedPrecisionDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
   const [fmt, setFmt] = _useState("fp16");
-  const [logScale, setLogScale] = _useState(0);     // loss scale = 2^logScale
-  const [gradMedian, setGradMedian] = _useState(-4); // log10 of typical |grad|
-  const [, force] = _useState(0);
-  const gradsRef = _useRef([]);
-
-  function gen() { gradsRef.current = Array.from({ length: 2400 }, () => Math.pow(10, gradMedian + 0.9 * randn())); force(x => x + 1); }
-  _useEffect(() => { gen(); /* eslint-disable-next-line */ }, [gradMedian]);
-
-  const f = FMT[fmt], S = Math.pow(2, logScale);
-  const grads = gradsRef.current.map(g => g * S);
-  let under = 0, over = 0, ok = 0;
-  grads.forEach(g => { if (g < f.min) under++; else if (g > f.max) over++; else ok++; });
-  const n = grads.length || 1;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("GRADIENT MAGNITUDES (log scale) vs the " + f.label + " representable window", 20, 24);
-
-    const px = 30, pw = W - 60, axisY = 250, top = 50;
-    const xOf = (L) => px + ((L - LMIN) / (LMAX - LMIN)) * pw;
-    // format band
-    const bandL = Math.max(LMIN, Math.log10(f.min)), bandR = Math.min(LMAX, Math.log10(f.max));
-    ctx.fillStyle = "rgba(52,211,153,0.10)"; ctx.fillRect(xOf(bandL), top, xOf(bandR) - xOf(bandL), axisY - top);
-    ctx.strokeStyle = "rgba(52,211,153,0.5)"; ctx.lineWidth = 1.5;
-    ctx.strokeRect(xOf(bandL), top, xOf(bandR) - xOf(bandL), axisY - top);
-    ctx.fillStyle = "rgba(248,113,113,0.07)"; ctx.fillRect(px, top, xOf(bandL) - px, axisY - top); // underflow
-    if (bandR < LMAX) ctx.fillRect(xOf(bandR), top, xOf(LMAX) - xOf(bandR), axisY - top);          // overflow
-
-    // histogram (log-binned, after scaling)
-    const BINS = 64, counts = new Array(BINS).fill(0);
-    grads.forEach(g => { const L = Math.log10(g); const b = Math.max(0, Math.min(BINS - 1, Math.floor((L - LMIN) / (LMAX - LMIN) * BINS))); counts[b]++; });
-    const maxC = Math.max(...counts, 1), bw = pw / BINS;
-    for (let b = 0; b < BINS; b++) {
-      const L = LMIN + (b + 0.5) / BINS * (LMAX - LMIN), inBand = Math.pow(10, L) >= f.min && Math.pow(10, L) <= f.max;
-      const h = (counts[b] / maxC) * (axisY - top - 6), x = px + b * bw;
-      ctx.fillStyle = inBand ? "#60a5fa" : "#f87171";
-      ctx.fillRect(x, axisY - h, bw - 1, h);
-    }
-    // axis ticks (powers of 10)
-    ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(px, axisY); ctx.lineTo(px + pw, axisY); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "center";
-    for (let L = LMIN; L <= LMAX; L += 4) ctx.fillText("1e" + L, xOf(L), axisY + 12);
-    ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(248,113,113,0.8)"; ctx.fillText("← underflow → 0", px + 4, top + 14);
-    if (bandR < LMAX) { ctx.textAlign = "right"; ctx.fillText("overflow → inf →", px + pw - 4, top + 14); ctx.textAlign = "left"; }
-
-    // readout bars
-    const by = axisY + 40;
-    ctx.font = "11px JetBrains Mono, monospace";
-    const bar = (yy, label, frac, col) => {
-      ctx.fillStyle = "#94a3b8"; ctx.fillText(label, 30, yy + 12);
-      ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(160, yy, W - 240, 16);
-      ctx.fillStyle = col; ctx.fillRect(160, yy, (W - 240) * frac, 16);
-      ctx.fillStyle = "#e2e8f0"; ctx.fillText((frac * 100).toFixed(1) + "%", 160 + (W - 240) * frac + 6, yy + 12);
-    };
-    bar(by, "preserved", ok / n, "rgba(52,211,153,0.8)");
-    bar(by + 26, "underflowed (lost)", under / n, "rgba(248,113,113,0.7)");
-    bar(by + 52, "overflowed (NaN)", over / n, "rgba(251,191,36,0.8)");
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("loss scale S = " + S.toLocaleString() + "   ·   mantissa: " + f.mant + " bits   ·   format: " + f.label, 30, by + 80);
-  }
+  const [scale, setScale] = _useState(0);
+  const [size, setSize] = _useState(-7);
+  const [keep, setKeep] = _useState(true);
+  const f = FORMATS[fmt], t = _useMemo(() => train(fmt, scale, size, keep), [fmt, scale, size, keep]), ref = _useMemo(() => train("fp32", 0, size, true), [size]), done = 100 * Math.max(0, Math.min(1, 1 - Math.sqrt(t.end / t.hist[0])));
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (s, x, y, c = "#94a3b8", fo = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = fo; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(s, x, y); };
+    const lo = -14, hi = 7, X = (v) => 8 + (v - lo) / (hi - lo) * (W - 16), y1 = 186, lowEnd = Math.max(lo, f.lo), topEnd = Math.min(hi, Math.log10(f.top)); write(`SIZE OF THE GRADIENTS${scale ? `, ALL MULTIPLIED BY ${(2 ** scale).toLocaleString("en-US")}` : ""}. GREEN: WHAT THIS FORMAT CAN STORE`, 0, 11); ctx.fillStyle = "rgba(248,113,113,0.10)"; ctx.fillRect(8, 22, W - 16, y1 - 22); ctx.fillStyle = "#0b1020"; ctx.fillRect(X(lowEnd), 22, X(topEnd) - X(lowEnd), y1 - 22); ctx.fillStyle = "rgba(52,211,153,0.14)"; ctx.fillRect(X(lowEnd), 22, X(topEnd) - X(lowEnd), y1 - 22);
+    const n = 84, h = new Array(n).fill(0); t.all.forEach((v) => { const i = Math.floor((v - lo) / (hi - lo) * n); if (i >= 0 && i < n) h[i]++; }); const m = Math.max(...h, 1); h.forEach((v, i) => { const c = lo + (i + 0.5) / n * (hi - lo), ok = c > f.lo && c < Math.log10(f.top); ctx.fillStyle = ok ? BLUE : RED; ctx.fillRect(8 + i * (W - 16) / n + 0.5, y1 - 140 * v / m, (W - 16) / n - 1, 140 * v / m); }); for (let v = -14; v <= 6; v += 4) { write(v === 2 ? "100" : v === -2 ? "0.01" : v === 6 ? "a million" : "1e" + String(v).replace("-", "−"), X(v), 200, undefined, undefined, "center"); } if (lowEnd > lo) write("too small: becomes 0", X(lowEnd) - 6, 34, RED, "10px JetBrains Mono, monospace", "right"); if (topEnd < hi) write("too large", X(topEnd) + 5, 34, RED, "10px JetBrains Mono, monospace");
+    write("DISTANCE TO THE GOAL WHILE IT TRAINS", 0, 230); const a = window.drawAxes(ctx, [34, 244, 400, H - 26], { x: [0, STEPS], y: [0, 0.6], xTicks: [0, 800, 1600, 2400], yTicks: [0, 0.3, 0.6], xLabel: "steps" }); [[ref, "rgba(148,163,184,0.8)", 1.6], [t, AMBER, 2.8]].forEach(([q, c, wd]) => { ctx.strokeStyle = c; ctx.lineWidth = wd; ctx.beginPath(); q.hist.forEach((v, i) => ctx.lineTo(a.sx(i * 20), a.sy(Math.min(0.6, Math.sqrt(v))))); ctx.stroke(); }); write("gray: 32 bits", 396, a.sy(0.47), undefined, undefined, "right");
+    const wf = keep ? FORMATS.fp32 : f, u = 2 ** (1 - wf.bits), x0 = 440, xs = (v) => x0 + (v - 1 + 0.0012) / 0.0092 * 272; write(`WEIGHTS KEPT WITH ${keep ? 32 : 16} BITS: VALUES NEAR 1.0`, x0, 230); ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, 300); ctx.lineTo(W - 6, 300); ctx.stroke(); if (u < 1e-5) { ctx.fillStyle = "rgba(96,165,250,0.35)"; ctx.fillRect(x0, 288, 272, 24); write("so many that no gap is visible", x0 + 136, 330, undefined, undefined, "center"); } else { for (let k = -8; k < 40; k++) { const v = 1 + k * u * (k < 0 ? 0.5 : 1), x = xs(v); if (x < x0 || x > W - 6) continue; ctx.strokeStyle = BLUE; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, 288); ctx.lineTo(x, 312); ctx.stroke(); } } write("1.0", xs(1), 282, "#e2e8f0", "600 10px JetBrains Mono, monospace", "center"); const y = 352, st = xs(1.0007) - xs(1); ctx.fillStyle = GREEN; ctx.fillRect(xs(1), y, st, 8); write("one training step: 0.0004", x0, y + 24, GREEN, "10px JetBrains Mono, monospace"); const now = squeeze(1.0004, wf); write(`1.0 + 0.0004 = ${now === 1 ? "1.0" : "1.0004"}`, x0, y + 46, now === 1 ? RED : "#e2e8f0", "600 13px JetBrains Mono, monospace"); if (now === 1) write("the step is lost", x0 + 168, y + 46, RED, "11px JetBrains Mono, monospace");
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// FORMAT" tone="violet" value={fmt} onChange={setFmt}
-        options={[{ value: "fp16", label: "fp16" }, { value: "bf16", label: "bf16" }, { value: "fp32", label: "fp32" }]}
-        help="The storage format for activations/gradients. fp16 has a narrow exponent range (loss scaling needed); bf16 keeps fp32's range (almost nothing under/overflows) but only 7 mantissa bits; fp32 is the full-precision baseline." />
-      <Slider label="// LOSS SCALE (2^x)" min={0} max={16} step={1} value={logScale} onChange={setLogScale}
-        help="Multiplies the loss, and so every gradient, by 2^x before backprop, sliding the whole histogram right into the format's window so small gradients stop flushing to zero. Push it too far in fp16 and the big tail overflows to inf. (Unscaled before the optimizer step.)" />
-      <Slider label="// TYPICAL |GRAD| (1e^x)" min={-7} max={-1} step={0.5} value={gradMedian} onChange={setGradMedian}
-        help="Where the gradient magnitudes sit (their median, as a power of ten). Late in training or in deep stacks they get tiny, exactly when fp16 underflow bites and loss scaling earns its keep." />
-      <DemoButton onClick={gen} primary>RESAMPLE</DemoButton>
+      <SegmentedControl label="// FORMAT" value={fmt} onChange={setFmt} options={Object.entries(FORMATS).map(([value, o]) => ({ value, label: o.label }))} help="fp16 has more digits, bf16 a much larger range." />
+      <Slider label="// SIZE OF THE GRADIENTS" min={-9} max={-2} step={1} value={size} onChange={setSize} help="The typical size as a power of ten. −7 means 0.0000001. Deep networks often have very small ones." />
+      <Slider label="// MULTIPLY THE LOSS BY 2 TO THE" min={0} max={30} step={2} value={scale} onChange={setScale} tone="violet" help="All gradients grow by the same factor. Before the step, it is divided out again." />
+      <Toggle label="// KEEP THE WEIGHTS WITH 32 BITS" value={keep} onChange={setKeep} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="PRESERVED" value={(ok / n * 100).toFixed(0) + "%"} accent={ok / n > 0.95 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="LOST" value={((under + over) / n * 100).toFixed(0) + "%"} accent={(under + over) / n < 0.05 ? "#34d399" : "#f87171"} />
+        <StatReadout label="GRADIENTS LOST" value={Math.round(t.lost * 100) + "%"} accent={t.lost > 0.02 ? RED : GREEN} />
+        <StatReadout label="STEPS SKIPPED" value={Math.round(t.skipped * 100) + "%"} accent={t.skipped > 0.02 ? RED : GREEN} />
+        <StatReadout label="WAY TO THE GOAL" value={Math.round(done) + "%"} accent={done > 95 ? GREEN : AMBER} />
+        <StatReadout label="MEMORY PER NUMBER" value={fmt === "fp32" ? "4 bytes" : "2 bytes"} accent={BLUE} />
       </div>
-      <StatReadout label="MANTISSA BITS" value={f.mant} accent="#60a5fa" />
-      <Legend items={[
-        { color: "#34d399", label: "format window" },
-        { color: "#60a5fa", label: "representable grads" },
-        { color: "#f87171", label: "under/overflow" },
-      ]} />
+      <Legend items={[{ color: BLUE, label: "can be stored" }, { color: RED, label: "lost" }, { color: AMBER, label: "this training" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Training in 16-bit halves memory and doubles throughput on tensor-core
-        hardware, but fp16 pays for it with a narrow dynamic range. The green band
-        is everything fp16 can represent.
+        With 16 instead of 32 bits per number, training needs half the memory and runs much
+        faster. But a short number can do less. There are two separate problems: the{" "}
+        <b>range</b> and the <b>number of digits</b>.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Gradients to its left <b>underflow</b> and flush to zero, which is lost
-          signal.
+          <b>fp16</b> cannot store numbers below about 0.00000006. Small gradients become 0, and
+          these weights stop learning.
         </DemoLI>
         <DemoLI>
-          Gradients to its right <b>overflow</b> to infinity, which poisons the
-          whole step as NaN.
+          <b>Loss scaling</b> multiplies everything by a large number first and divides at the
+          end. If a number gets too large, the step is skipped and the factor is lowered.
         </DemoLI>
         <DemoLI>
-          Slide <b>TYPICAL |GRAD|</b> down and watch a big red chunk of the
-          histogram fall off the left edge. The tiny gradients deep nets produce
-          simply vanish.
+          <b>bf16</b> has the range of 32 bits, but only two to three digits. It needs no
+          scaling.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Loss scaling is the fix. Multiply the loss by a big constant S so every
-        gradient scales up by S too, sliding the whole histogram right into the
-        green window, then divide it back out before the optimizer updates the
-        weights. The math is unchanged and nothing underflowed. Raise{" "}
-        <b>LOSS SCALE</b> and watch "preserved" climb toward 100%; overshoot in fp16
-        and the right tail starts overflowing. Switch to bf16 and the window
-        stretches across the whole axis with no scaling needed, but you have traded
-        mantissa bits, meaning precision, for that range.
+        Both formats have large gaps near 1.0. A tiny step falls into the gap and is lost. So
+        the weights themselves are kept with 32 bits, and only the calculation runs with 16.
+        That is why it is called <b>mixed</b> precision.
       </DemoP>
     </>
   );
@@ -191,12 +121,36 @@ function MixedPrecisionDemo() {
   );
 
   return (
-    <DemoLayout title="Mixed Precision"
-      subtitle="The narrow range of fp16 makes small gradients vanish and big ones blow up. Slide loss scaling to rescue them, or switch to bf16 and trade precision for range."
+    <DemoLayout
+      guide={GUIDE} title="Mixed Precision"
+      subtitle="Train with 16-bit numbers without losing the small gradients."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/training-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the sizes of all gradients. The green area is what the chosen format can store. Red bars are lost. Left: how far the weights still are from their goal. Right: the possible values near 1.0.",
+  tries: [
+    { ask: "What happens to very small gradients?",
+      set: { "// FORMAT": "16 bits (fp16)", "// SIZE OF THE GRADIENTS": -7, "// MULTIPLY THE LOSS BY 2 TO THE": 0 }, do: [], after: 700, check: ["GRADIENTS LOST > 30", "WAY TO THE GOAL < 80"],
+      see: "Half of them become 0, and the training stops halfway.",
+      why: "The smallest number in fp16 is about 0.00000006. Everything below half of it is rounded to 0, and a weight with gradient 0 stands still." },
+    { ask: "Does multiplying help?",
+      set: { "// FORMAT": "16 bits (fp16)", "// SIZE OF THE GRADIENTS": -7, "// MULTIPLY THE LOSS BY 2 TO THE": 14 }, do: [], after: 700, check: ["GRADIENTS LOST < 2", "WAY TO THE GOAL > 95"],
+      see: "The whole histogram moves into the green area. The curve is the same as with 32 bits.",
+      why: "If the loss is multiplied by 16,384, so are all gradients. Before the step the factor is divided out, with 32 bits." },
+    { ask: "Why keep the weights with 32 bits?",
+      set: { "// FORMAT": "16 bits (bf16)", "// SIZE OF THE GRADIENTS": -7, "// KEEP THE WEIGHTS WITH 32 BITS": false }, do: [], after: 700, check: ["GRADIENTS LOST < 2", "WAY TO THE GOAL < 20"],
+      see: "No gradient is lost, yet nothing is learned at all.",
+      why: "Next to 1.0, the next bf16 number is 1.0078. A step of less than half of that gap is rounded away, thousands of times in a row." },
+  ],
+  math: [String.raw`g = \frac{1}{S}\,\nabla_w (S \cdot L), \qquad w_{32} \leftarrow w_{32} - \eta\, g`, "S is the loss scale. The product S·L keeps small gradients inside the range of the format. The weights are updated in 32 bits and copied to 16 bits for the next calculation."],
+  trap: "Forgetting to divide the scale out again before clipping gradients. Then the clipping limit is compared with numbers that are thousands of times too large.",
+  say: "Mixed precision computes the forward and backward pass in 16 bits and keeps a 32-bit master copy of the weights. fp16 needs dynamic loss scaling because its range is small. bf16 has the range of fp32, so no scaling is needed, at the price of fewer digits. On current hardware I use bf16.",
+};
 
 window.mountDemo(<MixedPrecisionDemo />);

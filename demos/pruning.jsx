@@ -7,189 +7,87 @@
 // pruning and the lottery-ticket hypothesis. The sweep curve and a live weight
 // grid (kept vs pruned) make the tradeoff concrete.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480, HID = 8;
-const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const W = 720, H = 440, HID = 28, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", VIOLET = "#c084fc", STEPS = [0, 10, 20, 30, 40, 50, 60, 70, 75, 80, 85, 90, 95, 98];
+const face = (x, y) => { const e = Math.min(Math.hypot(x + 0.36, y - 0.36), Math.hypot(x - 0.36, y - 0.36)), m = Math.hypot(x, y - 0.02); return e < 0.19 || (m > 0.42 && m < 0.72 && y < -0.08) ? 1 : 0; }, sigmoid = (v) => 1 / (1 + Math.exp(-v));
+function learn(net, r, steps, lr) { for (let s = 0; s < steps; s++) { for (let b = 0; b < 32; b++) { const x = [2 * r() - 1, 2 * r() - 1]; net.back([sigmoid(net.run([x[0] * 3, x[1] * 3])[0]) - face(...x)]); } net.step(lr, 32); } }
+// A network that learned to draw a face. All weights are kept, so that any share of them can be removed again and again.
+function start(seed) { const r = window.repeatableRandom(seed), net = window.tinyNet([2, HID, HID, 1], r, { leaky: true }); learn(net, r, 1500, 0.006); learn(net, r, 500, 0.0015); const keep = net.layers.map((l) => ({ w: Array.from(l.w), b: Array.from(l.b) })), all = keep.flatMap((l, k) => l.w.map((v, i) => ({ k, i, size: Math.abs(v), luck: r() }))); return { net, keep, all }; }
+const EMPTY = (() => { let n = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) n += face(i / 30 - 0.98, j / 30 - 0.98); return 1 - n / 3600; })();
+const SPOTS = Array.from({ length: 900 }, (_, k) => [-1 + ((k % 30) + 0.5) / 15, -1 + (((k / 30) | 0) + 0.5) / 15]), right = (net) => SPOTS.filter(([x, y]) => (net.run([x * 3, y * 3])[0] > 0) === !!face(x, y)).length / SPOTS.length;
+function cut(m, share, by) { m.net.layers.forEach((l, k) => { m.keep[k].w.forEach((v, i) => { l.w[i] = v; }); m.keep[k].b.forEach((v, i) => { l.b[i] = v; }); }); const gone = [...m.all].sort((a, b) => a[by] - b[by]).slice(0, Math.round(share * m.all.length)); for (const { k, i } of gone) m.net.layers[k].w[i] = 0; return gone; }
+function relearn(m, gone, seed) { const r = window.repeatableRandom(seed + 77); m.net.clear(); for (let e = 0; e < 90; e++) { learn(m.net, r, 8, e < 70 ? 0.005 : 0.0015); for (const { k, i } of gone) m.net.layers[k].w[i] = 0; } }
 
 function PruningDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [sparsity, setSparsity] = _useState(0.5);
-  const [, force] = _useState(0);
-  const netRef = _useRef(null);
-  const dataRef = _useRef([]);
-
-  function train() {
-    // dataset: two gaussian blobs (XOR-ish offset to need hidden units)
-    const data = [];
-    for (let i = 0; i < 160; i++) {
-      const cls = i % 2;
-      const cx = cls === 0 ? -0.9 : 0.9, cy = (i % 4 < 2 ? -0.7 : 0.7) * (cls === 0 ? 1 : -1);
-      data.push({ x: cx + 0.45 * randn(), y: cy + 0.45 * randn(), t: cls });
-    }
-    dataRef.current = data;
-    let W1 = Array.from({ length: HID }, () => [randn() * 0.8, randn() * 0.8]);
-    let b1 = new Float64Array(HID);
-    let W2 = Array.from({ length: HID }, () => randn() * 0.8);
-    let b2 = 0;
-    const lr = 0.25;
-    for (let it = 0; it < 700; it++) {
-      const gW1 = Array.from({ length: HID }, () => [0, 0]), gb1 = new Float64Array(HID), gW2 = new Float64Array(HID);
-      let gb2 = 0;
-      data.forEach(d => {
-        const h = new Float64Array(HID);
-        for (let j = 0; j < HID; j++) h[j] = Math.tanh(W1[j][0] * d.x + W1[j][1] * d.y + b1[j]);
-        let o = b2; for (let j = 0; j < HID; j++) o += W2[j] * h[j];
-        const p = sigmoid(o), e = p - d.t;
-        for (let j = 0; j < HID; j++) { gW2[j] += e * h[j]; const dh = e * W2[j] * (1 - h[j] * h[j]); gW1[j][0] += dh * d.x; gW1[j][1] += dh * d.y; gb1[j] += dh; }
-        gb2 += e;
-      });
-      const n = data.length, s = lr / n;
-      for (let j = 0; j < HID; j++) { W1[j][0] -= s * gW1[j][0]; W1[j][1] -= s * gW1[j][1]; b1[j] -= s * gb1[j]; W2[j] -= s * gW2[j]; }
-      b2 -= s * gb2;
-    }
-    netRef.current = { W1, b1, W2, b2 };
-    force(x => x + 1);
-  }
-  _useEffect(() => { train(); /* eslint-disable-next-line */ }, []);
-
-  function threshFor(s) {
-    const net = netRef.current; const mags = [];
-    net.W1.forEach(r => r.forEach(w => mags.push(Math.abs(w))));
-    net.W2.forEach(w => mags.push(Math.abs(w)));
-    mags.sort((a, b) => a - b);
-    return mags[Math.min(mags.length - 1, Math.floor(s * mags.length))] || 0;
-  }
-  function accAt(s) {
-    const net = netRef.current, thr = threshFor(s), data = dataRef.current;
-    const keep = (w) => Math.abs(w) >= thr ? w : 0;
-    let c = 0;
-    data.forEach(d => {
-      const h = new Float64Array(HID);
-      for (let j = 0; j < HID; j++) h[j] = Math.tanh(keep(net.W1[j][0]) * d.x + keep(net.W1[j][1]) * d.y + net.b1[j]);
-      let o = net.b2; for (let j = 0; j < HID; j++) o += keep(net.W2[j]) * h[j];
-      if ((sigmoid(o) > 0.5 ? 1 : 0) === d.t) c++;
-    });
-    return c / data.length;
-  }
-
-  const net = netRef.current;
-  const thr = net ? threshFor(sparsity) : 0;
-  const acc = net ? accAt(sparsity) : 0;
-  const curve = net ? Array.from({ length: 20 }, (_, i) => ({ s: i / 19, a: accAt(i / 19) })) : [];
-  const totalW = HID * 2 + HID; // prunable weights
-  const kept = Math.round(totalW * (1 - sparsity));
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !net) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-
-    // accuracy vs sparsity curve
-    const pX = 40, pY = 50, pW = W - 80, pH = 200;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("ACCURACY vs SPARSITY  ·  graceful, then a cliff", pX, pY - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(pX, pY, pW, pH);
-    const xOf = (s) => pX + s * pW, yOf = (a) => pY + pH - ((a - 0.4) / 0.6) * (pH - 10) - 5;
-    // baseline (dense acc)
-    ctx.strokeStyle = "rgba(52,211,153,0.3)"; ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(pX, yOf(curve[0].a)); ctx.lineTo(pX + pW, yOf(curve[0].a)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath();
-    curve.forEach((pt, i) => { const x = xOf(pt.s), y = yOf(pt.a); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    ctx.stroke();
-    // current marker
-    ctx.strokeStyle = "rgba(251,191,36,0.6)"; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(xOf(sparsity), pY); ctx.lineTo(xOf(sparsity), pY + pH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(xOf(sparsity), yOf(acc), 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("0%", pX, pY + pH + 12); ctx.fillText("100% pruned", pX + pW - 56, pY + pH + 12);
-    ctx.fillText("40%", pX - 22, yOf(0.4) + 3); ctx.fillText("100%", pX - 26, yOf(1) + 3);
-
-    // weight grid: which weights survive
-    const gy = 286;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("WEIGHTS  ·  kept (colored by magnitude) vs pruned (gray)", pX, gy - 6);
-    const cs = 18, gap = 4;
-    let bx = pX;
-    const cellAt = (w, x, y) => {
-      const pruned = Math.abs(w) < thr;
-      if (pruned) { ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(x, y, cs, cs); ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(x + 3, y + 3); ctx.lineTo(x + cs - 3, y + cs - 3); ctx.moveTo(x + cs - 3, y + 3); ctx.lineTo(x + 3, y + cs - 3); ctx.stroke(); }
-      else { const t = Math.min(1, Math.abs(w) / 1.6); const c = [60 + 108 * t, 130 - 45 * t, 246 - 99 * t]; ctx.fillStyle = `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`; ctx.fillRect(x, y, cs, cs); }
-    };
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("W1 (8×2)", bx, gy + 4);
-    for (let j = 0; j < HID; j++) for (let k = 0; k < 2; k++) cellAt(net.W1[j][k], bx + k * (cs + gap), gy + 10 + j * (cs + gap) * 0.62 + 6);
-    bx = pX + 180;
-    ctx.fillStyle = "#64748b"; ctx.fillText("W2 (8×1)", bx, gy + 4);
-    for (let j = 0; j < HID; j++) cellAt(net.W2[j], bx, gy + 10 + j * (cs + gap) * 0.62 + 6);
-
-    // big readouts
-    ctx.fillStyle = "#c084fc"; ctx.font = "600 26px Space Grotesk, sans-serif";
-    ctx.fillText((sparsity * 100).toFixed(0) + "%", pX + 320, gy + 40);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("pruned", pX + 320, gy + 56);
-    ctx.fillStyle = acc > curve[0].a - 0.03 ? "#34d399" : "#f87171"; ctx.font = "600 26px Space Grotesk, sans-serif";
-    ctx.fillText((acc * 100).toFixed(0) + "%", pX + 410, gy + 40);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("accuracy", pX + 410, gy + 56);
-  }
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [share, setShare] = _useState(50);
+  const [by, setBy] = _useState("size");
+  const [seed, setSeed] = _useState(3);
+  const [again, setAgain] = _useState(false);
+  const [dots, setDots] = _useState({});
+  if (!run.current || run.current.seed !== seed) { run.current = start(seed); run.current.seed = seed; } const m = run.current;
+  const curve = _useMemo(() => Object.fromEntries(["size", "luck"].map((k) => [k, STEPS.map((s) => { cut(m, s / 100, k); return right(m.net); })])), [m]);
+  const state = _useMemo(() => { const gone = cut(m, share / 100, by); if (again) relearn(m, gone, seed); return { layers: m.net.layers.map((l) => ({ n: l.n, m: l.m, w: Array.from(l.w), b: Array.from(l.b) })), acc: right(m.net) }; }, [m, share, by, again, curve]), left = state.layers.reduce((s, l) => s + l.w.filter((v) => v).length, 0), total = m.all.length;
+  _useEffect(() => { if (again) setDots((d) => ({ ...d, [by + share]: { x: share, y: state.acc, by } })); }, [again, state]);
+  const reset = () => { setAgain(false); }, draw = (x, y) => { let h = [x * 3, y * 3]; state.layers.forEach((l, k) => { const o = new Array(l.n); for (let i = 0; i < l.n; i++) { let s = l.b[i]; for (let j = 0; j < l.m; j++) s += l.w[i * l.m + j] * h[j]; o[i] = k < 2 ? (s > 0 ? s : 0.1 * s) : s; } h = o; }); return h[0]; };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const S = 226; write("THE FACE THE NETWORK DRAWS", 0, 11); window.paintRGB(ctx, 0, 20, S, S, (px, py) => { const p = sigmoid(draw(px / S * 2 - 1, 1 - py / S * 2)); return [11 + 240 * p, 16 + 175 * p, 32 + 4 * p]; }, 4); write(pct(state.acc) + " of the picture right", 0, 266, state.acc > curve.size[0] - 0.03 ? GREEN : RED, "600 12px JetBrains Mono, monospace");
+    write("RIGHT, FOR EVERY SHARE OF REMOVED WEIGHTS", 262, 11); const a = window.drawAxes(ctx, [298, 26, W - 8, 240], { x: [0, 100], y: [0.2, 1], xTicks: [0, 25, 50, 75, 100], xFmt: (v) => v + "%", yTicks: [0.2, 0.4, 0.6, 0.8, 1], yFmt: pct, xLabel: "weights removed" }); ctx.strokeStyle = "rgba(148,163,184,0.7)"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(298, a.sy(EMPTY)); ctx.lineTo(W - 8, a.sy(EMPTY)); ctx.stroke(); ctx.setLineDash([]); write("dashed: an empty picture gets " + pct(EMPTY), 304, 232); for (const [k, c] of [["size", AMBER], ["luck", RED]]) { ctx.strokeStyle = c; ctx.globalAlpha = k === by ? 1 : 0.5; ctx.lineWidth = k === by ? 2.6 : 1.7; ctx.beginPath(); curve[k].forEach((v, i) => ctx.lineTo(a.sx(STEPS[i]), a.sy(Math.max(0.2, v)))); ctx.stroke(); } ctx.globalAlpha = 1; Object.values(dots).forEach((d) => { ctx.fillStyle = GREEN; ctx.globalAlpha = d.by === by ? 1 : 0.35; ctx.beginPath(); ctx.arc(a.sx(d.x), a.sy(d.y), 5, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(a.sx(share), a.sy(Math.max(0.2, state.acc)), 7, 0, 7); ctx.stroke();
+    const l = state.layers[1], c = 5.2, x0 = 262; write("THE SECOND LAYER: 784 WEIGHTS. DARK ONES ARE GONE", x0, 280); const top = Math.max(...m.keep[1].w.map(Math.abs)); for (let i = 0; i < l.n; i++) for (let j = 0; j < l.m; j++) { const v = l.w[i * l.m + j], q = Math.min(1, 0.15 + 1.6 * Math.abs(v) / top); ctx.fillStyle = v === 0 ? "rgba(148,163,184,0.07)" : v > 0 ? `rgba(96,165,250,${q})` : `rgba(251,146,60,${q})`; ctx.fillRect(x0 + j * c, 288 + i * c, c - 0.7, c - 0.7); }
+    const bars = [["weights left", left, total, "#60a5fa"], ["removed", total - left, total, "#64748b"]]; bars.forEach(([t, v, mx, col], k) => { const y = 296 + k * 44; write(t, 440, y); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(440, y + 6, 200, 16); ctx.fillStyle = col; ctx.fillRect(440, y + 6, 200 * v / mx, 16); write(v, 650, y + 18, "#e2e8f0", "600 12px JetBrains Mono, monospace"); }); write(again ? "The rest was trained again." : "The other weights are unchanged.", 440, 400, again ? GREEN : "#cbd5e1", "600 11px JetBrains Mono, monospace");
+    write("before: " + pct(curve.size[0]), 0, 286);
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// SPARSITY" min={0} max={0.95} step={0.05} value={sparsity} onChange={setSparsity} tone="violet"
-        help="Fraction of weights zeroed (smallest magnitude first). Slide it up and follow the curve: accuracy barely moves through the early range, because most weights are near-redundant, then drops sharply once you start cutting the few that actually encode the function." />
-      <DemoButton onClick={train} primary>RETRAIN</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="SPARSITY" value={(sparsity * 100).toFixed(0) + "%"} accent="#c084fc" />
-        <StatReadout label="ACCURACY" value={(acc * 100).toFixed(0) + "%"} accent={net && acc > curve[0].a - 0.03 ? "#34d399" : "#f87171"} />
+      <Slider label="// WEIGHTS REMOVED" min={0} max={98} step={2} value={share} onChange={(v) => { reset(); setShare(v); }} suffix="%" />
+      <SegmentedControl label="// WHICH ONES GO" value={by} onChange={(v) => { reset(); setBy(v); }} options={[{ value: "size", label: "The smallest" }, { value: "luck", label: "Random ones" }]} />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => setAgain(true)} disabled={again} primary>TRAIN THE REST AGAIN</DemoButton>
+        <DemoButton onClick={reset} disabled={!again}>UNDO</DemoButton>
+        <DemoButton onClick={() => { reset(); setDots({}); setSeed((v) => v + 1); }} tone="violet">NEW NETWORK</DemoButton>
       </div>
-      <StatReadout label="WEIGHTS KEPT" value={kept + " / " + totalW} accent="#60a5fa" />
-      <Legend items={[
-        { color: "#a855f7", label: "accuracy curve" },
-        { color: "#60a5fa", label: "kept weight" },
-        { color: "#94a3b8", label: "pruned weight" },
-        { color: "#34d399", label: "dense baseline" },
-      ]} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="RIGHT NOW" value={Math.round(state.acc * 100) + "%"} accent={state.acc > curve.size[0] - 0.03 ? GREEN : RED} />
+        <StatReadout label="RIGHT BEFORE" value={Math.round(curve.size[0] * 100) + "%"} accent="#94a3b8" />
+        <StatReadout label="WEIGHTS LEFT" value={left + " of " + total} accent="#60a5fa" />
+        <StatReadout label="TRAINED AGAIN" value={again ? "yes" : "no"} accent={again ? GREEN : "#94a3b8"} />
+      </div>
+      <Legend items={[{ color: AMBER, label: "smallest removed" }, { color: RED, label: "random removed" }, { color: GREEN, label: "after training again" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Trained networks are wildly over-parameterized, and most weights carry
-        almost no signal. Magnitude pruning exploits that: rank the weights by
-        absolute value and zero the smallest ones.
+        Networks are trained with far more weights than they finally need. <b>Pruning</b>{" "}
+        removes some of them. This network has learned to draw a face, so you can see at once
+        what gets lost.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The purple curve sweeps accuracy as you prune more and more. The dashed
-          green line is the dense model.
+          The <b>smallest</b> weights change the result least. Many of them can go before the
+          face suffers. Random ones hurt much earlier.
         </DemoLI>
         <DemoLI>
-          Notice how flat it stays at first. You can delete half the weights,
-          sometimes far more, with essentially no accuracy loss.
+          At some point the quality <b>falls</b> quickly. Then important weights are hit too.
         </DemoLI>
         <DemoLI>
-          Keep dragging <b>SPARSITY</b> and you hit the cliff. Once pruning reaches
-          the handful of large weights that actually shape the decision boundary,
-          accuracy collapses.
+          If the remaining weights are <b>trained again</b>, they take over the work of the
+          missing ones, and much more can be removed.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The weight grid shows it directly. Kept weights stay colored, pruned ones
-        turn to gray crosses, and the survivors at high sparsity are exactly the
-        high-magnitude ones. Hit <b>RETRAIN</b> to see the cliff land in a different
-        place each time.
+        Single missing weights save memory, but no time on ordinary hardware, which computes
+        with full blocks. To get faster, remove whole neurons, attention heads or layers. This
+        usually costs more quality.
       </DemoP>
     </>
   );
@@ -226,12 +124,36 @@ function PruningDemo() {
   );
 
   return (
-    <DemoLayout title="Pruning & Sparsity"
-      subtitle="Zero the smallest weights and accuracy barely budges, until it falls off a cliff. The over-parameterization that makes networks compressible."
+    <DemoLayout
+      guide={GUIDE} title="Pruning & Sparsity"
+      subtitle="Remove weights from a trained network and see what it forgets."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/training-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The network has learned to draw a face. The chart shows how much stays right when a share of the weights is set to 0. The white ring is your setting. Below: the weights of one layer. Dark cells are gone.",
+  tries: [
+    { ask: "Does it matter which weights go?",
+      set: { "// WEIGHTS REMOVED": 40, "// WHICH ONES GO": "Random ones" }, do: [], after: 900, check: ["RIGHT NOW < 83"],
+      see: "Below 80%, which is worse than an empty picture (83%). Without the 40% smallest, it is still above 95%.",
+      why: "A weight near 0 adds almost nothing to any sum. A random one may be one of the few that matter." },
+    { ask: "Where does it break?",
+      set: { "// WEIGHTS REMOVED": 80 }, do: [], after: 900, check: ["RIGHT NOW < 90", "TRAINED AGAIN = no"],
+      see: "The eyes are gone and only a part of the mouth is left.",
+      why: "Now weights are removed that the network really used. The others were never prepared to do without them." },
+    { ask: "Can it recover?",
+      set: { "// WEIGHTS REMOVED": 80 }, do: ["TRAIN THE REST AGAIN"], after: 1500, check: ["RIGHT NOW > 95", "TRAINED AGAIN = yes"],
+      see: "The face is back, with one fifth of the weights.",
+      why: "The remaining weights take over the work of the missing ones. At 90% this no longer works here: too few connections are left." },
+  ],
+  math: [String.raw`w_i \leftarrow w_i \cdot m_i, \qquad m_i = \begin{cases} 0 & |w_i| < \tau \\ 1 & \text{otherwise} \end{cases}`, "The mask m sets all weights below the limit τ to 0. The limit is chosen so that the wanted share of weights is removed. While training again, the mask stays fixed."],
+  trap: "Expecting that 80% fewer weights means five times the speed. An ordinary graphics card multiplies the zeros too. Only removing whole rows, heads or layers makes it faster.",
+  say: "Magnitude pruning removes the smallest weights and then fine-tunes the rest, often in several rounds. Unstructured pruning saves storage. For real speed I need structured pruning, which removes complete channels or heads, or hardware that supports sparse weights.",
+};
 
 window.mountDemo(<PruningDemo />);

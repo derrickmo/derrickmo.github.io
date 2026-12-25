@@ -5,218 +5,79 @@
 // overhead -> higher throughput, but every request waits longer -> higher tail
 // latency. Push lambda past capacity and the queue grows without bound.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile, SegmentedControl, Toggle, TextField,
 } = window;
 
-const CW = 360, CH = 232;
-const BASE_MS = 120;   // fixed per-batch overhead (kernel launch, weight load)
-const SLOPE_MS = 8;    // marginal cost per item in the batch
-const serviceTime = (b) => BASE_MS + SLOPE_MS * b;   // ms for a batch of size b
+const W = 720, H = 440, SPAN = 6000, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", BLUE = "#60a5fa", hue = (i) => `hsl(${(i * 67) % 360},62%,60%)`, RATES = [1, 2, 3, 4, 6, 8, 10, 12, 14, 16];
+const MODES = { one: { label: "One by one", color: "#94a3b8" }, static: { label: "Fixed groups", color: AMBER }, cont: { label: "Continuous", color: GREEN } };
+// One step of the graphics card writes one token for everyone in the group. It takes 18 ms plus 1 ms for each member.
+function simulate(mode, slots, rate, seed, span) {
+  const r = window.repeatableRandom(seed), Q = []; for (let t = 0, id = 0; ; id++) { t += -Math.log(1 - r()) * 1000 / rate; if (t > span) break; Q.push({ id, at: t, len: 6 + Math.min(70, (-22 * Math.log(1 - r())) | 0) }); }
+  const n = mode === "one" ? 1 : slots, seat = new Array(n).fill(null), bars = []; let t = 0, k = 0, busy = 0, total = 0, tokens = 0; const wait = [];
+  while (t < span) { const empty = seat.every((s) => !s); if (mode === "cont" || empty) for (let s = 0; s < n; s++) if (!seat[s] && k < Q.length && Q[k].at <= t) { seat[s] = { q: Q[k], left: Q[k].len, from: t }; wait.push(t - Q[k].at); k++; } if (seat.every((s) => !s)) { const d = k < Q.length ? Math.max(1, Q[k].at - t) : span - t; total += Math.min(d, span - t) * n; t += d; continue; }
+    const live = seat.filter((s) => s && s.left > 0).length, size = mode === "static" ? seat.filter((s) => s).length : live, d = 18 + size; busy += live * d; total += n * d; tokens += live; t += d; for (let s = 0; s < n; s++) if (seat[s] && seat[s].left > 0 && --seat[s].left === 0) { bars.push({ s, id: seat[s].q.id, from: seat[s].from, to: t }); if (mode !== "static") seat[s] = null; } if (mode === "static" && seat.every((s) => !s || s.left <= 0)) seat.fill(null); }
+  seat.forEach((s, i) => { if (s && s.left > 0) bars.push({ s: i, id: s.q.id, from: s.from, to: span }); }); for (; k < Q.length; k++) wait.push(span - Q[k].at); const w = [...wait].sort((a, b) => a - b); return { bars, n, Q, mean: w.reduce((a, b) => a + b, 0) / (w.length || 1), late: w[Math.floor(0.95 * (w.length - 1))] || 0, tokens: tokens / span * 1000, busy: busy / total };
+}
 
 function BatchingDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-
-  const [lam, setLam] = _useState(18);     // arrival rate, req/s
-  const [maxB, setMaxB] = _useState(8);    // max batch size
-  const [winMs, setWinMs] = _useState(40); // batch-formation window, ms
-  // A11Y-0002: this loop starts on its own, so it starts PAUSED when the reader
-  // has asked for reduced motion. The PLAY control is right there either way.
-  const [running, setRunning] = _useState(!window.__DM_REDUCED_MOTION);
-  const [stats, setStats] = _useState({ thru: 0, mlat: 0, p99: 0, q: 0, util: 0, served: 0 });
-
-  const cfg = _useRef({ lam, maxB, winMs, running });
-  _useEffect(() => { cfg.current = { lam, maxB, winMs, running }; }, [lam, maxB, winMs, running]);
-
-  const sim = _useRef(null);
-  const resetSim = () => {
-    sim.current = {
-      t: 0, credit: 0, queue: [], server: null, served: 0,
-      lat: [], hist: [], firstWaitOldest: 0,
-    };
-  };
-  if (!sim.current) resetSim();
+  const canvasRef = _useRef(null);
+  const [mode, setMode] = _useState("static");
+  const [slots, setSlots] = _useState(8);
+  const [rate, setRate] = _useState(8);
+  const [seed, setSeed] = _useState(1);
+  const s = _useMemo(() => simulate(mode, slots, rate, seed, SPAN), [mode, slots, rate, seed]), long = _useMemo(() => Object.fromEntries(Object.keys(MODES).map((k) => [k, simulate(k, slots, rate, seed + 5, 40000)])), [slots, rate, seed]), curve = _useMemo(() => Object.fromEntries(Object.keys(MODES).map((k) => [k, RATES.map((v) => (simulate(k, slots, v, 11, 40000).mean) / 1000)])), [slots]), now = long[mode];
 
   _useEffect(() => {
-    const ctx = window.fitCanvas(cvRef.current, CW, CH);
-    let raf, lastNow = performance.now();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const sec = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + " s";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("THE FIRST 6 SECONDS. EACH ROW IS A PLACE ON THE GRAPHICS CARD, EACH COLOR A REQUEST", 0, 11); const x0 = 44, X = (t) => x0 + t / SPAN * (W - x0 - 4), rh = Math.min(24, 178 / s.n), y0 = 20; for (let i = 0; i < s.n; i++) { ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(x0, y0 + i * rh, W - x0 - 4, rh - 2); } write("places", 0, y0 + 12); s.bars.forEach((b) => { ctx.fillStyle = hue(b.id); ctx.fillRect(X(b.from), y0 + b.s * rh, Math.max(1.5, X(b.to) - X(b.from) - 1), rh - 2); });
+    const ya = y0 + s.n * rh + 14; write("arrive", 0, ya + 4); s.Q.forEach((q) => { ctx.fillStyle = hue(q.id); ctx.beginPath(); ctx.moveTo(X(q.at), ya - 6); ctx.lineTo(X(q.at) - 4, ya + 5); ctx.lineTo(X(q.at) + 4, ya + 5); ctx.fill(); }); for (let t = 0; t <= 6; t++) write(t + " s", X(t * 1000), ya + 20, undefined, undefined, t === 6 ? "right" : "center"); if (mode === "static") write("gray inside a group: finished, but waiting for the longest answer", x0, ya + 36, AMBER, "10px JetBrains Mono, monospace");
+    write("AVERAGE WAIT UNTIL THE ANSWER BEGINS", 0, 276); const a = window.drawAxes(ctx, [36, 290, 400, H - 26], { x: [0, 16], y: [0, 4], xTicks: [0, 4, 8, 12, 16], yTicks: [0, 1, 2, 3, 4], yFmt: (v) => v + " s", xLabel: "requests per second" }); ctx.save(); ctx.beginPath(); ctx.rect(36, 284, 368, 136); ctx.clip(); for (const [k, o] of Object.entries(MODES)) { ctx.strokeStyle = o.color; ctx.globalAlpha = k === mode ? 1 : 0.5; ctx.lineWidth = k === mode ? 2.8 : 1.8; ctx.beginPath(); curve[k].forEach((v, i) => ctx.lineTo(a.sx(RATES[i]), a.sy(Math.min(6, v)))); ctx.stroke(); } ctx.restore(); ctx.globalAlpha = 1; ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.sx(rate), 290); ctx.lineTo(a.sx(rate), H - 26); ctx.stroke(); ctx.setLineDash([]);
+    write("TOKENS PER SECOND FOR ALL TOGETHER", 432, 276); const m = Math.max(...Object.values(long).map((q) => q.tokens)); Object.entries(MODES).forEach(([k, o], i) => { const y = 288 + i * 44; write(o.label, 432, y + 8, k === mode ? "#fff" : "#94a3b8", "10px JetBrains Mono, monospace"); ctx.globalAlpha = k === mode ? 1 : 0.5; ctx.fillStyle = o.color; ctx.fillRect(432, y + 14, 220 * long[k].tokens / m, 15); ctx.globalAlpha = 1; write(Math.round(long[k].tokens), 438 + 220 * long[k].tokens / m, y + 26, "#e2e8f0", "600 11px JetBrains Mono, monospace"); });
+  });
 
-    function step(dtMs) {
-      const S = sim.current; const { lam, maxB, winMs, running } = cfg.current;
-      if (!running) return;
-      S.t += dtMs;
-      // --- arrivals (Poisson-ish via fractional credit) ---
-      S.credit += lam * dtMs / 1000;
-      while (S.credit >= 1) { S.queue.push(S.t); S.credit -= 1; }
-      // --- server completion ---
-      if (S.server && S.t >= S.server.end) {
-        for (const a of S.server.arr) { S.lat.push(S.server.end - a); S.served++; }
-        if (S.lat.length > 200) S.lat.splice(0, S.lat.length - 200);
-        S.server = null;
-      }
-      // --- dispatch a new batch if idle ---
-      if (!S.server && S.queue.length) {
-        const full = S.queue.length >= maxB;
-        const waited = S.t - S.queue[0] >= winMs;
-        if (full || waited) {
-          const b = Math.min(maxB, S.queue.length);
-          const arr = S.queue.splice(0, b);
-          S.server = { arr, start: S.t, end: S.t + serviceTime(b), b };
-        }
-      }
-      // --- history sample (queue length + a recent mean latency) ---
-      const recent = S.lat.slice(-30);
-      const ml = recent.length ? recent.reduce((s, v) => s + v, 0) / recent.length : 0;
-      S.hist.push({ q: S.queue.length, ml });
-      if (S.hist.length > CW) S.hist.shift();
-    }
-
-    function computeStats() {
-      const S = sim.current; const { lam, maxB } = cfg.current;
-      const cap = maxB * 1000 / serviceTime(maxB);   // req/s at full batches
-      const lat = S.lat.slice();
-      const mlat = lat.length ? lat.reduce((s, v) => s + v, 0) / lat.length : 0;
-      let p99 = 0; if (lat.length) { const s = lat.slice().sort((a, b) => a - b); p99 = s[Math.min(s.length - 1, Math.floor(s.length * 0.99))]; }
-      // throughput estimate = min(arrival, capacity) once warm
-      const thru = Math.min(lam, cap);
-      return { thru, mlat, p99, q: S.queue.length, util: lam / cap, served: S.served, cap };
-    }
-
-    function draw() {
-      const S = sim.current;
-      ctx.fillStyle = "#05060f"; ctx.fillRect(0, 0, CW, CH);
-
-      // ----- queue row -----
-      ctx.fillStyle = "rgba(148,163,184,0.7)"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText("QUEUE", 8, 16);
-      const qn = S.queue.length, shown = Math.min(qn, 40);
-      for (let i = 0; i < shown; i++) {
-        const x = 8 + i * 8, y = 24;
-        ctx.fillStyle = i < (cfg.current.maxB) ? "#60a5fa" : "rgba(96,165,250,0.4)";
-        ctx.beginPath(); ctx.arc(x + 3, y + 3, 3, 0, Math.PI * 2); ctx.fill();
-      }
-      if (qn > shown) { ctx.fillStyle = "rgba(148,163,184,0.8)"; ctx.fillText("+" + (qn - shown), 8 + shown * 8 + 2, 30); }
-
-      // ----- server box -----
-      const bx = 8, by = 46, bw = CW - 16, bh = 40;
-      ctx.strokeStyle = "rgba(168,85,247,0.5)"; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
-      ctx.fillStyle = "rgba(148,163,184,0.7)"; ctx.fillText("GPU (one batch at a time)", bx + 6, by - 4);
-      if (S.server) {
-        const frac = Math.max(0, Math.min(1, (S.t - S.server.start) / (S.server.end - S.server.start)));
-        ctx.fillStyle = "rgba(168,85,247,0.25)"; ctx.fillRect(bx + 1, by + 1, (bw - 2) * frac, bh - 2);
-        for (let i = 0; i < S.server.b; i++) {
-          const x = bx + 8 + i * 9; ctx.fillStyle = "#a855f7";
-          ctx.beginPath(); ctx.arc(x + 3, by + bh / 2, 3, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.fillStyle = "#e9d5ff"; ctx.fillText("batch=" + S.server.b + "  " + Math.round(frac * 100) + "%", bx + bw - 96, by + bh / 2 + 3);
-      } else {
-        ctx.fillStyle = "rgba(148,163,184,0.5)"; ctx.fillText("idle", bx + 8, by + bh / 2 + 3);
-      }
-
-      // ----- history sparklines (queue length + mean latency) -----
-      const gx = 8, gy = 104, gw = CW - 16, gh = CH - gy - 12;
-      ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.strokeRect(gx, gy, gw, gh);
-      ctx.fillStyle = "rgba(148,163,184,0.7)";
-      ctx.fillText("history: queue length", gx + 4, gy + 12);
-      ctx.fillStyle = "rgba(96,165,250,0.9)"; ctx.fillText("queue", gx + gw - 96, gy + 12);
-      ctx.fillStyle = "rgba(168,85,247,0.9)"; ctx.fillText("latency", gx + gw - 50, gy + 12);
-      const H = S.hist; if (H.length > 1) {
-        let qmax = 1, lmax = 1;
-        for (const h of H) { if (h.q > qmax) qmax = h.q; if (h.ml > lmax) lmax = h.ml; }
-        // queue (blue)
-        ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.2; ctx.beginPath();
-        for (let i = 0; i < H.length; i++) {
-          const x = gx + (i / (CW - 1)) * gw, y = gy + gh - (H[i].q / qmax) * (gh - 8);
-          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-        }
-        ctx.stroke();
-        // latency (violet)
-        ctx.strokeStyle = "#a855f7"; ctx.beginPath();
-        for (let i = 0; i < H.length; i++) {
-          const x = gx + (i / (CW - 1)) * gw, y = gy + gh - (H[i].ml / lmax) * (gh - 8);
-          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-        }
-        ctx.stroke();
-      }
-    }
-
-    let uiAcc = 0;
-    function frame(now) {
-      let dt = now - lastNow; lastNow = now;
-      dt = Math.max(0, Math.min(100, dt));   // clamp after tab-away, and a first frame stamped early
-      step(dt);
-      draw();
-      uiAcc += dt;
-      if (uiAcc > 120) { uiAcc = 0; setStats(computeStats()); }
-      raf = requestAnimationFrame(frame);
-    }
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  const overloaded = stats.util >= 1;
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: overloaded ? "var(--violet-lt)" : "var(--muted)" }}>
-        {overloaded ? "OVERLOADED: arrivals exceed capacity, queue grows without bound" : "INFERENCE SERVER: requests in, batches out"}
-      </span>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 0.92 : 1.2), maxWidth: "100%", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
-      <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>capacity at this batch size: {stats.cap ? stats.cap.toFixed(1) : "--"} req/s</span>
-    </div>
-  );
-
+  const time = (v) => (v < 1000 ? Math.round(v) + " ms" : (v / 1000).toFixed(1) + " s"), stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <DemoButton onClick={() => setRunning(r => !r)} tone="violet" primary>{running ? "PAUSE" : "PLAY"}</DemoButton>
-      <DemoButton onClick={() => { resetSim(); setStats({ thru: 0, mlat: 0, p99: 0, q: 0, util: 0, served: 0 }); }} tone="blue">RESET</DemoButton>
-      <Slider label="// ARRIVAL RATE" min={2} max={48} step={1} value={lam} onChange={setLam} suffix=" req/s" tone="blue"
-        help="How fast requests arrive. The server's capacity is fixed by the batch settings. Push arrivals above it and utilization passes 1, so the queue and the latency grow without bound. This is the load knob." />
-      <Slider label="// MAX BATCH SIZE" min={1} max={24} step={1} value={maxB} onChange={setMaxB} tone="violet"
-        help="Most requests the GPU runs at once. A batch costs base + slope*size, so bigger batches amortize the fixed overhead -> more throughput (higher capacity), but each request waits for the batch to fill and run -> higher latency. The core tradeoff." />
-      <Slider label="// BATCH WINDOW" min={0} max={150} step={5} value={winMs} onChange={setWinMs} suffix=" ms" tone="violet"
-        help="How long the server waits to fill a batch before running a partial one. Longer windows form bigger batches under light load (more throughput) at the cost of added waiting latency; 0 = run whatever's queued immediately." />
-      <StatReadout label="THROUGHPUT" value={stats.thru.toFixed(1) + " req/s"} accent="var(--blue-lt)" />
-      <StatReadout label="MEAN LATENCY" value={Math.round(stats.mlat) + " ms"} accent="var(--violet-lt)" />
-      <StatReadout label="P99 LATENCY" value={Math.round(stats.p99) + " ms"} accent="var(--violet-lt)" />
-      <StatReadout label="UTILIZATION" value={(stats.util * 100).toFixed(0) + "%"} accent={overloaded ? "var(--violet-lt)" : "var(--blue-lt)"} />
-      <Legend items={[{ label: "queue length", color: "#60a5fa" }, { label: "mean latency", color: "#a855f7" }]} />
+      <SegmentedControl label="// HOW REQUESTS ARE GROUPED" value={mode} onChange={setMode} options={Object.entries(MODES).map(([value, o]) => ({ value, label: o.label }))} help="Fixed groups start and end together. Continuous fills a place as soon as it is free." />
+      <Slider label="// REQUESTS PER SECOND" min={1} max={16} step={1} value={rate} onChange={setRate} />
+      <Slider label="// PLACES ON THE CARD" min={2} max={16} step={2} value={slots} onChange={setSlots} tone="violet" help="How many requests fit into memory at the same time." />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>OTHER REQUESTS</DemoButton>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="TOKENS PER SECOND" value={Math.round(now.tokens)} accent={MODES[mode].color} />
+        <StatReadout label="AVERAGE WAIT" value={time(now.mean)} accent={now.mean > 1000 ? RED : GREEN} />
+        <StatReadout label="1 IN 20 WAITS LONGER THAN" value={time(now.late)} accent={now.late > 2000 ? RED : GREEN} />
+        <StatReadout label="PLACES IN USE" value={Math.round(now.busy * 100) + "%"} accent={BLUE} />
+      </div>
+      <Legend items={Object.values(MODES).map((o) => ({ color: o.color, label: o.label.toLowerCase() }))} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        A GPU is far more efficient running many inputs at once than one at a
-        time. A batch costs <b>a fixed overhead plus a small per-item cost</b>
-        (base + slope&middot;size here), so batching <b>amortizes the overhead</b>.
-        Double the batch and the run time barely moves, which means more requests
-        served per second. Raise <b>MAX BATCH SIZE</b> and watch capacity and
-        throughput climb together.
+        A graphics card needs almost the same time for one request as for eight, because it
+        mostly waits for memory. So requests are answered in <b>groups</b>. The question is what
+        happens when one of them is finished.
       </DemoP>
-      <DemoP>The catch is latency, and it arrives in three ways:</DemoP>
       <DemoUL>
         <DemoLI>
-          Every request waits for the batch to form, up to the <b>BATCH WINDOW</b>,
-          and then waits for the whole batch to finish. Mean latency grows, and the{" "}
-          <b>p99 tail</b> grows faster.
+          <b>One by one</b> is simple and wastes most of the card.
         </DemoLI>
         <DemoLI>
-          There is a hard wall. The server can only do{" "}
-          <i>capacity = batch &divide; batch-time</i> requests per second.
+          <b>Fixed groups</b> wait for their longest answer. The places of the others stay
+          empty, and new requests stand in line.
         </DemoLI>
         <DemoLI>
-          Push <b>ARRIVAL RATE</b> past it and <b>utilization</b> crosses 100%.
-          Arrivals outpace departures, the queue grows every second, and latency
-          runs away without limit.
+          <b>Continuous batching</b> decides after every token. When a place gets free, the next
+          request takes it at once.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        That knee near 100% utilization is the single most important fact in
-        serving.
+        Look at the lower left chart. As long as the card keeps up, nobody waits long. Beyond a
+        certain load, the line grows without end. This point is the <b>capacity</b>, and
+        better grouping moves it to the right.
       </DemoP>
     </>
   );
@@ -257,8 +118,9 @@ function BatchingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Dynamic Batching"
-      subtitle="Batch requests to amortize GPU overhead: throughput climbs and tail latency grows, and the queue runs away the instant arrivals outpace capacity. A live serving simulation."
+      subtitle="How a graphics card answers many people at once, and why the order matters."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -266,5 +128,28 @@ function BatchingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the first six seconds. Each row is one place on the card, each color one request. The triangles show when requests arrive. Lower left: how long people wait, for every load.",
+  tries: [
+    { ask: "Where do fixed groups lose time?",
+      set: { "// HOW REQUESTS ARE GROUPED": "Fixed groups", "// REQUESTS PER SECOND": 8, "// PLACES ON THE CARD": 8 }, do: [], after: 900, check: ["PLACES IN USE < 60", "AVERAGE WAIT has s"],
+      see: "Less than half of the places work. The line gets longer all the time.",
+      why: "The group ends with its longest answer. All the others are finished earlier, but their places stay empty until then." },
+    { ask: "What if a free place is filled at once?",
+      set: { "// HOW REQUESTS ARE GROUPED": "Continuous", "// REQUESTS PER SECOND": 8, "// PLACES ON THE CARD": 8 }, do: [], after: 900, check: ["TOKENS PER SECOND > 180", "AVERAGE WAIT has ms"],
+      see: "The wait falls from seconds to a few hundredths of a second, on the same card.",
+      why: "After every token, the program looks who is finished and lets the next one in. Nobody waits for a stranger's long answer." },
+    { ask: "Is there still a limit?",
+      set: { "// HOW REQUESTS ARE GROUPED": "Continuous", "// REQUESTS PER SECOND": 14, "// PLACES ON THE CARD": 8 }, do: [], after: 900, check: ["PLACES IN USE > 90"],
+      see: "Yes. All places are in use, and people wait for seconds again.",
+      why: "More requests come in than the card can finish. Now only more places, shorter answers or a second card will help." },
+  ],
+  math: [String.raw`\text{tokens per second} = \frac{n}{t_0 + n\, t_1}`, "n is the number of requests in the group, t₀ the time per step that is always needed (here 18 ms), and t₁ the extra time per request (1 ms). As long as t₀ dominates, more requests are almost free."],
+  trap: "Reporting only tokens per second. A system can have a great throughput while single users wait very long. Look at the slowest 5% too.",
+  say: "Static batching waits for the longest sequence in the batch. Continuous batching schedules at every decoding step, so a finished sequence is replaced at once. Together with a paged KV cache, this is the main reason why modern inference servers reach a much higher throughput at the same latency.",
+};
 
 window.mountDemo(<BatchingDemo />);

@@ -7,172 +7,77 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, ControlGroup, Legend, useIsMobile, SegmentedControl, Toggle, DemoButton, TextField,
 } = window;
 
-const CW = 240, CH = 210, EXP_COST = 12; // expensive model costs 12x the cheap one
-const K = 9;
-
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-
-// two interleaving moons
-function moons(n, seed) {
-  const rand = rng(seed), pts = [];
-  for (let i = 0; i < n; i++) {
-    const cls = i % 2;
-    const t = rand() * Math.PI;
-    let x, y;
-    if (cls === 0) { x = Math.cos(t); y = Math.sin(t); }
-    else { x = 1 - Math.cos(t); y = 0.5 - Math.sin(t); }
-    x += (rand() - 0.5) * 0.34; y += (rand() - 0.5) * 0.34;
-    pts.push({ x, y, c: cls });
-  }
-  return pts;
+const W = 720, H = 440, BLUE = "#60a5fa", VIOLET = "#c084fc", GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", sigmoid = (v) => 1 / (1 + Math.exp(-v));
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, border = (x) => 0.62 * Math.sin(2.6 * x);
+const LEVELS = Array.from({ length: 51 }, (_, i) => 0.5 + i / 100);
+// The small model can draw only a straight line. The large one is a network with two hidden layers.
+function build(seed) {
+  const r = window.repeatableRandom(seed), mk = (n) => Array.from({ length: n }, () => { const x = [3 * r() - 1.5, 2.6 * r() - 1.3]; return { x, y: x[1] + 0.09 * gauss(r) > border(x[0]) ? 1 : 0 }; }), D = mk(700), T = mk(1500), w = [0, 0, 0]; for (let e = 0; e < 400; e++) { const g = [0, 0, 0]; for (const d of D) { const p = sigmoid(w[0] * d.x[0] + w[1] * d.x[1] + w[2]) - d.y; g[0] += p * d.x[0]; g[1] += p * d.x[1]; g[2] += p; } for (let i = 0; i < 3; i++) w[i] -= 3 * g[i] / D.length; }
+  const net = window.tinyNet([2, 20, 20, 1], r); for (let s = 0; s < 900; s++) { for (let b = 0; b < 32; b++) { const d = D[(r() * D.length) | 0]; net.back([sigmoid(net.run([1.5 * d.x[0], 1.5 * d.x[1]])[0]) - d.y]); } net.step(0.006, 32); } const small = (x) => w[0] * x[0] + w[1] * x[1] + w[2], large = (x) => net.run([1.5 * x[0], 1.5 * x[1]])[0]; return { w, small, large, T: T.map((d) => ({ ...d, s: small(d.x), l: large(d.x) })) };
 }
-
-function sigmoid(z) { return 1 / (1 + Math.exp(-z)); }
-
-// logistic regression (the cheap, linear model) via gradient descent
-function trainLogistic(train) {
-  let w0 = 0, w1 = 0, b = 0; const lr = 0.5;
-  for (let it = 0; it < 600; it++) {
-    let g0 = 0, g1 = 0, gb = 0;
-    for (const p of train) { const z = w0 * p.x + w1 * p.y + b, e = sigmoid(z) - p.c; g0 += e * p.x; g1 += e * p.y; gb += e; }
-    const n = train.length; w0 -= lr * g0 / n; w1 -= lr * g1 / n; b -= lr * gb / n;
-  }
-  return { w0, w1, b };
-}
-function cheapPredict(m, x, y) { const p = sigmoid(m.w0 * x + m.w1 * y + m.b); return { cls: p >= 0.5 ? 1 : 0, conf: Math.abs(2 * p - 1) }; }
-
-// kNN (the expensive, accurate model)
-function knnPredict(train, x, y) {
-  let best = []; // keep K nearest as [d2, cls]
-  for (const p of train) {
-    const d2 = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
-    if (best.length < K) { best.push([d2, p.c]); if (best.length === K) best.sort((a, b) => a[0] - b[0]); }
-    else if (d2 < best[K - 1][0]) { best[K - 1] = [d2, p.c]; best.sort((a, b) => a[0] - b[0]); }
-  }
-  let votes = 0; for (const b of best) votes += b[1];
-  return votes * 2 > K ? 1 : 0;
-}
+const sure = (s, boast) => { const p = sigmoid(s * (boast ? 6 : 1)); return Math.max(p, 1 - p); };
 
 function ModelCascadeDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-  const [thresh, setThresh] = _useState(0.5);
-  const [seed, setSeed] = _useState(5);
-
-  // train both models + precompute per-pixel predictions (independent of threshold)
-  const model = _useMemo(() => {
-    const train = moons(130, seed * 7919 + 1);
-    const test = moons(320, seed * 104729 + 99);
-    const m = trainLogistic(train);
-    // data bounds -> pixel mapping
-    let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
-    for (const p of train.concat(test)) { minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x); miny = Math.min(miny, p.y); maxy = Math.max(maxy, p.y); }
-    const padx = (maxx - minx) * 0.08, pady = (maxy - miny) * 0.08;
-    minx -= padx; maxx += padx; miny -= pady; maxy += pady;
-    const toPx = (x, y) => [((x - minx) / (maxx - minx)) * CW, ((y - miny) / (maxy - miny)) * CH];
-    const toData = (px, py) => [minx + (px / CW) * (maxx - minx), miny + (py / CH) * (maxy - miny)];
-    // per-pixel cheap pred/conf + expensive pred
-    const cheapCls = new Uint8Array(CW * CH), cheapConf = new Float32Array(CW * CH), expCls = new Uint8Array(CW * CH);
-    for (let py = 0; py < CH; py++) for (let px = 0; px < CW; px++) {
-      const [dx, dy] = toData(px + 0.5, py + 0.5);
-      const cp = cheapPredict(m, dx, dy); const i = py * CW + px;
-      cheapCls[i] = cp.cls; cheapConf[i] = cp.conf; expCls[i] = knnPredict(train, dx, dy);
-    }
-    // reference accuracies + per-test cheap conf/preds (for fast threshold sweeps)
-    const tc = test.map(p => { const cp = cheapPredict(m, p.x, p.y); return { conf: cp.conf, cheap: cp.cls, exp: knnPredict(train, p.x, p.y), c: p.c }; });
-    let cheapAcc = 0, expAcc = 0; for (const t of tc) { if (t.cheap === t.c) cheapAcc++; if (t.exp === t.c) expAcc++; }
-    cheapAcc /= tc.length; expAcc /= tc.length;
-    return { train, test, m, toPx, cheapCls, cheapConf, expCls, tc, cheapAcc, expAcc };
-  }, [seed]);
-
-  // metrics at current threshold
-  const metrics = _useMemo(() => {
-    const { tc } = model; let correct = 0, esc = 0;
-    for (const t of tc) { const escalate = t.conf < thresh; if (escalate) esc++; const pred = escalate ? t.exp : t.cheap; if (pred === t.c) correct++; }
-    const escRate = esc / tc.length;
-    const cost = 1 + escRate * EXP_COST;        // cheap always runs; escalated also pay expensive
-    return { acc: correct / tc.length, escRate, cost };
-  }, [model, thresh]);
+  const canvasRef = _useRef(null);
+  const [cut, setCut] = _useState(0.75);
+  const [price, setPrice] = _useState(20);
+  const [boast, setBoast] = _useState(false);
+  const [seed, setSeed] = _useState(1);
+  const m = _useMemo(() => build(seed), [seed]), rate = (c) => { let ok = 0, up = 0; for (const d of m.T) { const go = sure(d.s, boast) < c; if (go) up++; if (((go ? d.l : d.s) > 0) === !!d.y) ok++; } return { acc: ok / m.T.length, up: up / m.T.length, cost: 1 + price * up / m.T.length }; }, curve = _useMemo(() => LEVELS.map(rate), [m, boast, price]), now = rate(cut), only = _useMemo(() => ({ s: m.T.filter((d) => (d.s > 0) === !!d.y).length / m.T.length, l: m.T.filter((d) => (d.l > 0) === !!d.y).length / m.T.length }), [m]);
 
   _useEffect(() => {
-    const ctx = window.fitCanvas(cvRef.current, CW, CH);
-    const { cheapCls, cheapConf, expCls, train, test, toPx } = model;
-    const im = ctx.createImageData(CW, CH); const d = im.data;
-    for (let i = 0; i < CW * CH; i++) {
-      const escalate = cheapConf[i] < thresh;
-      const cls = escalate ? expCls[i] : cheapCls[i];
-      // base class tint; escalated band rendered cooler/violet to mark "sent to expensive model"
-      let r, g, b;
-      if (escalate) { r = cls ? 120 : 70; g = 50; b = 150; }       // violet-ish escalation region
-      else { r = cls ? 40 : 18; g = cls ? 70 : 40; b = cls ? 120 : 60; } // blue cheap region
-      d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
-    }
-    // putImageData ignores the canvas transform, so go through an offscreen copy. The
-    // field stays blocky (one model evaluation per cell) while the points stay sharp.
-    const off = document.createElement("canvas"); off.width = CW; off.height = CH;
-    off.getContext("2d").putImageData(im, 0, 0);
-    ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, CW, CH);
-    // test points
-    for (const p of test) {
-      const [px, py] = toPx(p.x, p.y);
-      ctx.beginPath(); ctx.arc(px, py, 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = p.c ? "#93c5fd" : "#fbbf24"; ctx.fill();
-    }
-  }, [model, thresh]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const S = 392, X = (x) => (x + 1.5) / 3 * S, Y = (y) => 20 + (1.3 - y) / 2.6 * S * 0.86; write("BRIGHT BAND: THE SMALL MODEL IS UNSURE AND PASSES THE QUESTION ON", 0, 11); window.paintRGB(ctx, 0, 20, S, S * 0.86, (px, py) => { const x = [px / S * 3 - 1.5, 1.3 - py / (S * 0.86) * 2.6], s = m.small(x), go = sure(s, boast) < cut, v = go ? m.large(x) : s, c = v > 0 ? [192, 132, 252] : [96, 165, 250]; return c.map((q) => (go ? 24 + 0.4 * q : 8 + 0.14 * q)); }, 4); ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]); ctx.beginPath(); for (let i = 0; i <= 80; i++) { const x = -1.5 + i * 3 / 80; ctx.lineTo(X(x), Y(border(x))); } ctx.stroke(); ctx.setLineDash([]);
+    m.T.slice(0, 420).forEach((d) => { const go = sure(d.s, boast) < cut, ok = ((go ? d.l : d.s) > 0) === !!d.y; ctx.fillStyle = d.y ? VIOLET : BLUE; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(X(d.x[0]), Y(d.x[1]), 2.3, 0, 7); ctx.fill(); if (!ok) { ctx.strokeStyle = RED; ctx.lineWidth = 1.8; ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(X(d.x[0]), Y(d.x[1]), 5, 0, 7); ctx.stroke(); } }); ctx.globalAlpha = 1; write("dashed: the true border. red rings: wrong answers", 0, 372);
+    [["answered by the small model", 1 - now.up, BLUE], ["passed on to the large one", now.up, AMBER]].forEach(([t, v, c], i) => { const y = 382 + i * 26; write(t, 0, y + 14, "#cbd5e1", "11px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(196, y, 156, 19); ctx.fillStyle = c; ctx.fillRect(196, y, 156 * v, 19); write(pct(v), 392, y + 14, "#e2e8f0", "600 11px JetBrains Mono, monospace", "right"); });
+    write("RIGHT ANSWERS AND COST, FOR EVERY LIMIT", 424, 11); const lo = Math.floor(only.s * 20) / 20 - 0.05, top = 1 + price, a = window.drawAxes(ctx, [460, 28, W - 8, 290], { x: [0, top], y: [lo, 1], xTicks: window.niceTicks(0, top, 4), yTicks: window.niceTicks(lo, 1, 4), yFmt: pct, xLabel: "cost per question" }); ctx.strokeStyle = "rgba(148,163,184,0.7)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(a.sx(1), a.sy(only.s)); ctx.lineTo(a.sx(top), a.sy(only.l)); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = GREEN; ctx.lineWidth = 2.6; ctx.beginPath(); curve.forEach((q) => ctx.lineTo(a.sx(q.cost), a.sy(q.acc))); ctx.stroke(); [[1, only.s, BLUE, "small only"], [top, only.l, VIOLET, "large only"]].forEach(([x, y, c, t], i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a.sx(x), a.sy(y), 5, 0, 7); ctx.fill(); write(t, a.sx(x) + (i ? -2 : 8), a.sy(y) + (i ? -9 : 13), c, "10px JetBrains Mono, monospace", i ? "right" : "left"); }); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(now.cost), a.sy(now.acc), 6, 0, 7); ctx.fill(); write("dashed: pass on at random", W - 10, 276, undefined, undefined, "right");
+    write("HOW SURE IS THE SMALL MODEL?", 424, 330); const h = new Array(25).fill(0); m.T.forEach((d) => h[Math.min(24, ((sure(d.s, boast) - 0.5) * 50) | 0)]++); const mx = Math.max(...h), x0 = 460, bw = 252 / 25; h.forEach((v, i) => { ctx.fillStyle = 0.5 + (i + 0.5) / 50 < cut ? AMBER : BLUE; ctx.fillRect(x0 + i * bw + 0.5, 410 - 64 * v / mx, bw - 1, 64 * v / mx); }); const cx = x0 + (cut - 0.5) * 2 * 252; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, 340); ctx.lineTo(cx, 414); ctx.stroke(); write("50%", x0, 426); write("100%", x0 + 252, 426, undefined, undefined, "right");
+  });
 
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)" }}>CHEAP LINEAR MODEL + ESCALATION BAND (sent to expensive kNN)</span>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.3 : 1.7), maxWidth: "100%", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
-      <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>violet = uncertain inputs escalated to the expensive model · dots = test points by true class</span>
-    </div>
-  );
-
+  const pc = (v) => (100 * v).toFixed(1) + "%", stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CONFIDENCE THRESHOLD" min={0} max={0.95} step={0.01} value={thresh} onChange={setThresh} tone="violet"
-        help="Escalate any input whose cheap-model confidence falls below this. 0 = trust the cheap model on everything (cheapest, least accurate). Higher = send more of the uncertain middle to the expensive model (more accurate, more costly). This single knob slides you along the cost/accuracy curve." />
-      <Slider label="// DATASET" min={1} max={12} step={1} value={seed} onChange={setSeed} tone="blue"
-        help="Resample the two-moons data and retrain both models. The moons are nonlinear, so the linear cheap model is genuinely weak in the middle where the classes interleave, exactly the region worth escalating." />
-      <StatReadout label="CASCADE ACCURACY" value={(metrics.acc * 100).toFixed(1) + "%"} accent="var(--blue-lt)" />
-      <StatReadout label="ESCALATED" value={(metrics.escRate * 100).toFixed(0) + "%"} accent="var(--violet-lt)" />
-      <StatReadout label="AVG COST / REQ" value={metrics.cost.toFixed(1) + "x"} accent="var(--violet-lt)" />
-      <StatReadout label="CHEAP-ONLY / EXPENSIVE-ONLY" value={(model.cheapAcc * 100).toFixed(0) + "% / " + (model.expAcc * 100).toFixed(0) + "%"} accent="var(--dim)" />
-      <Legend items={[{ label: "class A", color: "#fbbf24" }, { label: "class B", color: "#93c5fd" }, { label: "escalated", color: "#a855f7" }]} />
+      <Slider label="// PASS ON IF LESS SURE THAN" min={0.5} max={1} step={0.01} value={cut} onChange={setCut} help="At 0.5 the small model answers everything. At 1 everything goes to the large one." />
+      <Slider label="// THE LARGE MODEL COSTS" min={5} max={50} step={5} value={price} onChange={setPrice} suffix=" times as much" tone="violet" />
+      <Toggle label="// THE SMALL MODEL IS FAR TOO SURE" value={boast} onChange={setBoast} tone="violet" />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW DATA</DemoButton>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="RIGHT, BOTH TOGETHER" value={pc(now.acc)} accent={GREEN} />
+        <StatReadout label="COST PER QUESTION" value={now.cost.toFixed(1)} accent={AMBER} />
+        <StatReadout label="RIGHT, SMALL / LARGE" value={`${pc(only.s)} / ${pc(only.l)}`} accent="#94a3b8" />
+        <StatReadout label="PASSED ON" value={Math.round(now.up * 100) + "%"} accent={AMBER} />
+      </div>
+      <Legend items={[{ color: BLUE, label: "small model answers" }, { color: AMBER, label: "passed on" }, { color: RED, label: "wrong" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        A cascade puts a <b>cheap, fast model in front of an expensive, accurate
-        one</b>. The cheap model, here a linear classifier, labels every input and
-        reports how <b>confident</b> it is.
+        Most questions are easy. It is a waste to give them all to the largest model. In a{" "}
+        <b>cascade</b>, a small model answers first. Only if it is <b>unsure</b>, the question
+        is passed on.
       </DemoP>
       <DemoUL>
-        <DemoLI>Inputs it is sure about exit immediately.</DemoLI>
         <DemoLI>
-          Only the uncertain ones, the violet band straddling the decision boundary
-          of the cheap model, are <b>escalated</b> to the expensive kNN model.
+          The small model makes its mistakes mostly where it is unsure: near its border.
         </DemoLI>
         <DemoLI>
-          Most inputs are easy, so you pay the big cost on only a slice of traffic.
+          So a small share of expensive calls removes a large share of the mistakes. The curve
+          rises <b>steeply</b> at first.
+        </DemoLI>
+        <DemoLI>
+          Passing on at random gives the dashed line. The gap between the two is what the
+          confidence is worth.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Slide the <b>confidence threshold</b> and watch the tradeoff. At 0 nothing
-        escalates and you get mediocre accuracy at <b>1&times; cost</b>. Raise it and
-        the band widens, accuracy climbs toward the expensive model, and average cost
-        creeps up with the escalation rate. The point is that the curve is steep
-        early: a little escalation buys most of the accuracy, because the hard cases
-        cluster exactly where the cheap model is unsure. That only works if its
-        confidence is trustworthy, and a poorly{" "}
-        <a href={`${window.__DM_BASE || "../../"}visualize/calibration/`}>calibrated</a>{" "}
-        model escalates the wrong inputs.
+        The whole idea depends on a small model that <b>knows when it does not know</b>. If it is
+        too sure of itself, almost nothing is passed on. Then the limit must be set again, or
+        the model calibrated.
       </DemoP>
     </>
   );
@@ -215,8 +120,9 @@ function ModelCascadeDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Model Cascade (Early-Exit)"
-      subtitle="Let a cheap model answer the easy inputs and escalate only the uncertain ones to an expensive model. Spend big compute where it actually changes the answer."
+      subtitle="A cheap model answers the easy questions and passes on the hard ones."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -224,5 +130,28 @@ function ModelCascadeDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The small model can draw only a straight border. In the bright band it is unsure, so these questions go to the large model. The green curve shows for every limit how many answers are right and what they cost.",
+  tries: [
+    { ask: "How much does a little help bring?",
+      set: { "// PASS ON IF LESS SURE THAN": 0.75 }, do: [], after: 700, check: ["RIGHT, BOTH TOGETHER > 91", "PASSED ON < 25"],
+      see: "17% passed on, and more than half of the gap to the large model is closed.",
+      why: "The mistakes of the small model are not spread evenly. They are near its border, exactly where it is unsure." },
+    { ask: "Do you ever need the large model alone?",
+      set: { "// PASS ON IF LESS SURE THAN": 0.9 }, do: [], after: 700, check: ["RIGHT, BOTH TOGETHER > 95", "COST PER QUESTION < 10"],
+      see: "As good as the large model, for less than half of its price.",
+      why: "Where the small model is very sure, it is nearly always right. Asking the large one there changes nothing." },
+    { ask: "What if the small model is too sure of itself?",
+      set: { "// THE SMALL MODEL IS FAR TOO SURE": true, "// PASS ON IF LESS SURE THAN": 0.75 }, do: [], after: 700, check: ["PASSED ON < 5", "RIGHT, BOTH TOGETHER < 90"],
+      see: "Only 2% are passed on, and the result is hardly better than the small model.",
+      why: "It says 99% almost everywhere. The order of its doubts is still right, but the limit of 75% no longer means anything." },
+  ],
+  math: [String.raw`\text{cost} = c_{\text{small}} + P(\text{conf} < \tau)\; c_{\text{large}}`, "τ is the limit. Every question pays for the small model, and only the unsure ones pay for the large one as well."],
+  trap: "Choosing the limit once and keeping it. When the questions change, the share that is passed on changes too, and with it the bill.",
+  say: "A cascade sends each request to a cheap model first and escalates when the confidence is low. It works only if the confidence is calibrated, or at least ranks the mistakes well. I choose the threshold on validation data from the cost-quality curve and monitor the escalation rate in production.",
+};
 
 window.mountDemo(<ModelCascadeDemo />);

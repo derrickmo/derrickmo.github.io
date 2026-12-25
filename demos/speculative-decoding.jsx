@@ -8,155 +8,81 @@
 // size depends on how often the draft agrees (its quality) and the lookahead k.
 // Honest simulation: per-token acceptance ~ Bernoulli(agreement), prefix-stopping.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
+const W = 720, H = 440, GREEN = "#34d399", RED = "#f87171", VIOLET = "#c084fc", AMBER = "#fbbf24";
+const TEXT = "The small model writes a few words ahead . The large model reads them all at once and keeps the part it agrees with . At the first word it would not have written , it puts its own word and the game starts again . The result is the same text as before , only sooner .".split(" ");
+// How often will k drafts in a row be right? Each round costs k small steps and one large one.
+const perRound = (p, k) => (p >= 1 ? k + 1 : (1 - p ** (k + 1)) / (1 - p)), speedup = (p, k, c) => perRound(p, k) / (1 + k * c);
+function play(p, k, seed) { const r = window.repeatableRandom(seed), luck = TEXT.map(() => r()), rounds = []; let i = 0; while (i < TEXT.length) { const draft = []; let ok = 0; for (let j = 0; j < k && i + j < TEXT.length - 1; j++) { const good = luck[i + j] < p && ok === j; if (good) ok++; draft.push({ word: good ? TEXT[i + j] : ok === j ? TEXT[(luck[i + j] * 997 | 0) % TEXT.length] : TEXT[i + j], state: good ? "ok" : ok === j ? "wrong" : "unused" }); if (!good && ok === j) ok = j; if (draft[j].state === "wrong") for (j++; j < k && i + j < TEXT.length - 1; j++) draft.push({ word: TEXT[i + j], state: "unused" }); } rounds.push({ from: i, draft, ok, own: TEXT[i + ok] }); i += ok + 1; } return rounds; }
 
 function SpeculativeDecodingDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-  const [agree, setAgree] = _useState(0.7);
+  const [p, setP] = _useState(0.7);
   const [k, setK] = _useState(4);
-  const [speed, setSpeed] = _useState(6);
+  const [cost, setCost] = _useState(0.1);
+  const [seed, setSeed] = _useState(1);
+  const [step, setStep] = _useState(100);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-  const st = _useRef(null);
-
-  const fresh = () => ({ toks: [], rounds: 0, accepted: 0, proposed: 0, passes: 0, hist: [], lastRoundStart: 0 });
-  if (!st.current) st.current = fresh();
-  function reset() { st.current = fresh(); force(x => x + 1); }
-
-  function round() {
-    const s = st.current;
-    let acc = 0; for (let i = 0; i < k; i++) { if (Math.random() < agree) acc++; else break; }
-    s.lastRoundStart = s.toks.length;
-    for (let i = 0; i < acc; i++) s.toks.push("accept");
-    s.toks.push("target");                 // resample-on-reject, or free bonus if all accepted
-    s.rounds += 1; s.accepted += acc; s.proposed += k; s.passes += 1;
-    s.hist.push(acc + 1); if (s.hist.length > 120) s.hist.shift();
-    if (s.toks.length > 400) s.toks.splice(0, s.toks.length - 400);
-  }
+  const rounds = _useMemo(() => play(p, k, seed), [p, k, seed]), last = rounds.length, at = Math.min(step, last), now = rounds.slice(0, at), words = now.reduce((s, r) => s + r.ok + 1, 0), time = now.reduce((s, r) => s + 1 + cost * k, 0), KS = Array.from({ length: 13 }, (_, i) => i), best = KS.reduce((a, b) => (speedup(p, b, cost) > speedup(p, a, cost) ? b : a), 0), waste = now.reduce((s, r) => s + r.draft.length - r.ok, 0), drafts = now.reduce((s, r) => s + r.draft.length, 0);
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < last) setStep(at + 1); else setRunning(false); }, 450); return () => clearTimeout(t); }, [running, at, last]);
 
   _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => { if (now - lastRef.current >= 1000 / speed) { lastRef.current = now; round(); force(x => x + 1); } rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, speed, agree, k]);
-
-  const s = st.current;
-  const tokensPerPass = s.passes ? s.toks.length >= 400 ? (s.accepted / s.rounds + 1) : (s.toks.length / s.passes) : 0;
-  const accRate = s.proposed ? s.accepted / s.proposed : 0;
-  // theoretical expected tokens/pass for geometric acceptance: (1 - p^(k+1))/(1 - p)
-  const theo = agree === 1 ? k + 1 : (1 - Math.pow(agree, k + 1)) / (1 - agree);
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("GENERATED TOKENS  ·  green = draft accepted · violet = target token (per pass)", 20, 22);
-
-    // token grid (most recent ~210)
-    const show = s.toks.slice(-210);
-    const cols = 30, cs = 15, gap = 2, ox = 20, oy = 36;
-    show.forEach((t, i) => {
-      const x = ox + (i % cols) * (cs + gap), y = oy + Math.floor(i / cols) * (cs + gap);
-      ctx.fillStyle = t === "accept" ? "#34d399" : "#a855f7";
-      ctx.fillRect(x, y, cs, cs);
-    });
-
-    // tokens-per-pass sparkline
-    const spY = oy + 7 * (cs + gap) + 30, spH = 90, spX = 20, spW = W - 40;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("TOKENS PER TARGET PASS  ·  this is the speedup over 1-at-a-time", spX, spY - 6);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(spX, spY, spW, spH);
-    const maxY = k + 1;
-    const yOf = (v) => spY + spH - (v / maxY) * (spH - 8) - 4;
-    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(spX, yOf(1)); ctx.lineTo(spX + spW, yOf(1)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("1× (no speculation)", spX + 4, yOf(1) - 3);
-    if (s.hist.length > 1) {
-      ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.6; ctx.beginPath();
-      s.hist.forEach((v, i) => { const x = spX + (i / Math.max(1, s.hist.length - 1)) * spW, y = yOf(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke();
-    }
-    // theoretical line
-    ctx.strokeStyle = "rgba(52,211,153,0.5)"; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(spX, yOf(theo)); ctx.lineTo(spX + spW, yOf(theo)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(52,211,153,0.8)"; ctx.fillText("expected " + theo.toFixed(2) + "×", spX + spW - 92, yOf(theo) - 3);
-
-    // big readout
-    const by = spY + spH + 44;
-    ctx.fillStyle = "#60a5fa"; ctx.font = "600 30px Space Grotesk, sans-serif";
-    ctx.fillText((s.passes ? tokensPerPass.toFixed(2) : theo.toFixed(2)) + "×", spX, by);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("tokens / target pass (speedup)", spX + 110, by - 4);
-    ctx.fillText("draft acceptance: " + (accRate * 100).toFixed(0) + "%   ·   tokens: " + s.toks.length + "   ·   target passes: " + s.passes, spX + 110, by + 14);
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("EACH LINE IS ONE STEP OF THE LARGE MODEL", 0, 11); const fit = 22, rows = now.slice(-fit), skip = now.length - rows.length; ctx.save(); ctx.beginPath(); ctx.rect(0, 14, 452, H); ctx.clip(); rows.forEach((r, i) => { const y = 18 + i * 19; let x = 26; write(skip + i + 1, 18, y + 12, undefined, undefined, "right"); ctx.font = "10px JetBrains Mono, monospace"; const chip = (t, bg, c, line) => { const w = ctx.measureText(t).width + 9; ctx.fillStyle = bg; ctx.fillRect(x, y, w, 16.5); write(t, x + 4.5, y + 12, c, "10px JetBrains Mono, monospace"); if (line) { ctx.strokeStyle = c; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x + 3, y + 8.5); ctx.lineTo(x + w - 3, y + 8.5); ctx.stroke(); } x += w + 2; }; r.draft.forEach((d) => { if (d.state === "ok") chip(d.word, "rgba(52,211,153,0.28)", "#d1fae5"); }); chip(r.own, "rgba(192,132,252,0.45)", "#fff"); r.draft.forEach((d) => { if (d.state === "wrong") chip(d.word, "rgba(248,113,113,0.22)", RED, true); if (d.state === "unused") chip(d.word, "rgba(148,163,184,0.08)", "#64748b", true); }); }); ctx.restore();
+    write("TIME FOR THE WORDS SO FAR", 474, 11); const tm = Math.max(words, 1), bar = (y, t, v, parts) => { write(t, 474, y + 8, "#cbd5e1", "10px JetBrains Mono, monospace"); let x = 474; parts.forEach(([q, c]) => { ctx.fillStyle = c; ctx.fillRect(x, y + 14, 200 * q / Math.max(tm, time), 15); x += 200 * q / Math.max(tm, time); }); write(v, x + 6, y + 26, "#e2e8f0", "600 11px JetBrains Mono, monospace"); }; bar(24, "large model alone", words, [[words, VIOLET]]); bar(66, "with drafts", time.toFixed(1), [[at, VIOLET], [time - at, GREEN]]); write("violet: large model, green: small one", 474, 114);
+    write("SPEEDUP FOR EVERY NUMBER OF DRAFT WORDS", 474, 152); const top = Math.max(2, Math.ceil(Math.max(...KS.map((q) => speedup(p, q, cost))))), a = window.drawAxes(ctx, [500, 168, W - 8, 330], { x: [0, 12], y: [0, top], xTicks: [0, 2, 4, 6, 8, 10, 12], yTicks: window.niceTicks(0, top, 4), yFmt: (v) => v + "×", xLabel: "draft words" }); ctx.strokeStyle = "rgba(148,163,184,0.7)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(500, a.sy(1)); ctx.lineTo(W - 8, a.sy(1)); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = AMBER; ctx.lineWidth = 2.6; ctx.beginPath(); KS.forEach((q) => ctx.lineTo(a.sx(q), a.sy(speedup(p, q, cost)))); ctx.stroke(); ctx.fillStyle = GREEN; ctx.beginPath(); ctx.arc(a.sx(best), a.sy(speedup(p, best, cost)), 4.5, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(k), a.sy(speedup(p, k, cost)), 5.5, 0, 7); ctx.fill();
+    write(`best: ${best} words, ${speedup(p, best, cost).toFixed(1)} times as fast`, 474, 376, GREEN, "600 11px JetBrains Mono, monospace"); write("white: your setting", 474, 394);
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// DRAFT AGREEMENT" min={0.3} max={0.95} step={0.05} value={agree} onChange={setAgree} tone="violet"
-        help="How often the small draft model's token matches what the target would have chosen. A better-aligned draft is accepted more often, so each target pass emits more tokens, the single biggest lever on the speedup." />
-      <Slider label="// LOOKAHEAD (k)" min={1} max={8} step={1} value={k} onChange={setK}
-        help="How many tokens the draft proposes per round. Bigger k means more potential tokens per target pass, but acceptance is a prefix, so one early miss wastes the rest, and returns diminish, and the sweet spot depends on draft agreement." />
-      <Slider label="// SPEED (rounds/sec)" min={1} max={20} step={1} value={speed} onChange={setSpeed}
-        help="Speculative rounds per second. Let it run to converge the measured tokens-per-pass toward the theoretical curve." />
-      <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "GENERATE"}</DemoButton>
-      <DemoButton onClick={() => { round(); force(x => x + 1); }}>STEP</DemoButton>
-      <DemoButton onClick={reset}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="SPEEDUP" value={(s.passes ? tokensPerPass : theo).toFixed(2) + "×"} accent="#60a5fa" />
-        <StatReadout label="ACCEPTANCE" value={(accRate * 100).toFixed(0) + "%"} accent="#34d399" />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { if (!running && at >= last) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "WRITE"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(1e6); }}>TO THE END</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">AGAIN</DemoButton>
       </div>
-      <StatReadout label="EXPECTED" value={theo.toFixed(2) + "×"} accent="#a855f7" />
-      <Legend items={[
-        { color: "#34d399", label: "accepted (free)" },
-        { color: "#a855f7", label: "target token" },
-        { color: "#60a5fa", label: "tokens/pass" },
-      ]} />
+      <Slider label="// DRAFT WORDS PER ROUND" min={0} max={12} step={1} value={k} onChange={(v) => { setRunning(false); setK(v); }} />
+      <Slider label="// HOW OFTEN A DRAFT IS RIGHT" min={0.2} max={0.95} step={0.05} value={p} onChange={(v) => { setRunning(false); setP(v); }} help="Depends on the small model and on the text. Code and fixed phrases are easy to guess." />
+      <Slider label="// COST OF THE SMALL MODEL" min={0.02} max={0.5} step={0.02} value={cost} onChange={setCost} tone="violet" help="Time for one word, compared with one step of the large model." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="FASTER, IN THIS TEXT" value={at ? (words / time).toFixed(2) + "×" : "—"} accent={AMBER} />
+        <StatReadout label="FASTER, ON AVERAGE" value={speedup(p, k, cost).toFixed(2) + "×"} accent={AMBER} />
+        <StatReadout label="WORDS PER LARGE STEP" value={at ? (words / at).toFixed(1) : "—"} accent={VIOLET} />
+        <StatReadout label="DRAFTS THROWN AWAY" value={drafts ? Math.round(100 * waste / drafts) + "%" : "—"} accent={RED} />
+      </div>
+      <Legend items={[{ color: GREEN, label: "draft accepted" }, { color: VIOLET, label: "from the large model" }, { color: RED, label: "draft rejected" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Autoregressive generation is slow because the big model runs once per token.
-        Speculative decoding breaks that: a cheap draft model guesses the next k
-        tokens, and the big target model checks all k in a single parallel pass.
+        A large language model writes one word per step. Checking several words at once takes
+        hardly longer, because most of the time goes into moving the weights.{" "}
+        <b>Speculative decoding</b> uses this: a small model guesses ahead, and the large one
+        checks.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          It accepts the longest prefix it agrees with, in green, and replaces the
-          first disagreement with its own token, in violet.
+          The small model writes a few <b>draft</b> words. This is cheap.
         </DemoLI>
         <DemoLI>
-          If the draft nailed all k it even gets a free bonus token, so one expensive
-          pass emits several tokens instead of one.
+          The large model checks them all in <b>one</b> step and keeps everything up to the
+          first mistake.
         </DemoLI>
         <DemoLI>
-          Crucially the output is identical in distribution to running the target
-          alone. It is a pure speedup, not an approximation.
+          It adds <b>one word of its own</b>. So every round brings at least one word.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The size of that speedup is the whole game. Raise <b>DRAFT AGREEMENT</b> and
-        the green runs get longer and tokens-per-pass climbs toward the dashed
-        expected curve. Raise <b>LOOKAHEAD k</b> and you can win more per pass, but
-        because acceptance stops at the first miss, a weak draft wastes the tail and
-        the curve flattens. Tune the draft to the target and you get 2 to 3 times for
-        free.
+        The quality does not suffer: the result follows exactly the same probabilities as with
+        the large model alone. But too many drafts are wasted work, because after the first
+        mistake everything is thrown away.
       </DemoP>
     </>
   );
@@ -186,12 +112,36 @@ function SpeculativeDecodingDemo() {
   );
 
   return (
-    <DemoLayout title="Speculative Decoding"
-      subtitle="A small draft model guesses ahead; the big model verifies in one pass. Several tokens per expensive step, a lossless speedup set by draft agreement and lookahead."
+    <DemoLayout
+      guide={GUIDE} title="Speculative Decoding"
+      subtitle="A small model guesses ahead, and the large one checks several words at once."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/llm-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each line is one step of the large model. Green words were guessed by the small model and accepted. Red is the first wrong guess, gray everything after it. Violet is the word the large model writes itself. The chart shows the speedup for every number of draft words.",
+  tries: [
+    { ask: "Are more drafts always better?",
+      set: { "// DRAFT WORDS PER ROUND": 12, "// HOW OFTEN A DRAFT IS RIGHT": 0.4 }, do: ["TO THE END"], after: 500, check: ["FASTER, ON AVERAGE < 1", "DRAFTS THROWN AWAY > 85"],
+      see: "It is slower than the large model alone. More than 90% of the drafts are thrown away.",
+      why: "After the first mistake everything else is useless, but the small model has already spent the time." },
+    { ask: "What if the text is easy to guess?",
+      set: { "// DRAFT WORDS PER ROUND": 10, "// HOW OFTEN A DRAFT IS RIGHT": 0.9 }, do: ["TO THE END"], after: 500, check: ["FASTER, ON AVERAGE > 3"],
+      see: "More than three times as fast. The whole text needs only 8 large steps.",
+      why: "Long runs of green words are common now. The better the guesses, the longer the drafts should be." },
+    { ask: "How cheap must the small model be?",
+      set: { "// DRAFT WORDS PER ROUND": 4, "// HOW OFTEN A DRAFT IS RIGHT": 0.7, "// COST OF THE SMALL MODEL": 0.4 }, do: ["TO THE END"], after: 500, check: ["FASTER, ON AVERAGE < 1.2"],
+      see: "The gain is almost gone, although 70% of the guesses are right.",
+      why: "Four drafts cost 1.6 large steps. A larger draft model guesses better, but its own time eats up the profit." },
+  ],
+  math: [String.raw`\text{speedup} = \frac{1 - p^{\,k+1}}{(1-p)\,(1 + k\,c)}`, "p is the chance that a draft word is right, k the number of drafts, and c the cost of one small step. The first part is the average number of words per round, the last factor is the time per round."],
+  trap: "Measuring only the share of accepted words. A draft model that is right more often but twice as slow can be worse. What counts is the time per written word.",
+  say: "Speculative decoding drafts k tokens with a cheap model and verifies them in one forward pass of the target model. With the right acceptance rule, the output distribution is exactly that of the target model. It lowers latency, and it helps most when the hardware is not already busy with a large batch.",
+};
 
 window.mountDemo(<SpeculativeDecodingDemo />);

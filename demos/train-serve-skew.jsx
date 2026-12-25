@@ -24,13 +24,13 @@
 // while accuracy collapses 0.8376 -> 0.6164 and 41.35% of decisions flip. AUC is
 // threshold-free, so it is structurally blind to a systematic shift in the score LEVEL.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
-const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, SegmentedControl } = window;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
+const {
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, SegmentedControl, Toggle, DemoButton, Legend, ControlGroup, TextField,
+} = window;
 
-const W = 580, H = 430;
-const NTR = 8000, NTE = 8000, D = 4;
-const WCOEF = [1.4, -0.9, 0.7, 1.1], BIAS = -0.6;
-const BATCHES = [8, 25, 50, 200, 500, 2000, 8000];
+const W = 720, H = 440, NTR = 8000, NTE = 8000, D = 4, BLUE = "#60a5fa", RED = "#f87171", GREEN = "#34d399", VIOLET = "#c084fc";
+const WCOEF = [1.4, -0.9, 0.7, 1.1], BIAS = -0.6, BATCHES = [8, 25, 50, 200, 500, 2000, 8000];
 
 const mulberry32 = (a) => () => {
   a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -40,13 +40,12 @@ const mulberry32 = (a) => () => {
 };
 const mkN = (r) => () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-// the training set and its scaler, fitted ONCE - this is the object that should have been
-// serialised alongside the weights
+// The training set and its scaler, fitted once. This is the object that should have been
+// saved together with the weights.
 const TR_RNG = mulberry32(31337), TN = mkN(TR_RNG);
 const XTR = Array.from({ length: NTR }, () => Array.from({ length: D }, (_, k) => TN() * (1 + 0.4 * k) + 0.5 * k));
 const MU = Array.from({ length: D }, (_, k) => XTR.reduce((s, x) => s + x[k], 0) / NTR);
 const SD = Array.from({ length: D }, (_, k) => Math.sqrt(XTR.reduce((s, x) => s + (x[k] - MU[k]) ** 2, 0) / NTR));
-
 const score = (x, mu, sd) => 1 / (1 + Math.exp(-(x.reduce((a, v, k) => a + WCOEF[k] * (v - mu[k]) / sd[k], 0) + BIAS)));
 
 function rocAuc(y, s) {
@@ -62,192 +61,70 @@ function rocAuc(y, s) {
   let sr = 0; for (let i = 0; i < y.length; i++) if (y[i]) sr += rank[i];
   return P && N ? (sr - P * (P + 1) / 2) / (P * N) : 0.5;
 }
+// The mistake: every batch computes its own mean and spread.
+function serve(X, bs) { const out = new Array(NTE); for (let i = 0; i < NTE; i += bs) { const b = X.slice(i, i + bs), n = b.length, m = Array.from({ length: D }, (_, k) => b.reduce((s, x) => s + x[k], 0) / n), sd = Array.from({ length: D }, (_, k) => Math.sqrt(b.reduce((s, x) => s + (x[k] - m[k]) ** 2, 0) / n) || 1); for (let j = 0; j < n; j++) out[i + j] = score(b[j], m, sd); } return out; }
+const flipsOf = (a, b) => a.reduce((s, v, i) => s + ((v >= 0.5) !== (b[i] >= 0.5) ? 1 : 0), 0), accOf = (y, s) => y.reduce((a, v, i) => a + ((s[i] >= 0.5 ? 1 : 0) === v ? 1 : 0), 0) / NTE;
 
 function SkewDemo() {
   const cvRef = _useRef(null);
-  const [bIdx, setBIdx] = _useState(3);              // index into BATCHES
+  const [bIdx, setBIdx] = _useState(3);
   const [drift, setDrift] = _useState(0);
   const [mode, setMode] = _useState("bug");
-
-  const batch = BATCHES[bIdx];
-
-  // serving traffic, optionally shifted away from the training distribution
-  const r = mulberry32(20260906), N = mkN(r);
-  const XTE = Array.from({ length: NTE }, () => Array.from({ length: D }, (_, k) => N() * (1 + 0.4 * k) + 0.5 * k + drift));
-  const correct = XTE.map((x) => score(x, MU, SD));
-  const y = correct.map((p) => (r() < p ? 1 : 0));
-
-  const servedFor = (bs) => {
-    if (mode === "fixed") return correct.slice();
-    const out = new Array(NTE);
-    for (let i = 0; i < NTE; i += bs) {
-      const b = XTE.slice(i, i + bs), n = b.length;
-      const bm = Array.from({ length: D }, (_, k) => b.reduce((s, x) => s + x[k], 0) / n);
-      const bsd = Array.from({ length: D }, (_, k) => Math.sqrt(b.reduce((s, x) => s + (x[k] - bm[k]) ** 2, 0) / n) || 1);
-      for (let j = 0; j < n; j++) out[i + j] = score(b[j], bm, bsd);
-    }
-    return out;
-  };
-
-  const served = servedFor(batch);
-  const flips = correct.reduce((a, c, i) => a + ((c >= 0.5) !== (served[i] >= 0.5) ? 1 : 0), 0);
-  const aucC = rocAuc(y, correct), aucS = rocAuc(y, served);
-  const accC = y.reduce((a, v, i) => a + ((correct[i] >= 0.5 ? 1 : 0) === v ? 1 : 0), 0) / NTE;
-  const accS = y.reduce((a, v, i) => a + ((served[i] >= 0.5 ? 1 : 0) === v ? 1 : 0), 0) / NTE;
-
-  const sweep = BATCHES.map((bs) => {
-    const s = servedFor(bs);
-    const f = correct.reduce((a, c, i) => a + ((c >= 0.5) !== (s[i] >= 0.5) ? 1 : 0), 0);
-    return { bs, flip: f / NTE, auc: rocAuc(y, s) };
-  });
+  const batch = BATCHES[bIdx], data = _useMemo(() => { const r = mulberry32(20260906), N = mkN(r), X = Array.from({ length: NTE }, () => Array.from({ length: D }, (_, k) => N() * (1 + 0.4 * k) + 0.5 * k + drift)), good = X.map((x) => score(x, MU, SD)), y = good.map((p) => (r() < p ? 1 : 0)), all = BATCHES.map((b) => serve(X, b)); return { good, y, all, auc: rocAuc(y, good), acc: accOf(y, good), sweep: all.map((s) => flipsOf(good, s) / NTE) }; }, [drift]);
+  const served = mode === "fixed" ? data.good : data.all[bIdx], flips = flipsOf(data.good, served), aucS = rocAuc(data.y, served), accS = accOf(data.y, served);
 
   _useEffect(() => {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
-    ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
-    const pad = 52;
+    const ctx = window.fitCanvas(cvRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("EACH DOT: ONE REQUEST. RED: DECISION CHANGED", 0, 11); const a = window.drawAxes(ctx, [36, 26, 270, 238], { x: [0, 1], y: [0, 1], xTicks: [0, 0.5, 1], yTicks: [0, 0.5, 1], xFmt: pct, yFmt: pct, xLabel: "score in the test" }); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.sx(0.5), 26); ctx.lineTo(a.sx(0.5), 238); ctx.moveTo(36, a.sy(0.5)); ctx.lineTo(270, a.sy(0.5)); ctx.stroke(); ctx.setLineDash([]); for (let i = 0; i < NTE; i += 2) { const f = (data.good[i] >= 0.5) !== (served[i] >= 0.5); ctx.fillStyle = f ? "rgba(248,113,113,0.95)" : "rgba(96,165,250,0.28)"; const s = f ? 2.8 : 1.7; ctx.fillRect(a.sx(data.good[i]) - s / 2, a.sy(served[i]) - s / 2, s, s); } write("up: score in real use", 42, 36);
+    const x0 = 310; write("WHAT THE DASHBOARD SHOWS", x0, 11); write("in the test", x0 + 236, 32, undefined, undefined, "right"); write("in real use", x0 + 330, 32, undefined, undefined, "right"); const share = (s) => s.filter((v) => v >= 0.5).length / NTE; [["ROC-AUC", data.auc, aucS], ["right decisions", data.acc, accS], ["share of yes", share(data.good), share(served)]].forEach(([t, p, q], i) => { const y = 54 + i * 25, same = Math.abs(p - q) < 0.005; write(t, x0, y, "#cbd5e1", "12px JetBrains Mono, monospace"); write(p.toFixed(3), x0 + 236, y, "#e2e8f0", "600 13px JetBrains Mono, monospace", "right"); write(q.toFixed(3), x0 + 330, y, same ? GREEN : RED, "600 13px JetBrains Mono, monospace", "right"); write(same ? "looks fine" : "changed", W, y, same ? GREEN : RED, "10px JetBrains Mono, monospace", "right"); });
+    write("WHAT REALLY HAPPENED", x0, 152); write(flips.toLocaleString("en-US"), x0, 190, flips ? RED : GREEN, "700 32px Space Grotesk, sans-serif"); write(`of ${NTE.toLocaleString("en-US")} people get the opposite answer`, x0 + (flips > 999 ? 92 : flips > 99 ? 72 : flips > 9 ? 50 : 32), 188, "#e2e8f0", "11px JetBrains Mono, monospace"); write(mode === "fixed" ? "The scaler from training is used: every score is identical." : `Each group of ${batch.toLocaleString("en-US")} computes its own average.`, x0, 216, "#94a3b8", "10px JetBrains Mono, monospace");
+    write("DIFFERENT DECISIONS, FOR EVERY SIZE OF THE GROUP", 0, 282); const top = Math.max(...data.sweep, 0.02), bw = (W - 40) / BATCHES.length; data.sweep.forEach((v, i) => { const h = 104 * v / top, x = 36 + i * bw + bw * 0.16, on = i === bIdx; ctx.fillStyle = on ? RED : VIOLET; ctx.globalAlpha = mode === "fixed" ? 0.18 : on ? 1 : 0.45; ctx.fillRect(x, 412 - h, bw * 0.68, h); ctx.globalAlpha = 1; write((v * 100).toFixed(1) + "%", x + bw * 0.34, 407 - h, on ? "#fff" : "#94a3b8", (on ? "600 " : "") + "10px JetBrains Mono, monospace", "center"); write(BATCHES[i].toLocaleString("en-US"), x + bw * 0.34, 427, on ? "#fff" : "#94a3b8", "10px JetBrains Mono, monospace", "center"); });
+  }, [data, bIdx, mode]);
 
-    // ── panel 1: offline score vs served score, one dot per request ──
-    const y0 = 26, h1 = 200, w1 = 200;
-    const X = (v) => pad + v * w1, Y = (v) => y0 + h1 - v * h1;
-    ctx.strokeStyle = "#1e3a6e"; ctx.lineWidth = 1; ctx.strokeRect(pad, y0, w1, h1);
-    ctx.strokeStyle = "#334155"; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(X(0.5), y0); ctx.lineTo(X(0.5), y0 + h1); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(pad, Y(0.5)); ctx.lineTo(pad + w1, Y(0.5)); ctx.stroke();
-    ctx.setLineDash([]);
-    for (let i = 0; i < NTE; i += 4) {
-      const flipped = (correct[i] >= 0.5) !== (served[i] >= 0.5);
-      ctx.fillStyle = flipped ? "rgba(248,113,113,0.85)" : "rgba(96,165,250,0.16)";
-      ctx.fillRect(X(correct[i]) - 1, Y(served[i]) - 1, flipped ? 2.6 : 1.6, flipped ? 2.6 : 1.6);
-    }
-    ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("offline score ->", pad, y0 + h1 + 14);
-    ctx.save(); ctx.translate(14, y0 + h1 / 2 + 30); ctx.rotate(-Math.PI / 2);
-    ctx.fillText("served score ->", 0, 0); ctx.restore();
-    ctx.fillStyle = "#f87171";
-    ctx.fillText("red = the decision flipped", pad + 4, y0 + 12);
-
-    // ── panel 2: what the dashboard sees ──
-    const px = pad + w1 + 46, pw = W - px - 20;
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("what the offline check reports:", px, y0 + 12);
-    const rows = [
-      ["ROC-AUC", aucC.toFixed(4), aucS.toFixed(4)],
-      ["accuracy", accC.toFixed(4), accS.toFixed(4)],
-      ["positive rate", (correct.filter((c) => c >= 0.5).length / NTE).toFixed(4), (served.filter((c) => c >= 0.5).length / NTE).toFixed(4)],
-    ];
-    ctx.fillText("offline", px + 88, y0 + 30); ctx.fillText("served", px + 148, y0 + 30);
-    rows.forEach(([k, a, b], i) => {
-      const yy = y0 + 48 + i * 18;
-      ctx.fillStyle = "#94a3b8"; ctx.fillText(k, px, yy);
-      ctx.fillStyle = "#60a5fa"; ctx.fillText(a, px + 88, yy);
-      ctx.fillStyle = Math.abs(+a - +b) < 0.005 ? "#34d399" : "#f87171";
-      ctx.fillText(b, px + 148, yy);
-    });
-    ctx.fillStyle = "#f87171"; ctx.font = "600 13px JetBrains Mono, monospace";
-    ctx.fillText((flips / NTE * 100).toFixed(2) + "% of decisions", px, y0 + 126);
-    ctx.fillText("landed the other way", px, y0 + 143);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText(flips.toLocaleString() + " of " + NTE.toLocaleString() + " requests", px, y0 + 161);
-
-    // ── panel 3: flip rate against serving batch size ──
-    const y1 = y0 + h1 + 46, h2 = H - y1 - 30, w2 = W - pad - 24;
-    ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, y1, w2, h2);
-    const fmax = Math.max(...sweep.map((s) => s.flip), 0.02);
-    const bw = w2 / sweep.length;
-    sweep.forEach((s, i) => {
-      const hgt = (s.flip / fmax) * (h2 - 16);
-      const x = pad + i * bw + bw * 0.22;
-      const on = s.bs === batch;
-      ctx.fillStyle = on ? "rgba(248,113,113,0.6)" : "rgba(192,132,252,0.35)";
-      ctx.fillRect(x, y1 + h2 - hgt, bw * 0.56, hgt);
-      ctx.strokeStyle = on ? "#f87171" : "#c084fc"; ctx.lineWidth = 1.2;
-      ctx.strokeRect(x, y1 + h2 - hgt, bw * 0.56, hgt);
-      ctx.fillStyle = on ? "#f87171" : "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText((s.flip * 100).toFixed(1) + "%", x - 2, y1 + h2 - hgt - 4);
-      ctx.fillStyle = "#64748b";
-      ctx.fillText(String(s.bs), x + 2, y1 + h2 + 13);
-    });
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("flip rate vs serving batch size  ->  smaller batches are WORSE", pad, y1 - 6);
-  }, [bIdx, drift, mode]);
-
-  const stage = (
-    <canvas ref={cvRef} width={W} height={H}
-      style={{ width: "100%", maxWidth: W * 1.3, borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-  );
-
+  const stage = <canvas ref={cvRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
-    <>
-      <SegmentedControl label="// SERVING CODE" value={mode} onChange={setMode}
-        options={[{ value: "bug", label: "REFIT THE SCALER" }, { value: "fixed", label: "LOAD IT FROM TRAINING" }]}
-        help="The bug is one line: calling fit_transform at serving time instead of transform. It is the single most common train/serve skew and it never raises an exception." />
-      <Slider label="SERVING BATCH SIZE" min={0} max={BATCHES.length - 1} step={1} value={bIdx} onChange={setBIdx}
-        suffix={" -> " + BATCHES[bIdx]}
-        help="How many requests the scaler is refitted over. A load test batches thousands and sees almost nothing; production traffic arrives a few rows at a time, which is the worst case." />
-      <Slider label="DISTRIBUTION DRIFT" min={0} max={1.5} step={0.05} value={drift} onChange={setDrift}
-        help="Shifts serving traffic away from the training distribution. The refit scaler ABSORBS the shift instead of exposing it, so a genuine drift becomes invisible as well as harmful." />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
-        <StatReadout label="OFFLINE ROC-AUC" value={aucC.toFixed(4)} accent="#60a5fa" />
-        <StatReadout label="SERVED ROC-AUC" value={aucS.toFixed(4)} accent={Math.abs(aucC - aucS) < 0.005 ? "#34d399" : "#f87171"} />
-        <StatReadout label="OFFLINE ACCURACY" value={accC.toFixed(4)} accent="#60a5fa" />
-        <StatReadout label="SERVED ACCURACY" value={accS.toFixed(4)} accent={Math.abs(accC - accS) < 0.005 ? "#34d399" : "#f87171"} />
-        <StatReadout label="DECISIONS FLIPPED" value={(flips / NTE * 100).toFixed(2) + "%"} accent={flips ? "#f87171" : "#34d399"} />
-        <StatReadout label="REQUESTS AFFECTED" value={flips.toLocaleString()} accent="#f87171" />
+    <ControlGroup>
+      <SegmentedControl label="// IN REAL USE, THE SCALER IS" value={mode} onChange={setMode} options={[{ value: "bug", label: "Computed again" }, { value: "fixed", label: "Loaded from training" }]} help="In code: fit_transform instead of transform. No error message appears." />
+      <Slider label="// REQUESTS PER GROUP" min={0} max={BATCHES.length - 1} step={1} value={bIdx} onChange={setBIdx} help={`Now ${BATCHES[bIdx].toLocaleString("en-US")}. A load test sends thousands at once. Real requests arrive a few at a time.`} />
+      <Slider label="// THE WORLD HAS SHIFTED BY" min={0} max={1.5} step={0.05} value={drift} onChange={setDrift} tone="violet" help="Moves all inputs away from those of the training." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="ROC-AUC IN THE TEST" value={data.auc.toFixed(3)} accent={BLUE} />
+        <StatReadout label="ROC-AUC IN REAL USE" value={aucS.toFixed(3)} accent={Math.abs(data.auc - aucS) < 0.005 ? GREEN : RED} />
+        <StatReadout label="RIGHT IN THE TEST" value={(data.acc * 100).toFixed(1) + "%"} accent={BLUE} />
+        <StatReadout label="RIGHT IN REAL USE" value={(accS * 100).toFixed(1) + "%"} accent={Math.abs(data.acc - accS) < 0.005 ? GREEN : RED} />
+        <StatReadout label="DECISIONS CHANGED" value={(flips / NTE * 100).toFixed(1) + "%"} accent={flips ? RED : GREEN} />
+        <StatReadout label="PEOPLE AFFECTED" value={flips.toLocaleString("en-US")} accent={flips ? RED : GREEN} />
       </div>
-    </>
+      <Legend items={[{ color: BLUE, label: "same decision" }, { color: RED, label: "different decision" }]} />
+    </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        The model is correct. The weights are correct. The bug is one line in the
-        serving path: the scaler is <em>refitted</em> on each incoming batch instead of
-        being loaded from training. Every feature is still standardised, every value
-        still looks reasonable, and nothing throws. The model is simply being asked
-        about a different set of numbers than the one it was fitted on.
-      </DemoP>
-      <DemoP>
-        Leave SERVING BATCH SIZE at 8000 and read the table:
+        The model is right, and the weights are right. The mistake is one line in the program
+        that uses them. The inputs are scaled with the average of the <b>current group</b>{" "}
+        instead of the average from <b>training</b>. Nothing crashes, and all values look
+        reasonable.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          <strong>ROC-AUC 0.8727 offline against 0.8726 served. Accuracy 0.7926
-          against 0.7924.</strong> Every aggregate a dashboard shows is unchanged to
-          three decimals, so the offline check passes.
+          With large groups, both averages are nearly the same. The usual numbers{" "}
+          <b>do not change</b>, so the test passes.
         </DemoLI>
         <DemoLI>
-          Meanwhile the scatter is dotted with red.{" "}
-          <strong>0.25% of decisions landed the other way</strong>, which is 20
-          requests approved or declined on the wrong side of the threshold.
+          Still, single people get the <b>opposite</b> decision. An average over 8,000 requests
+          cannot show that.
         </DemoLI>
         <DemoLI>
-          An average over 8,000 rows cannot see 20 of them move. A metric that averages
-          is the wrong instrument for a defect that is concentrated.
+          The smaller the group, the worse it gets. Real requests come a few at a time, and that
+          is the <b>worst</b> case.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Flip SERVING CODE to <strong>LOAD IT FROM TRAINING</strong> and the flip rate
-        goes to exactly 0.00%, the control that says the difference really is this one
-        line. Now drag the batch size down. The damage scales{" "}
-        <strong>inversely</strong> with it: 0.64% at 2,000, 1.55% at 500, 4.55% at 50,
-        and <strong>13.03% at 8</strong>, because a scaler fitted on eight rows is
-        mostly noise. That direction is the trap. A load test hammers the service in
-        large batches and sees nothing, while real traffic arrives a handful of rows at
-        a time and is the worst case.
-      </DemoP>
-      <DemoP>
-        Then push <strong>DISTRIBUTION DRIFT</strong> to 1.5, which is where this stops
-        being subtle and starts being instructive. Served ROC-AUC reads{" "}
-        <strong>0.8797</strong> against an offline <strong>0.8798</strong>, unchanged
-        to four decimals, while accuracy collapses from{" "}
-        <strong>0.8376 to 0.6164</strong> and <strong>41.35%</strong> of decisions
-        flip. AUC is threshold-free. It asks only whether the scores are in the right
-        order, and refitting a scaler preserves the order almost perfectly while moving
-        every score's level. So the one metric most teams lead with is{" "}
-        <em>structurally incapable</em> of seeing this failure, and the refit scaler
-        additionally <em>absorbs</em> the shift, so a drift monitor watching
-        standardised features reports nothing either.
+        So compare not only averages, but <b>single scores</b>: send the same request through
+        both programs, and the numbers must be identical. Better still, save the scaler together
+        with the model, so that there is only one program.
       </DemoP>
     </>
   );
@@ -273,8 +150,9 @@ function SkewDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Train/Serve Skew"
-      subtitle="Refit the scaler at serving time: AUC and accuracy do not move, and hundreds of decisions land the other way."
+      subtitle="One wrong line in the live program: the averages look fine, and hundreds of people get the opposite answer."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/mlops/model-serving/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -282,5 +160,28 @@ function SkewDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each dot is one request. To the right is its score in the test, upward its score in real use. On the diagonal both are the same. Red dots crossed the 50% line, so the decision is the opposite. Below: how many decisions change for each size of the group.",
+  tries: [
+    { ask: "Would you notice it on the dashboard?",
+      set: { "// IN REAL USE, THE SCALER IS": "Computed again", "// REQUESTS PER GROUP": 3 }, do: [], after: 900, check: ["PEOPLE AFFECTED > 100"],
+      see: "All three averages look fine. Still, 205 of 8,000 people get the opposite answer.",
+      why: "Mistakes in both directions cancel out in an average. The right share even rises a little, by chance." },
+    { ask: "What if requests come a few at a time?",
+      set: { "// IN REAL USE, THE SCALER IS": "Computed again", "// REQUESTS PER GROUP": 0 }, do: [], after: 900, check: ["DECISIONS CHANGED > 10"],
+      see: "13% of all decisions change. Now the averages move too.",
+      why: "The average of 8 requests is very uncertain. Whoever comes in a group with high values looks small, and the other way round." },
+    { ask: "And what happens when the world shifts?",
+      set: { "// IN REAL USE, THE SCALER IS": "Computed again", "// REQUESTS PER GROUP": 3, "// THE WORLD HAS SHIFTED BY": 1.5 }, do: [], after: 900, check: ["DECISIONS CHANGED > 35", "RIGHT IN REAL USE < 70"],
+      see: "About 41% of the decisions are different, but ROC-AUC does not move.",
+      why: "Every group is moved back to the center, so the shift becomes invisible to the model. ROC-AUC sees only the order, and the order stays the same." },
+  ],
+  math: [String.raw`z = \frac{x - \mu_{\text{train}}}{\sigma_{\text{train}}} \quad\text{not}\quad z = \frac{x - \mu_{\text{batch}}}{\sigma_{\text{batch}}}`, "μ and σ belong to the model, just like the weights. They are measured once in training, saved, and used unchanged for every later request."],
+  trap: "Testing the live program with one huge batch. With 8,000 requests at once, only 20 decisions change. The mistake shows up later, when single users arrive.",
+  say: "Training-serving skew means that the features are computed differently in production than in training. I prevent it by shipping the preprocessing together with the model as one artifact. And I detect it by replaying logged requests through both paths and comparing the scores one by one, not only the metrics.",
+};
 
 window.mountDemo(<SkewDemo />);

@@ -150,7 +150,8 @@ function SegmentedControl({ label, options, value, onChange, tone = "blue", help
 }
 
 // ─── Toggle ───────────────────────────────────────────────────
-function Toggle({ label, checked, onChange, tone = "blue", help }) {
+// `value` and `checked` mean the same. Reading only one of them left switches that could never be turned off.
+function Toggle({ label, value, checked = value, onChange, tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
   useControl({ kind: "toggle", label: __textOf(label), value: !!checked, set: onChange });
   const { tip, note } = useHelp(help, label);
