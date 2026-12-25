@@ -5,122 +5,104 @@
 // avoid over-amplifying noise. Real histogram -> CDF -> remap; the before/after
 // images, histograms, and the transfer curve are all computed from the pixels.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle,
 } = window;
 
-const W = 540, H = 380, IW = 64, IH = 44, BINS = 64;
+const W = 720, H = 440, IW = 72, IH = 45, BINS = 64;
 function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function gauss(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const clamp = (v) => Math.max(0, Math.min(1, v)), binOf = (v) => Math.floor(clamp(v) * (BINS - 1));
 
-function makeImage(seed, contrast) {
+// A few soft shapes, squeezed into a narrow band of grays. In the "shadow" scene a narrow strip on the right is much darker.
+function makeImage(seed, contrast, scene) {
   const rng = mulberry32(seed), img = Array.from({ length: IH }, () => new Array(IW).fill(0));
-  const blobs = Array.from({ length: 4 }, () => ({ cx: rng() * IW, cy: rng() * IH, r: 8 + rng() * 14, a: 0.3 + rng() * 0.7 }));
+  const blobs = Array.from({ length: 7 }, (_, i) => ({ cx: (i + 0.5) * IW / 7, cy: 8 + rng() * (IH - 16), r: 4 + rng() * 5, a: (i % 2 ? -1 : 1) * (0.5 + rng() * 0.5) }));
+  let lo = Infinity, hi = -Infinity;
+  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { let v = 0; for (const b of blobs) v += b.a * Math.exp(-((((x - b.cx) ** 2 + (y - b.cy) ** 2) / (2 * b.r * b.r)) ** 2)); img[y][x] = v; lo = Math.min(lo, v); hi = Math.max(hi, v); }
   for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) {
-    let v = 0.35 + 0.3 * (x / IW); // gentle gradient
-    for (const b of blobs) v += b.a * Math.exp(-((x - b.cx) ** 2 + (y - b.cy) ** 2) / (2 * b.r * b.r));
-    v += gauss(rng) * 0.03;
-    img[y][x] = v;
+    const n = (img[y][x] - lo) / (hi - lo) - 0.5;
+    img[y][x] = scene === "shadow" ? (x < IW * 0.75 ? 0.72 : 0.16) + n * contrast * 0.6 : 0.5 + n * contrast;
+    img[y][x] = clamp(img[y][x] + gauss(rng) * 0.01);
   }
-  // normalize to [0,1] then compress to a narrow band = low contrast
-  let lo = Infinity, hi = -Infinity; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { lo = Math.min(lo, img[y][x]); hi = Math.max(hi, img[y][x]); }
-  const mid = 0.5, span = contrast; // contrast in (0,1]; smaller = more washed out
-  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { const n = (img[y][x] - lo) / (hi - lo + 1e-9); img[y][x] = mid + (n - 0.5) * span; }
   return img;
 }
 
-function equalize(img, clipFrac) {
-  const hist = new Array(BINS).fill(0), N = IW * IH;
-  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { let b = Math.floor(Math.max(0, Math.min(1, img[y][x])) * (BINS - 1)); hist[b]++; }
-  // CLAHE-style clip + redistribute
-  let clipped = hist.slice();
-  if (clipFrac < 1) {
-    const limit = Math.max(1, clipFrac * N / BINS * 8); let excess = 0;
-    for (let i = 0; i < BINS; i++) { if (clipped[i] > limit) { excess += clipped[i] - limit; clipped[i] = limit; } }
-    const add = excess / BINS; for (let i = 0; i < BINS; i++) clipped[i] += add;
-  }
-  // CDF transfer
-  const cdf = new Array(BINS).fill(0); let acc = 0; const tot = clipped.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < BINS; i++) { acc += clipped[i]; cdf[i] = acc / tot; }
-  const out = img.map(row => row.map(v => { const b = Math.floor(Math.max(0, Math.min(1, v)) * (BINS - 1)); return cdf[b]; }));
-  // output histogram
-  const oHist = new Array(BINS).fill(0); for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) oHist[Math.floor(Math.max(0, Math.min(1, out[y][x])) * (BINS - 1))]++;
-  return { out, hist, oHist, cdf };
+// The transfer curve of one rectangle: its histogram, clipped if asked, then summed up.
+function curveOf(img, x0, y0, x1, y1, clip) {
+  const h = new Array(BINS).fill(0); let n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { h[binOf(img[y][x])]++; n++; }
+  if (clip < 1) { const limit = Math.max(1, clip * n / 8); let extra = 0; for (let i = 0; i < BINS; i++) if (h[i] > limit) { extra += h[i] - limit; h[i] = limit; } for (let i = 0; i < BINS; i++) h[i] += extra / BINS; }
+  let acc = 0; return h.map((v) => (acc += v) / n);
 }
-function stdev(img) { let m = 0, n = IW * IH; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) m += img[y][x]; m /= n; let s = 0; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) s += (img[y][x] - m) ** 2; return Math.sqrt(s / n); }
+function equalize(img, clip, local) {
+  if (!local) { const cdf = curveOf(img, 0, 0, IW, IH, clip); return { out: img.map((r) => r.map((v) => cdf[binOf(v)])), cdf }; }
+  // CLAHE: one curve per tile, blended between the four nearest tile centers so no seams appear
+  const nx = 6, ny = 3, tw = IW / nx, th = IH / ny, t = Array.from({ length: ny }, (_, j) => Array.from({ length: nx }, (_, i) => curveOf(img, i * tw, j * th, (i + 1) * tw, (j + 1) * th, clip)));
+  const out = img.map((row, y) => row.map((v, x) => {
+    const u = Math.max(0, Math.min(nx - 1, (x + 0.5) / tw - 0.5)), w = Math.max(0, Math.min(ny - 1, (y + 0.5) / th - 0.5)), i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(w)), a = u - i, b = w - j, q = binOf(v);
+    return (t[j][i][q] * (1 - a) + t[j][i + 1][q] * a) * (1 - b) + (t[j + 1][i][q] * (1 - a) + t[j + 1][i + 1][q] * a) * b;
+  }));
+  return { out, cdf: null };
+}
+const histOf = (img) => { const h = new Array(BINS).fill(0); for (const r of img) for (const v of r) h[binOf(v)]++; return h; };
+// average contrast inside small patches, so a bright half next to a dark half does not count as detail
+function detail(img, from = 0) { let s = 0, n = 0; for (let y = 0; y < IH; y += 9) for (let x = from; x < IW; x += 9) { const p = []; for (let j = y; j < y + 9; j++) for (let i = x; i < x + 9; i++) p.push(img[j][i]); const m = p.reduce((a, b) => a + b, 0) / p.length; s += Math.sqrt(p.reduce((a, b) => a + (b - m) ** 2, 0) / p.length); n++; } return s / n; }
+// pixel-to-pixel jitter that is left after removing the local slope: mostly noise
+function grain(img) { const d = []; for (let y = 0; y < IH; y++) for (let x = 1; x < IW - 1; x++) d.push(Math.abs(img[y][x] - (img[y][x - 1] + img[y][x + 1]) / 2)); d.sort((a, b) => a - b); return d[d.length >> 1]; }
 
 function HistogramEqualizationDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [contrast, setContrast] = _useState(0.35);
+  const [scene, setScene] = _useState("flat");
+  const [contrast, setContrast] = _useState(0.3);
   const [clip, setClip] = _useState(1);
+  const [local, setLocal] = _useState(false);
   const [seed, setSeed] = _useState(3);
-  const [, setTick] = _useState(0);
-  const metricRef = _useRef({ before: 0, after: 0 });
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const img = makeImage(seed, contrast), { out, hist, oHist, cdf } = equalize(img, clip);
-    metricRef.current = { before: stdev(img), after: stdev(out) };
-    const px = 3.4, py = 3.4, ax = 30, ay = 46, bx = 290, by = 46;
-    const panel = (ox, oy, grid, title) => {
-      ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(title, ox, oy - 8);
-      for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) { const g = Math.round(Math.max(0, Math.min(1, grid[y][x])) * 255); ctx.fillStyle = `rgb(${g},${g},${g})`; ctx.fillRect(ox + x * px, oy + y * py, px + 0.5, py + 0.5); }
-      ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ox, oy, IW * px, IH * py);
-    };
-    panel(ax, ay, img, "BEFORE (low contrast)");
-    panel(bx, by, out, "AFTER (equalized)");
-    // histograms + transfer curve
-    const hx = 30, hy = 230, hw = 230, hh = 110;
-    const drawHist = (h, col, ox, label) => {
-      const mx = Math.max(...h);
-      ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, ox, hy - 6);
-      ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ox, hy, hw, hh);
-      ctx.fillStyle = col; for (let i = 0; i < BINS; i++) { const bh = (h[i] / mx) * (hh - 4); ctx.fillRect(ox + i * (hw / BINS), hy + hh - bh, hw / BINS - 0.5, bh); }
-    };
-    drawHist(hist, "rgba(96,165,250,0.7)", hx, "histogram BEFORE");
-    drawHist(oHist, "rgba(168,85,247,0.7)", 290, "histogram AFTER (flatter)");
-    // CDF transfer curve overlaid on the AFTER histogram box
-    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
-    for (let i = 0; i < BINS; i++) { const cx = 290 + i * (hw / BINS), cy = hy + hh - cdf[i] * (hh - 4); i ? ctx.lineTo(cx, cy) : ctx.moveTo(cx, cy); }
-    ctx.stroke();
-    ctx.fillStyle = "rgba(52,211,153,0.7)"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("CDF = transfer curve", 290 + hw - 96, hy + 12);
-  }
+  const { img, out, cdf, m } = _useMemo(() => {
+    const img = makeImage(seed, contrast, scene), { out, cdf } = equalize(img, clip, local);
+    return { img, out, cdf, m: { before: detail(img), after: detail(out), dark: detail(out, IW * 0.75), noise: grain(out) / Math.max(1e-4, grain(img)) } };
+  }, [seed, contrast, scene, clip, local]);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-  }, []);
-  _useEffect(() => { setTick(v => v + 1); draw(); }, [contrast, clip, seed]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const pw = 348, ph = pw * IH / IW, x2 = W - pw;
+    const panel = (ox, grid, title) => {
+      ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(title, ox, 10);
+      const off = document.createElement("canvas"); off.width = IW; off.height = IH; window.paintPixels(off.getContext("2d"), IW, IH, 1, (i) => clamp(grid[(i / IW) | 0][i % IW]) * 255);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(off, ox, 18, pw, ph);
+    };
+    panel(0, img, "BEFORE"); panel(x2, out, local ? "AFTER, EACH REGION ON ITS OWN" : "AFTER, ONE CURVE FOR ALL PIXELS");
+    const top = 18 + ph + 26, bot = H - 26;
+    const bars = (ox, h, col, title) => {
+      ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(title, ox, top - 8);
+      const a = window.drawAxes(ctx, [ox + 16, top, ox + pw - 16, bot], { x: [0, 1], xTicks: [0, 0.5, 1], xFmt: (v) => (v === 0 ? "black" : v === 1 ? "white" : "gray") }), mx = Math.max(...h);
+      ctx.fillStyle = col; h.forEach((v, i) => { const x = a.sx(i / BINS); ctx.fillRect(x, bot - (v / mx) * (bot - top - 4), (pw - 32) / BINS - 0.6, (v / mx) * (bot - top - 4)); });
+      return a;
+    };
+    const a = bars(0, histOf(img), "rgba(96,165,250,0.75)", "HOW MANY PIXELS HAVE EACH GRAY, BEFORE"); bars(x2, histOf(out), "rgba(168,85,247,0.8)", "AFTER");
+    if (cdf) { ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); cdf.forEach((v, i) => ctx.lineTo(a.sx((i + 0.5) / BINS), bot - v * (bot - top - 4))); ctx.stroke(); }
+  }, [img, out, cdf, local]);
 
-  const m = metricRef.current;
   const stage = (<canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />);
 
   const controls = (
     <ControlGroup>
-      <Slider label="// SOURCE CONTRAST" min={0.12} max={0.9} step={0.02} value={contrast} onChange={setContrast}
-        help="How washed-out the input is - the width of the band the source intensities are squeezed into. Lower = flatter, grayer image and a more dramatic equalization." />
-      <Slider label="// CLIP LIMIT" min={0.2} max={1} step={0.05} value={clip} onChange={setClip}
-        help="Contrast-limited equalization (CLAHE): clip tall histogram bins before building the CDF and spread the excess evenly. 1 = plain global equalization; lower clips harder, which avoids over-amplifying noise in flat regions." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
-        <DemoButton onClick={() => { setContrast(0.35); setClip(1); }}>RESET</DemoButton>
-      </div>
+      <SegmentedControl label="// PICTURE" value={scene} onChange={setScene} options={[{ value: "flat", label: "Washed out" }, { value: "shadow", label: "Partly in shadow" }]} />
+      <Slider label="// SOURCE CONTRAST" min={0.02} max={0.9} step={0.02} value={contrast} onChange={setContrast}
+        help="How wide the band of grays is. At 0.02 there is almost only noise left." />
+      <Toggle label="// LOCAL REGIONS" value={local} onChange={setLocal}
+        help="Give every region of the picture its own curve and blend between them. Together with the clip limit this is CLAHE." />
+      <Slider label="// CLIP LIMIT" min={0.1} max={1} step={0.05} value={clip} onChange={setClip} tone="violet"
+        help="Cuts off tall bars before the curve is built, so it can never get too steep. 1 means no limit." />
+      <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW PICTURE</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="CONTRAST BEFORE" value={m.before.toFixed(3)} accent="#60a5fa" />
-        <StatReadout label="CONTRAST AFTER" value={m.after.toFixed(3)} accent="#a855f7" />
+        <StatReadout label="DETAIL BEFORE" value={m.before.toFixed(3)} accent="#60a5fa" />
+        <StatReadout label="DETAIL AFTER" value={m.after.toFixed(3)} accent="#a855f7" />
+        <StatReadout label="DETAIL IN THE RIGHT QUARTER" value={m.dark.toFixed(3)} accent="#34d399" />
+        <StatReadout label="NOISE AMPLIFIED" value={m.noise.toFixed(1) + "×"} accent="#fbbf24" />
       </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "histogram before" },
-        { color: "#a855f7", label: "histogram after" },
-        { color: "#34d399", label: "CDF transfer curve" },
-      ]} />
+      <Legend items={[{ color: "#60a5fa", label: "pixels before" }, { color: "#a855f7", label: "pixels after" }, { color: "#34d399", label: "the curve: old gray to new gray" }]} />
     </ControlGroup>
   );
 
@@ -143,15 +125,15 @@ function HistogramEqualizationDemo() {
           out roughly <b>flat</b>, using the full range.
         </DemoLI>
         <DemoLI>
-          Drop <b>source contrast</b> to see a grayer input dramatically revived,
-          with the after-histogram spreading to fill the axis.
+          A picture with little contrast gains most, because its histogram leaves most
+          of the range unused.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Plain global equalization can over-amplify noise in flat areas, so lower the{" "}
-        <b>clip limit</b> to apply <b>CLAHE</b>. It caps how tall any histogram bin
-        can get before equalizing, trading a bit of contrast for a cleaner, less
-        noisy result.
+        Two problems remain, and <b>CLAHE</b> solves both. It works on small{" "}
+        <b>regions</b>, so a dark corner gets its own curve. And it{" "}
+        <b>clips</b> tall bars first, which limits how steep the curve can get and so
+        how much noise is amplified.
       </DemoP>
     </>
   );
@@ -180,8 +162,9 @@ function HistogramEqualizationDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Histogram Equalization"
-      subtitle="Push a washed-out image's tones through its own CDF to spread the contrast - plus CLAHE clipping to tame noise."
+      subtitle="Stretch the grays that many pixels share. Hidden detail appears, and so does hidden noise."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -189,5 +172,28 @@ function HistogramEqualizationDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the picture before and after. Bottom: how many pixels have each gray. The green curve translates old grays into new ones. Where it is steep, contrast grows.",
+  tries: [
+    { ask: "Look at the washed-out picture. What does the curve do to it?",
+      set: { "// PICTURE": "Washed out", "// SOURCE CONTRAST": 0.3 }, do: [], after: 300, check: ["DETAIL AFTER > 0.1"],
+      see: "Shapes appear that you could hardly see before. Detail grows about five times.",
+      why: "The curve is the running total of the histogram. Grays that many pixels share are pulled apart, and unused grays cost nothing." },
+    { ask: "What if there is nothing to see? Set the contrast to 0.02.",
+      set: { "// PICTURE": "Washed out", "// SOURCE CONTRAST": 0.02 }, do: [], after: 300, check: ["NOISE AMPLIFIED > 15"],
+      see: "The result is strong grain, about 25 times the original noise.",
+      why: "The method cannot tell noise from detail. Now lower the clip limit to 0.2: the curve may no longer get that steep, and the grain shrinks to about a tenth." },
+    { ask: "A picture with a shadow on the right. Compare one curve with local regions.",
+      set: { "// PICTURE": "Partly in shadow", "// SOURCE CONTRAST": 0.3, "// LOCAL REGIONS": true }, do: [], after: 300, check: ["DETAIL IN THE RIGHT QUARTER > 0.1"],
+      see: "With local regions the shadow shows as much detail as the rest. With a single curve it stays almost black.",
+      why: "A single curve gives the range to the majority, here the bright part. Local curves let every region use the full range." },
+  ],
+  math: [String.raw`T(v)=\frac{1}{N}\sum_{u\le v}h(u)`, "The new gray is the share of pixels that are as dark or darker. It sends any distribution to a nearly flat one."],
+  trap: "Equalizing the three color channels separately. That changes the colors. Convert to a space with a lightness channel, such as LAB, and equalize only that.",
+  say: "Histogram equalization maps each gray value through the image's own cumulative distribution. It has no parameters, but amplifies noise and ignores local differences. CLAHE does it per tile with a clip limit and blends the tiles. I use it for medical images and bad lighting, and I apply the same step in training and in production.",
+};
 
 window.mountDemo(<HistogramEqualizationDemo />);

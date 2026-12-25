@@ -7,21 +7,24 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, ControlGroup, Legend,
 } = window;
 
-const W = 176, H = 136, SCALE = 2.1, BGV = 0; // background marker label = 0
+const W = 176, H = 136;
 
 // deterministic RNG
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // build a foreground mask = union of several overlapping disks
-function buildScene(seed) {
+function buildScene(seed, overlap) {
   const rand = rng(seed * 2654435761 + 11);
-  const n = 4 + Math.floor(rand() * 3);   // 4..6 blobs
-  const disks = [];
-  for (let i = 0; i < n; i++) {
-    disks.push({ cx: 34 + rand() * (W - 68), cy: 30 + rand() * (H - 60), r: 17 + rand() * 12 });
+  // objects touch or overlap a little, but never sit inside each other
+  const n = 5 + Math.floor(rand() * 3), disks = [];
+  for (let t = 0; disks.length < n && t < 4000; t++) {
+    const d = { cx: 26 + rand() * (W - 52), cy: 24 + rand() * (H - 48), r: 14 + rand() * 9 };
+    const gap = disks.map((q) => Math.hypot(q.cx - d.cx, q.cy - d.cy) / (q.r + d.r));
+    const want = 1 - overlap / 100;
+    if (gap.every((g) => g > want - 0.04) && (!disks.length || gap.some((g) => g < want + 0.06))) disks.push(d);
   }
   const mask = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -97,7 +100,7 @@ function watershed(mask, blurPasses) {
   }
   // label connected seed components (8-conn) -> basin ids 1..k ; background = 0
   const labels = new Int16Array(W * H).fill(-1);   // -1 unlabeled, -2 watershed, >=0 basin
-  for (let i = 0; i < W * H; i++) if (!mask[i]) labels[i] = 0; // background basin
+  for (let i = 0; i < W * H; i++) if (!mask[i]) labels[i] = -3; // outside: never flooded, so every line is a cut between objects
   let next = 1;
   const stack = [];
   for (let p = 0; p < W * H; p++) {
@@ -140,114 +143,61 @@ function watershed(mask, blurPasses) {
   }
   // distinct hue per basin (background stays neutral)
   const hues = []; for (let i = 0; i <= basins; i++) hues.push((i * 67) % 360);
-  return { mask, D, Ds, isSeed, labels, order, basins, hues };
+  // what a plain connected-component count would say
+  const seen = new Uint8Array(W * H); let blobs = 0;
+  for (let i = 0; i < W * H; i++) { if (!mask[i] || seen[i]) continue; blobs++; const st = [i]; seen[i] = 1; while (st.length) { const q = st.pop(), x = q % W; for (const r of [x ? q - 1 : -1, x < W - 1 ? q + 1 : -1, q - W, q + W]) if (r >= 0 && r < W * H && mask[r] && !seen[r]) { seen[r] = 1; st.push(r); } } }
+  return { mask, D, Ds, isSeed, labels, order, basins, hues, blobs };
 }
 
-function hsl(h, s, l) { return `hsl(${h},${s}%,${l}%)`; }
-
 function WatershedDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-
+  const cvRef = _useRef(null), distRef = _useRef(null);
   const [seed, setSeed] = _useState(3);
-  const [blur, setBlur] = _useState(2);
-  const [view, setView] = _useState("regions");
+  const [blur, setBlur] = _useState(3);
+  const [overlap, setOverlap] = _useState(20);
   const [playing, setPlaying] = _useState(true);
-
-  const scene = _useMemo(() => buildScene(seed), [seed]);
+  const scene = _useMemo(() => buildScene(seed, overlap), [seed, overlap]);
   const ws = _useMemo(() => watershed(scene.mask, blur), [scene, blur]);
-
-  // animation pointer through the flood order
   const progRef = _useRef(0);
   const [done, setDone] = _useState(false);
-  _useEffect(() => { progRef.current = 0; setDone(false); }, [ws, view]);
+  _useEffect(() => { progRef.current = 0; setDone(false); }, [ws]);
+
+  // the landscape that gets flooded
+  _useEffect(() => {
+    const { mask, Ds, isSeed } = ws; let dmax = 1e-6; for (const v of Ds) if (v > dmax) dmax = v;
+    window.paintPixels(distRef.current.getContext("2d"), W, H, 2, (p) => { if (isSeed[p]) return [251, 191, 36]; if (!mask[p]) return [5, 6, 14]; const t = Ds[p] / dmax, band = Math.floor(t * 9) % 2 ? 1 : 0.8; return [(40 + 120 * t) * band, (60 + 120 * t) * band, (120 + 130 * t) * band]; });
+  }, [ws]);
 
   _useEffect(() => {
-    const ctx = cvRef.current.getContext("2d");
-    let raf;
-    const { mask, D, Ds, isSeed, labels, order, hues } = ws;
-    let dmax = 1e-6; for (let i = 0; i < W * H; i++) if (D[i] > dmax) dmax = D[i];
+    const ctx = cvRef.current.getContext("2d"), { mask, isSeed, labels, order, hues } = ws, col = hues.map((h) => parseHsl(`hsl(${h},70%,52%)`)); let raf, before = null;
+    const paint = () => { const shown = new Uint8Array(W * H); for (let k = 0; k < Math.min(progRef.current, order.length); k++) shown[order[k]] = 1; window.paintPixels(ctx, W, H, 2, (p) => (!mask[p] ? [5, 6, 14] : isSeed[p] ? [255, 255, 255] : shown[p] ? (labels[p] === -2 ? [235, 240, 255] : col[labels[p]] || [40, 44, 60]) : [40, 44, 60])); };
+    const frame = (t) => { const n = before == null ? 0 : Math.round((t - before) / 3000 * order.length); before = t; if (playing && progRef.current < order.length && n) { progRef.current += n; paint(); if (progRef.current >= order.length) setDone(true); } raf = requestAnimationFrame(frame); };
+    paint(); raf = requestAnimationFrame(frame); return () => cancelAnimationFrame(raf);
+  }, [ws, playing]);
 
-    function paint() {
-      const im = ctx.createImageData(W, H); const d = im.data;
-      const prog = progRef.current;
-      for (let p = 0; p < W * H; p++) {
-        let r = 5, g = 6, b = 14;
-        if (view === "blobs") {
-          const v = mask[p] ? 200 : 18; r = g = b = v;
-        } else if (view === "distance") {
-          if (mask[p]) { const t = Ds[p] / (dmax + 1e-6); const c = `hsl(${260 - t * 200},80%,${20 + t * 45}%)`; [r, g, b] = parseHsl(c); }
-          else { r = 5; g = 6; b = 14; }
-        } else { // regions: dim blob backdrop, reveal assigned pixels up to prog
-          if (mask[p]) { r = 26; g = 28; b = 38; }
-          const lab = labels[p];
-          // seeds (>=1) always visible; flood pixels appear once revealed
-          // (we reveal by replaying `order`, so check a revealed flag below)
-        }
-        d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b; d[p * 4 + 3] = 255;
-      }
-      if (view === "regions") {
-        // seeds first (so basins are visible before flooding fills)
-        for (let p = 0; p < W * H; p++) {
-          const lab = labels[p];
-          // only the seeds: `labels` holds the FINAL flood, so painting every label here
-          // showed the finished answer on frame one and left nothing to animate
-          if (isSeed[p] && lab >= 1) paintLab(d, p, hues[lab], 65);
-        }
-        const lim = Math.min(prog, order.length);
-        for (let k = 0; k < lim; k++) {
-          const p = order[k]; const lab = labels[p];
-          if (lab === -2) { d[p * 4] = 235; d[p * 4 + 1] = 240; d[p * 4 + 2] = 255; }
-          else if (lab >= 1) paintLab(d, p, hues[lab], 45);
-          else if (lab === 0) { d[p * 4] = 14; d[p * 4 + 1] = 16; d[p * 4 + 2] = 24; }
-        }
-        // always draw the final watershed lines once done for crispness
-        if (prog >= order.length) {
-          for (let p = 0; p < W * H; p++) if (labels[p] === -2) { d[p * 4] = 235; d[p * 4 + 1] = 240; d[p * 4 + 2] = 255; }
-        }
-      }
-      ctx.putImageData(im, 0, 0);
-    }
-
-    function frame() {
-      if (view === "regions" && playing && progRef.current < ws.order.length) {
-        progRef.current = Math.min(ws.order.length, progRef.current + Math.max(120, Math.floor(ws.order.length / 90)));
-        if (progRef.current >= ws.order.length && !done) setDone(true);
-      }
-      paint();
-      raf = requestAnimationFrame(frame);
-    }
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [ws, view, playing, done]);
-
-  const regionCount = ws.basins;
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)" }}>
-        {view === "blobs" ? "TOUCHING OBJECTS (binary mask)" : view === "distance" ? "DISTANCE TRANSFORM (flood surface)" : "WATERSHED BASINS + RIDGE LINES"}
-      </span>
-      <canvas ref={cvRef} width={W} height={H}
-        style={{ width: W * (mobile ? 1.5 : SCALE), height: H * (mobile ? 1.5 : SCALE), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
-      <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>
-        {view === "regions" ? "white = watershed line (the cut between touching objects)" : "markers = regional maxima of the distance map"}
-      </span>
-    </div>
-  );
+  const real = scene.disks.length;
+  const verdict = ws.basins === real ? "one marker each" : ws.basins > real ? "cut too often" : "some still joined";
+  const stage = (<window.PixelPanes panes={[
+    { label: "HOW FAR EACH PIXEL IS FROM THE EDGE. PEAKS IN AMBER", ref: distRef, w: W, h: H, k: 2, min: 300 },
+    { label: "FLOODING FROM THE PEAKS", ref: cvRef, w: W, h: H, k: 2, min: 300 },
+  ]} />);
 
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// VIEW" value={view} onChange={setView} tone="violet"
-        options={[{ label: "Regions", value: "regions" }, { label: "Distance", value: "distance" }, { label: "Blobs", value: "blobs" }]}
-        help="Blobs = the binary objects (some overlapping). Distance = the smoothed distance-to-background that becomes the flood surface. Regions = the animated watershed result." />
-      <DemoButton onClick={() => setPlaying(p => !p)} tone="violet" primary>{playing ? "PAUSE" : "PLAY"}</DemoButton>
-      <DemoButton onClick={() => setSeed(s => s + 1)} tone="blue">RESEED SCENE</DemoButton>
-      <Slider label="// SMOOTH (markers)" min={0} max={5} step={1} value={blur} onChange={setBlur} tone="blue"
-        help="Blur applied to the distance map before finding marker peaks. Low = many spurious maxima -> OVER-segmentation (one object split into pieces). High = peaks merge -> UNDER-segmentation (touching objects fused). The sweet spot gives one marker per object." />
-      <StatReadout label="REGIONS FOUND" value={regionCount} accent="var(--violet-lt)" />
-      <StatReadout label="FLOOD" value={done ? "complete" : "rising..."} accent={done ? "var(--blue-lt)" : "var(--violet-lt)"} />
-      <Legend items={[{ label: "basin (one object)", color: "#a855f7" }, { label: "watershed line", color: "#eef2ff" }]} />
+      <Slider label="// OVERLAP" min={5} max={55} step={5} value={overlap} onChange={setOverlap} suffix="%"
+        help="How far neighboring objects reach into each other." />
+      <Slider label="// SMOOTHING" min={0} max={12} step={1} value={blur} onChange={setBlur} tone="blue"
+        help="Blurs the distance map before the peaks are searched. Every peak becomes one region." />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { if (done) { progRef.current = 0; setDone(false); setPlaying(true); } else setPlaying(p => !p); }} tone="violet" primary>{done ? "FLOOD AGAIN" : playing ? "PAUSE" : "PLAY"}</DemoButton>
+        <DemoButton onClick={() => setSeed(s => s + 1)} tone="blue">NEW SCENE</DemoButton>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="REAL OBJECTS" value={real} accent="var(--blue-lt)" />
+        <StatReadout label="COUNTED WITHOUT CUTTING" value={ws.blobs} accent="#94a3b8" />
+        <StatReadout label="COUNTED BY WATERSHED" value={ws.basins} accent={ws.basins === real ? "#34d399" : "#f87171"} />
+        <StatReadout label="RESULT" value={verdict} accent={ws.basins === real ? "#34d399" : "#fbbf24"} />
+      </div>
+      <Legend items={[{ label: "peak, start of a flood", color: "#fbbf24" }, { label: "line where two floods meet", color: "#eef2ff" }]} />
     </ControlGroup>
   );
 
@@ -259,7 +209,7 @@ function WatershedDemo() {
         trick is to flood the <b>distance transform</b> instead: every foreground
         pixel is colored by how far it sits from the background, so the center of
         each object becomes a deep basin and the thin necks where objects touch
-        become high ridges. Switch to the <b>Distance</b> view to see that surface.
+        become high ridges. The left picture shows that surface.
       </DemoP>
       <DemoUL>
         <DemoLI>
@@ -308,8 +258,9 @@ function WatershedDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Watershed Segmentation"
-      subtitle="Separate touching objects by flooding the distance transform from markers and damming where basins meet. The classic marker-controlled watershed."
+      subtitle="Count objects that touch each other: turn the shape into a landscape and flood it from the peaks."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -330,9 +281,28 @@ function parseHsl(str) {
   else if (h < 300) [r, g, b] = [x, 0, c]; else [r, g, b] = [c, 0, x];
   return [Math.round((r + mm) * 255), Math.round((g + mm) * 255), Math.round((b + mm) * 255)];
 }
-function paintLab(d, p, hue, light) {
-  const [r, g, b] = parseHsl(`hsl(${hue},70%,${light}%)`);
-  d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b;
-}
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: every pixel shows how far it is from the edge of the shape, with peaks in amber. Right: water rises from each peak, and a line is drawn where two floods meet.",
+  tries: [
+    { ask: "Run the flood. How many objects would you have counted without it?",
+      set: { "// OVERLAP": 20, "// SMOOTHING": 3 }, do: ["PLAY"], after: 4200, check: ["COUNTED BY WATERSHED = 5", "COUNTED WITHOUT CUTTING = 1"],
+      see: "One connected blob becomes five separate objects.",
+      why: "Where two discs touch there is a narrow neck. It is close to the edge, so the floods reach it last and meet exactly there." },
+    { ask: "Switch the smoothing off.",
+      set: { "// OVERLAP": 20, "// SMOOTHING": 0 }, do: ["PLAY"], after: 4200, check: ["COUNTED BY WATERSHED > 5"],
+      see: "It counts seven. Some objects are cut although they are whole.",
+      why: "Every tiny bump in the distance map counts as a peak and starts its own flood. Too many cuts are the usual problem of this method." },
+    { ask: "Let the objects overlap by 45%.",
+      set: { "// OVERLAP": 45, "// SMOOTHING": 3 }, do: ["PLAY"], after: 4200, check: ["COUNTED BY WATERSHED < 5"],
+      see: "Some neighbors stay joined, whatever smoothing you choose.",
+      why: "There is no neck between them anymore, and so there is only one peak. The outline alone does not contain the answer. You need color, texture or a trained model." },
+  ],
+  math: [String.raw`D(p)=\min_{q\notin\text{object}}\|p-q\|`, "The distance map. Its peaks become the starting points, and the flood runs over −D, from the deepest point up."],
+  trap: "Running it on raw image gradients. Noise then creates hundreds of regions. Always provide markers.",
+  say: "Marker-based watershed separates touching objects. I threshold, compute the distance transform, take its smoothed peaks as markers and flood. Too many markers cut objects apart, too few leave them joined. In practice I often let a network predict the markers or the distance map and keep watershed as the last step.",
+};
 
 window.mountDemo(<WatershedDemo />);

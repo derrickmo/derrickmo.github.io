@@ -4,185 +4,105 @@
 // (forget closes on big inputs, input opens on rising signals, etc.).
 // Shows c_t and h_t evolving over time alongside a heatmap of gate activations.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
 } = window;
 
 const HID = 6;
 const TLEN = 28;
-const W = 460, H = 460;
+const W = 720, H = 452;
 
-// Small random init scaled so gates produce a readable spread.
-function randVec(n, scale = 1) { return Array.from({ length: n }, () => (Math.random() * 2 - 1) * scale); }
-function randMat(m, n, scale = 1) { return Array.from({ length: m }, () => randVec(n, scale)); }
-
-function makeLSTM(seed = 1) {
-  // Deterministic pseudo-random init per seed so the heatmap is reproducible.
+function makeCells(seed, forgetBias) {
+  // Seeded weights, so the same settings always give the same picture.
   let s = seed * 9301 + 49297;
   const rng = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
-  const gen = (m, n) => Array.from({ length: m }, () => Array.from({ length: n }, () => (rng() * 2 - 1)));
+  const gen = (m, n, k = 1) => Array.from({ length: m }, () => Array.from({ length: n }, () => (rng() * 2 - 1) * k));
   const genV = (n, b = 0) => Array.from({ length: n }, () => b + (rng() * 2 - 1) * 0.4);
   return {
-    Wxi: gen(HID, 1), Whi: gen(HID, HID), bi: genV(HID, 0.0),
-    Wxf: gen(HID, 1), Whf: gen(HID, HID), bf: genV(HID, 1.2),  // forget bias positive (Jozefowicz)
-    Wxo: gen(HID, 1), Who: gen(HID, HID), bo: genV(HID, 0.0),
-    Wxc: gen(HID, 1), Whc: gen(HID, HID), bc: genV(HID, 0.0),
+    Wxi: gen(HID, 1), Whi: gen(HID, HID), bi: genV(HID), Wxf: gen(HID, 1), Whf: gen(HID, HID), bf: genV(HID, forgetBias),
+    Wxo: gen(HID, 1), Who: gen(HID, HID), bo: genV(HID), Wxc: gen(HID, 1), Whc: gen(HID, HID), bc: genV(HID),
+    Rx: gen(HID, 1), Rh: gen(HID, HID, 1 / Math.sqrt(HID)), Rb: genV(HID),   // the plain RNN, weights in PyTorch's default range
   };
 }
-
 const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-const tanh = Math.tanh;
+const line = (Wx, x, Wh, h, b) => b.map((bi, r) => bi + Wx[r][0] * x + Wh[r].reduce((a, w, c) => a + w * h[c], 0));
 
-function matVec(M, v) { return M.map(row => row.reduce((s, r, j) => s + r * v[j], 0)); }
-function vadd(a, b) { return a.map((x, i) => x + b[i]); }
-function vAddVec(...arrs) { const n = arrs[0].length; const out = Array(n).fill(0); for (const a of arrs) for (let i = 0; i < n; i++) out[i] += a[i]; return out; }
-function applyVec(v, f) { return v.map(f); }
-function vhad(a, b) { return a.map((x, i) => x * b[i]); }
-
-function runLSTM(model, xs) {
+function runLSTM(m, xs) {
   let h = Array(HID).fill(0), c = Array(HID).fill(0);
-  const out = [];
-  for (let t = 0; t < xs.length; t++) {
-    const x = [xs[t]];
-    const i = applyVec(vAddVec(matVec(model.Wxi, x), matVec(model.Whi, h), model.bi), sigmoid);
-    const f = applyVec(vAddVec(matVec(model.Wxf, x), matVec(model.Whf, h), model.bf), sigmoid);
-    const o = applyVec(vAddVec(matVec(model.Wxo, x), matVec(model.Who, h), model.bo), sigmoid);
-    const g = applyVec(vAddVec(matVec(model.Wxc, x), matVec(model.Whc, h), model.bc), tanh);
-    c = vAddVec(vhad(f, c), vhad(i, g));
-    h = vhad(o, applyVec(c, tanh));
-    out.push({ i, f, o, g, c: c.slice(), h: h.slice() });
-  }
-  return out;
+  return xs.map((x) => {
+    const i = line(m.Wxi, x, m.Whi, h, m.bi).map(sigmoid), f = line(m.Wxf, x, m.Whf, h, m.bf).map(sigmoid), o = line(m.Wxo, x, m.Who, h, m.bo).map(sigmoid), g = line(m.Wxc, x, m.Whc, h, m.bc).map(Math.tanh);
+    c = c.map((v, k) => f[k] * v + i[k] * g[k]); h = c.map((v, k) => o[k] * Math.tanh(v));
+    return { i, f, o, c, h };
+  });
+}
+// How much of the state at step t is still there at the last step.
+// LSTM: along the cell state this is the product of the forget gates. RNN: the product of the Jacobians.
+function memory(m, xs, trace) {
+  const lstm = Array(TLEN), rnn = Array(TLEN); let keep = Array(HID).fill(1);
+  for (let t = TLEN - 1; t >= 0; t--) { lstm[t] = keep.reduce((a, b) => a + b, 0) / HID; keep = keep.map((v, k) => v * trace[t].f[k]); }
+  let h = Array(HID).fill(0); const hs = xs.map((x) => (h = line(m.Rx, x, m.Rh, h, m.Rb).map(Math.tanh)));
+  let J = Array.from({ length: HID }, (_, r) => Array.from({ length: HID }, (_, c) => +(r === c)));
+  for (let t = TLEN - 1; t >= 0; t--) { rnn[t] = Math.sqrt(J.flat().reduce((a, b) => a + b * b, 0) / HID); const D = hs[t].map((v) => 1 - v * v); J = J.map((row) => row.map((_, c) => row.reduce((a, v, k) => a + v * D[k] * m.Rh[k][c], 0))); }
+  return { lstm, rnn };
 }
 
 function genSequence(kind, T = TLEN) {
   if (kind === "step") return Array.from({ length: T }, (_, t) => t < T / 2 ? -0.6 : 0.9);
-  if (kind === "pulse") return Array.from({ length: T }, (_, t) => Math.abs(t - T / 2) < 2 ? 1 : 0);
+  if (kind === "pulse") return Array.from({ length: T }, (_, t) => (t >= 3 && t <= 5 ? 1 : 0));
   if (kind === "ramp") return Array.from({ length: T }, (_, t) => -0.8 + 1.6 * t / (T - 1));
-  // sine
   return Array.from({ length: T }, (_, t) => Math.sin(2 * Math.PI * t / (T - 1) * 1.5));
 }
 
+const VIEWS = { forget: ["f", "FORGET GATE: BRIGHT = KEEP THE OLD MEMORY"], input: ["i", "INPUT GATE: BRIGHT = WRITE SOMETHING NEW"], output: ["o", "OUTPUT GATE: BRIGHT = SHOW THE MEMORY TO THE REST"], cell: ["c", "CELL STATE: THE MEMORY ITSELF, BLUE = POSITIVE, VIOLET = NEGATIVE"] };
+
 function RNNGatesDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [shape, setShape] = _useState("step");
+  const [shape, setShape] = _useState("pulse");
   const [view, setView] = _useState("forget");
+  const [bias, setBias] = _useState(1);
   const [seed, setSeed] = _useState(2);
-  const xs = genSequence(shape);
-  const model = makeLSTM(seed);
-  const trace = runLSTM(model, xs);
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
-    // Layout: top — input signal; middle — gate heatmap; bottom — cell state line
-    const padL = 36, padR = 18, top = 18;
-    const plotW = W - padL - padR;
-    const cellW = plotW / TLEN;
-
-    // input signal panel
-    const inH = 80;
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
-    ctx.strokeRect(padL, top, plotW, inH);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText("INPUT x_t", padL, top - 4);
-    ctx.beginPath();
-    for (let t = 0; t < xs.length; t++) {
-      const x = padL + (t + 0.5) * cellW;
-      const y = top + inH / 2 - xs[t] * (inH / 2 - 4);
-      if (t === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.8; ctx.stroke();
-    // zero line
-    ctx.strokeStyle = "rgba(96,165,250,0.22)"; ctx.lineWidth = 0.5;
-    ctx.beginPath(); ctx.moveTo(padL, top + inH / 2); ctx.lineTo(padL + plotW, top + inH / 2); ctx.stroke();
-
-    // heatmap
-    const hmTop = top + inH + 22, hmH = 170, rowH = hmH / HID;
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    const viewLabel = view === "forget" ? "FORGET f_t" : view === "input" ? "INPUT i_t" : view === "output" ? "OUTPUT o_t" : "CELL c_t";
-    ctx.fillText("GATE: " + viewLabel, padL, hmTop - 5);
-    ctx.strokeRect(padL, hmTop, plotW, hmH);
-    for (let h = 0; h < HID; h++) {
-      for (let t = 0; t < TLEN; t++) {
-        const a = trace[t];
-        const v = view === "cell" ? Math.max(-1, Math.min(1, a.c[h])) :
-                  view === "forget" ? a.f[h] : view === "input" ? a.i[h] : a.o[h];
-        // For gates (sigmoid 0..1) and cell (-1..1) — color by magnitude/sign.
-        if (view === "cell") {
-          const m = Math.min(1, Math.abs(v));
-          ctx.fillStyle = v >= 0 ? `rgba(96,165,250,${0.08 + 0.8 * m})` : `rgba(192,132,252,${0.08 + 0.8 * m})`;
-        } else {
-          ctx.fillStyle = `rgba(251,191,36,${0.06 + 0.82 * v})`;
-        }
-        ctx.fillRect(padL + t * cellW + 1, hmTop + h * rowH + 1, cellW - 2, rowH - 2);
-      }
-      ctx.fillStyle = "#475569"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText("h" + h, padL - 18, hmTop + h * rowH + rowH / 2 + 3);
-    }
-
-    // cell-state mean line plot
-    const csTop = hmTop + hmH + 28, csH = 80;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("CELL STATE (mean of c_t)", padL, csTop - 4);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
-    ctx.strokeRect(padL, csTop, plotW, csH);
-    ctx.beginPath();
-    for (let t = 0; t < TLEN; t++) {
-      const mean = trace[t].c.reduce((s, x) => s + x, 0) / HID;
-      const x = padL + (t + 0.5) * cellW;
-      const y = csTop + csH / 2 - Math.max(-1, Math.min(1, mean / 2)) * (csH / 2 - 4);
-      if (t === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.strokeStyle = "rgba(96,165,250,0.22)"; ctx.lineWidth = 0.5;
-    ctx.beginPath(); ctx.moveTo(padL, csTop + csH / 2); ctx.lineTo(padL + plotW, csTop + csH / 2); ctx.stroke();
-  }
+  const { xs, trace, mem } = _useMemo(() => { const xs = genSequence(shape), m = makeCells(seed, bias), trace = runLSTM(m, xs); return { xs, trace, mem: memory(m, xs, trace) }; }, [shape, seed, bias]);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
-  }, [shape, view, seed]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const x0 = 40, x1 = W - 12, cw = (x1 - x0) / TLEN, cx = (t) => x0 + (t + 0.5) * cw, title = (s, y) => { ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(s, x0, y); };
+    title("INPUT AT EACH STEP", 11);
+    const a = window.drawAxes(ctx, [x0, 18, x1, 76], { y: [-1.1, 1.1], yTicks: [-1, 0, 1] });
+    ctx.fillStyle = "#60a5fa"; xs.forEach((v, t) => { const y = a.sy(v), z = a.sy(0); ctx.fillRect(cx(t) - cw * 0.36, Math.min(y, z) - (v === 0 ? 0.75 : 0), cw * 0.72, Math.max(1.5, Math.abs(y - z))); });
+    const [key, name] = VIEWS[view], top = 112, rh = 25; title(name, top - 8);
+    for (let k = 0; k < HID; k++) {
+      ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right"; ctx.fillText("unit " + (k + 1), x0 - 5, top + k * rh + rh / 2 + 3);
+      for (let t = 0; t < TLEN; t++) { const v = trace[t][key][k]; ctx.fillStyle = view === "cell" ? (v >= 0 ? `rgba(96,165,250,${0.06 + 0.9 * Math.min(1, Math.abs(v))})` : `rgba(192,132,252,${0.06 + 0.9 * Math.min(1, Math.abs(v))})`) : `rgba(251,191,36,${0.04 + 0.92 * v * v})`; ctx.fillRect(x0 + t * cw + 0.8, top + k * rh + 0.8, cw - 1.6, rh - 1.6); }
+    }
+    const y0 = top + HID * rh + 34; title("HOW MUCH OF EACH STEP IS STILL REMEMBERED AT THE END", y0 - 10);
+    const b = window.drawAxes(ctx, [x0, y0, x1, H - 28], { y: [0, 1.05], yTicks: [0, 0.5, 1], yFmt: (v) => Math.round(v * 100) + "%" });
+    for (const [d, c] of [[mem.rnn, "#f87171"], [mem.lstm, "#34d399"]]) { ctx.strokeStyle = c; ctx.lineWidth = 2.4; ctx.beginPath(); d.forEach((v, t) => ctx.lineTo(cx(t), b.sy(Math.min(1.05, v)))); ctx.stroke(); }
+    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.fillText("step 1", cx(0) - 8, H - 14); ctx.textAlign = "right"; ctx.fillText("step " + TLEN, x1, H - 14);
+  }, [xs, trace, mem, view]);
 
-  // Stat: how much the cell drifts (proxy for whether the forget gate is doing work).
-  const meanForget = trace.reduce((s, a) => s + a.f.reduce((q, v) => q + v, 0) / HID, 0) / TLEN;
-  const meanInput = trace.reduce((s, a) => s + a.i.reduce((q, v) => q + v, 0) / HID, 0) / TLEN;
-
+  const pct = (v) => (v * 100 < 0.05 ? "< 0.1" : (v * 100).toFixed(v < 0.1 ? 1 : 0)) + "%";
+  const mean = (k) => trace.reduce((s, a) => s + a[k].reduce((q, v) => q + v, 0) / HID, 0) / TLEN;
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
       <SegmentedControl label="// SIGNAL" value={shape} onChange={setShape}
-        options={[
-          { value: "step", label: "Step" }, { value: "pulse", label: "Pulse" },
-          { value: "ramp", label: "Ramp" }, { value: "sine", label: "Sine" },
-        ]}
-        help="The input sequence x_t fed one step at a time. Different shapes reveal what each gate does. A step makes the forget gate decide what to drop; a pulse tests memory; a ramp shows the cell integrating." />
-      <SegmentedControl label="// VIEW" value={view} onChange={setView}
-        options={[
-          { value: "forget", label: "f" }, { value: "input", label: "i" },
-          { value: "output", label: "o" }, { value: "cell", label: "c" },
-        ]} tone="violet"
-        help="Which signal to show in the heatmap. Gates are 0..1 (closed..open); cell state is signed (color = sign, intensity = magnitude)." />
+        options={[{ value: "pulse", label: "Pulse" }, { value: "step", label: "Step" }, { value: "ramp", label: "Ramp" }, { value: "sine", label: "Sine" }]}
+        help="What the cell receives. The pulse is a short event early on, followed by silence." />
+      <SegmentedControl label="// SHOW" value={view} onChange={setView}
+        options={[{ value: "forget", label: "Forget" }, { value: "input", label: "Input" }, { value: "output", label: "Output" }, { value: "cell", label: "Cell" }]} tone="violet"
+        help="Which part of the LSTM the six rows show." />
+      <Slider label="// FORGET GATE BIAS" min={-2} max={5} step={0.5} value={bias} onChange={setBias}
+        help="Added inside the forget gate. High values keep it open, so the memory stays. Many libraries start at 1." />
       <Slider label="// WEIGHT SEED" min={1} max={20} step={1} value={seed} onChange={setSeed}
-        help="Reroll the random weights of the LSTM cell. With different seeds you'll see different gate patterns, but the structure (gates near 0/1, cell integrating) stays." />
-      <DemoButton onClick={() => setSeed(Math.floor(Math.random() * 20) + 1)} primary>NEW WEIGHTS</DemoButton>
+        help="Other random weights. Nothing here is trained." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="MEAN f" value={meanForget.toFixed(2)} />
-        <StatReadout label="MEAN i" value={meanInput.toFixed(2)} accent="#c084fc" />
+        <StatReadout label="LSTM REMEMBERS STEP 5" value={pct(mem.lstm[4])} accent="#34d399" />
+        <StatReadout label="PLAIN RNN REMEMBERS IT" value={pct(mem.rnn[4])} accent="#f87171" />
+        <StatReadout label="AVERAGE FORGET GATE" value={mean("f").toFixed(2)} accent="#fbbf24" />
+        <StatReadout label="AVERAGE INPUT GATE" value={mean("i").toFixed(2)} />
       </div>
-      <Legend items={[
-        { color: "#fbbf24", label: "GATE OPEN" },
-        { color: "#60a5fa", label: "CELL +" },
-        { color: "#c084fc", label: "CELL -" },
-      ]} />
+      <Legend items={[{ color: "#fbbf24", label: "gate open" }, { color: "#34d399", label: "LSTM" }, { color: "#f87171", label: "plain RNN" }]} />
     </ControlGroup>
   );
   const explainer = (
@@ -202,12 +122,11 @@ function RNNGatesDemo() {
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Try the <b>step</b> signal with the forget gate selected: some units close
-        when the input jumps, dumping the past, while others stay open and
-        integrate. Switch to the <b>pulse</b> signal and watch the cell state hold
-        onto information long after the input is gone. That is the whole trick of
-        the LSTM. The weights here are random, with no training, but the gate
-        structure already gives the cell selective memory.
+        What matters is the path along the cell state. It has no weight matrix and no
+        squashing, only a multiplication by the forget gate. If that gate stays close
+        to 1, a value written at step 5 is still there at step 28. The weights here are
+        random. Training is what teaches a cell which inputs to write and when to erase
+        them.
       </DemoP>
     </>
   );
@@ -234,12 +153,36 @@ function RNNGatesDemo() {
   );
 
   return (
-    <DemoLayout title="LSTM Gates"
-      subtitle="A live LSTM cell processing a 1-D sequence. See the forget, input, and output gates open and close over time."
+    <DemoLayout
+      guide={GUIDE} title="LSTM Gates"
+      subtitle="Three gates decide what an LSTM keeps, writes and shows. Find out how long it can remember."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rnn-nlp/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the input. Middle: one part of the LSTM for its six units, step by step. Bottom: how much of each step is still in the memory at the end. The weights are random, not trained.",
+  tries: [
+    { ask: "With the usual bias of 1, is the pulse from step 5 still remembered at step 28?",
+      set: { "// SIGNAL": "Pulse", "// FORGET GATE BIAS": 1, "// SHOW": "Forget" }, do: [], after: 300, check: ["LSTM REMEMBERS STEP 5 < 3"],
+      see: "No, only about 0.1% is left. The gates are open by 0.72 on average.",
+      why: "The memory is multiplied by the gate in every step, and 0.72 to the power of 23 is almost nothing. An LSTM does not remember by itself. It can learn to." },
+    { ask: "Raise the bias to 5.",
+      set: { "// SIGNAL": "Pulse", "// FORGET GATE BIAS": 5, "// SHOW": "Forget" }, do: [], after: 300, check: ["LSTM REMEMBERS STEP 5 > 60"],
+      see: "More than 80% of step 5 survives to the end. The plain RNN still keeps nothing.",
+      why: "The memory is passed on by adding, times a gate of about 0.99. A plain RNN multiplies by a matrix and squashes in every step, so the past vanishes." },
+    { ask: "Show the cell state with the gates wide open. What is the price?",
+      set: { "// SIGNAL": "Pulse", "// FORGET GATE BIAS": 5, "// SHOW": "Cell" }, do: [], after: 300, check: ["AVERAGE FORGET GATE > 0.95"],
+      see: "The values keep growing long after the pulse has ended.",
+      why: "If nothing is forgotten, everything that is written piles up. Training has to find out when to erase, which is what the forget gate is for." },
+  ],
+  math: [String.raw`c_t=f_t\odot c_{t-1}+i_t\odot \tilde c_t,\qquad \frac{\partial c_T}{\partial c_t}\approx\prod_{k>t}f_k`, "The memory is kept in part and added to. The gradient through time is a product of forget gates, which stays large if they are close to 1."],
+  trap: "Saying that LSTMs have no vanishing gradients. They vanish more slowly, depending on the gates. Exploding gradients remain, so clipping is still standard.",
+  say: "An LSTM has a cell state that is changed by adding, controlled by forget, input and output gates. That gives gradients a path that does not shrink as long as the forget gate stays near 1, which is why its bias starts at 1 or higher. A GRU merges two gates and has fewer parameters. Transformers replaced both for most tasks because they train in parallel.",
+};
 
 window.mountDemo(<RNNGatesDemo />);

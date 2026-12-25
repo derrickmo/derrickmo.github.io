@@ -14,10 +14,12 @@
 // the flattest setting, so disagreement appeared to rise with confidence. Redone with a
 // real softmax temperature. Read the parameter, not the label you gave it.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
-const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, SegmentedControl, DemoButton } = window;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
+const {
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, SegmentedControl, DemoButton, ControlGroup,
+} = window;
 
-const W = 580, H = 440;
+const W = 720, H = 398;
 const SYM = ["-", "C", "A", "T"];          // 0 is the blank
 const V = 3;
 const TARGETS = { CAT: [1, 2, 3], AA: [2, 2], CATT: [1, 2, 3, 3] };
@@ -94,7 +96,7 @@ function CTCDemo() {
   const [T, setT] = _useState(6);
   const [tau, setTau] = _useState(0.6);
   const [target, setTarget] = _useState("CAT");
-  const [seedTick, setSeedTick] = _useState(7);
+  const [seedTick, setSeedTick] = _useState(263);
 
   const label = TARGETS[target];
   const r = mulberry32(1000 + seedTick), N = mkN(r);
@@ -117,110 +119,85 @@ function CTCDemo() {
   const pTargetBrute = map.get(label.join(",")) || 0;
   const fwdErr = Math.abs(pTarget - pTargetBrute);
 
+  // the single paths behind the target word, likeliest first
+  const paths = []; { const cur = new Array(T), walk = (i, q) => { if (i === T) { if (collapse(cur).join(",") === label.join(",")) paths.push({ path: cur.slice(), q }); return; } for (let c = 0; c <= V; c++) { cur[i] = c; walk(i + 1, q * probs[i][c]); } }; walk(0, 1); paths.sort((a, b) => b.q - a.q); }
+
   let minT = 0;
   for (let t = 1; t <= 12; t++) if (countAlignments(label, t) > 0) { minT = t; break; }
 
   _useEffect(() => {
     const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
-    ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
-    const pad = 54;
+    const ctx = window.fitCanvas(cv, W, H); ctx.clearRect(0, 0, W, H);
+    const text = (s, x, y, c = "#94a3b8", font = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = font; ctx.textAlign = al; ctx.fillText(s, x, y); };
+    const big = "600 14px JetBrains Mono, monospace", gKey = greedy.join(","), tKey = label.join(",");
 
-    // ── the emission matrix: rows are symbols, columns are frames ──
-    const gw = W - pad - 24, cw = gw / T, ch = 26;
-    ctx.font = "11px JetBrains Mono, monospace";
+    // the emission matrix: rows are symbols, columns are frames
+    const pad = 54, cw = (W - pad) / T, ch = 27;
+    text("WHAT THE MODEL SAYS IN EACH FRAME. YELLOW = ITS FAVORITE", pad, 11);
     for (let s = 0; s <= V; s++) {
-      ctx.fillStyle = "#64748b";
-      ctx.fillText(s === 0 ? "blank" : SYM[s], 14, 34 + s * ch + 17);
+      text(s === 0 ? "blank" : SYM[s], pad - 10, 22 + s * ch + 17, "#e2e8f0", "11px JetBrains Mono, monospace", "right");
       for (let t = 0; t < T; t++) {
         const p = probs[t][s];
-        ctx.fillStyle = `rgba(96,165,250,${0.08 + 0.88 * p})`;
-        ctx.fillRect(pad + t * cw + 1, 34 + s * ch + 1, cw - 2, ch - 2);
-        if (argmaxPath[t] === s) { ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.6; ctx.strokeRect(pad + t * cw + 1, 34 + s * ch + 1, cw - 2, ch - 2); }
-        ctx.fillStyle = p > 0.45 ? "#0b1530" : "#94a3b8";
-        ctx.font = "9px JetBrains Mono, monospace";
-        ctx.fillText(p.toFixed(2), pad + t * cw + cw / 2 - 11, 34 + s * ch + 17);
+        ctx.fillStyle = `rgba(96,165,250,${0.06 + 0.9 * p})`; ctx.fillRect(pad + t * cw + 1, 22 + s * ch + 1, cw - 2, ch - 2);
+        if (argmaxPath[t] === s) { ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.strokeRect(pad + t * cw + 2, 22 + s * ch + 2, cw - 4, ch - 4); }
+        text(p.toFixed(2), pad + (t + 0.5) * cw, 22 + s * ch + 17, p > 0.5 ? "#0b1530" : "#cbd5e1", "10px JetBrains Mono, monospace", "center");
       }
     }
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("frame ->", pad, 26);
-    for (let t = 0; t < T; t++) ctx.fillText(String(t + 1), pad + t * cw + cw / 2 - 3, 34 + (V + 1) * ch + 13);
+    const yC = 22 + 4 * ch + 26;
+    text("favorites", pad - 4, yC, "#94a3b8", undefined, "right");
+    argmaxPath.forEach((c, t) => text(SYM[c], pad + (t + 0.5) * cw, yC, "#fbbf24", big, "center"));
+    text("REPEATS JOINED, BLANKS REMOVED:", pad, yC + 26); text(greedy.map((c) => SYM[c]).join("") || "(empty)", pad + 196, yC + 27, agrees ? "#34d399" : "#f87171", big);
 
-    // ── the collapse, drawn as a strip ──
-    const yC = 34 + (V + 1) * ch + 34;
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillText("argmax per frame:", 14, yC);
-    ctx.font = "600 13px JetBrains Mono, monospace";
-    ctx.fillText(argmaxPath.map((c) => SYM[c]).join(" "), 150, yC);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("collapse ->", 14, yC + 20);
-    ctx.font = "600 13px JetBrains Mono, monospace";
-    ctx.fillStyle = agrees ? "#34d399" : "#f87171";
-    ctx.fillText(greedy.map((c) => SYM[c]).join("") || "(empty)", 150, yC + 20);
-
-    // ── the top labellings by SUMMED probability ──
-    const yB = yC + 44, bh = 17, top = table.slice(0, 6);
-    const mx = top[0][1] || 1;
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("most probable LABELLINGS (every alignment summed):", 14, yB);
-    top.forEach(([k, v], i) => {
-      const y = yB + 10 + i * bh;
-      const isG = k === greedy.join(","), isT = k === label.join(",");
-      const col = isG ? (agrees ? "#34d399" : "#f87171") : isT ? "#c084fc" : "#60a5fa";
-      ctx.fillStyle = col + "33";
-      ctx.fillRect(150, y, (v / mx) * (W - 230), bh - 3);
-      ctx.fillStyle = col;
-      ctx.fillText(show(k), 14, y + bh - 6);
-      ctx.fillText(v.toFixed(4), W - 68, y + bh - 6);
+    // left: words by summed probability.  right: the single paths behind the target word
+    const y0 = yC + 62, rh = 24, mx = table[0][1] || 1, half = W * 0.52;
+    text("MOST LIKELY WORDS, ALL THEIR PATHS ADDED UP", 0, y0 - 8);
+    table.slice(0, 7).forEach(([k, v], i) => {
+      const y = y0 + i * rh, col = k === best[0] ? "#34d399" : k === gKey ? "#f87171" : k === tKey ? "#c084fc" : "#60a5fa";
+      text(show(k), 0, y + 15, col, "600 12px JetBrains Mono, monospace"); ctx.fillStyle = col + "55"; ctx.fillRect(58, y + 3, (v / mx) * (half - 130), rh - 8); text((v * 100).toFixed(1) + "%", half - 26, y + 15, "#cbd5e1", "10px JetBrains Mono, monospace", "right");
     });
-    ctx.fillStyle = "#64748b";
-    ctx.fillText(table.length.toLocaleString() + " distinct labellings from " +
-      Math.pow(V + 1, T).toLocaleString() + " paths", 14, H - 10);
+    text("PATHS THAT READ " + target + ", LIKELIEST FIRST", half + 20, y0 - 8);
+    if (!paths.length) text(`none: ${target} needs at least ${minT} frames`, half + 20, y0 + 15, "#f87171", "11px JetBrains Mono, monospace");
+    const share = paths.reduce((a, p) => a + p.q, 0) || 1;
+    paths.slice(0, 6).forEach((p, i) => { p.path.forEach((c, t) => text(SYM[c], half + 26 + t * 19, y0 + i * rh + 15, c ? "#c084fc" : "#64748b", "600 12px JetBrains Mono, monospace", "center")); text((100 * p.q / share).toFixed(0) + "% of " + target, W, y0 + i * rh + 15, "#cbd5e1", "10px JetBrains Mono, monospace", "right"); });
+    if (paths.length > 6) text(`and ${paths.length - 6} more`, half + 20, y0 + 6 * rh + 15);
   }, [T, tau, target, seedTick]);
 
-  const stage = (
-    <canvas ref={cvRef} width={W} height={H}
-      style={{ width: "100%", maxWidth: W * 1.3, borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-  );
+  const stage = <canvas ref={cvRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
 
   const controls = (
-    <>
-      <Slider label="FRAMES T" min={4} max={8} step={1} value={T} onChange={setT}
-        help="Every path is one of 4^T. The demo brute-forces all of them so the forward algorithm can be checked rather than trusted, which is why T stops at 8." />
-      <Slider label="TEMPERATURE τ" min={0.15} max={2} step={0.05} value={tau} onChange={setTau}
-        help="Small tau = a confident model with a peaked distribution per frame. Large tau = an uncertain one. This is the control that decides whether greedy decoding is safe." />
-      <SegmentedControl label="// TARGET LABEL" value={target} onChange={setTarget}
+    <ControlGroup>
+      <SegmentedControl label="// TARGET WORD" value={target} onChange={setTarget}
         options={[{ value: "CAT", label: "CAT" }, { value: "AA", label: "AA" }, { value: "CATT", label: "CATT" }]}
-        help="AA and CATT contain a repeat, so they need a blank between the two identical symbols - which is why their minimum frame count is higher than their length." />
-      <DemoButton onClick={() => setSeedTick((s) => s + 1)}>NEW EMISSIONS</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
-        <StatReadout label={"ALIGNMENTS OF " + target} value={nAlign.toLocaleString()} accent="#c084fc" />
-        <StatReadout label="MIN FRAMES NEEDED" value={String(minT)} accent="#c084fc" />
-        <StatReadout label={"P(" + target + ") FORWARD"} value={pTarget.toFixed(6)} accent="#60a5fa" />
-        <StatReadout label="FORWARD vs BRUTE FORCE"
-          value={fwdErr < 1e-12 ? "agree to float" : "MISMATCH " + fwdErr.toExponential(1)}
-          accent={fwdErr < 1e-12 ? "#34d399" : "#f87171"} />
-        <StatReadout label="GREEDY LABEL" value={greedy.map((c) => SYM[c]).join("") || "(empty)"} accent={agrees ? "#34d399" : "#f87171"} />
-        <StatReadout label="TRUE BEST LABEL" value={show(best[0])} accent="#34d399" />
-        <StatReadout label="P(GREEDY) / P(BEST)" value={(best[1] > 0 ? pGreedy / best[1] : 1).toFixed(3)} accent={agrees ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="DISTINCT LABELLINGS" value={table.length.toLocaleString()} accent="#94a3b8" />
+        help="The word whose probability is computed. AA and CATT contain a double letter." />
+      <Slider label="// FRAMES" min={3} max={8} step={1} value={T} onChange={setT}
+        help="How many time steps of audio or columns of an image the model reads." />
+      <Slider label="// UNCERTAINTY" min={0.15} max={2} step={0.05} value={tau} onChange={setTau} tone="violet"
+        help="The softmax temperature of the model. Low means that it is sure in every frame." />
+      <DemoButton onClick={() => setSeedTick((s) => s + 1)} primary>NEW MODEL OUTPUT</DemoButton>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+        <StatReadout label="PATHS FOR THE TARGET" value={nAlign.toLocaleString()} accent="#c084fc" />
+        <StatReadout label="ITS PROBABILITY" value={(pTarget === 0 ? "0" : pTarget < 1e-5 ? "< 0.001" : (pTarget * 100).toFixed(pTarget < 0.01 ? 3 : 1)) + "%"} accent="#c084fc" />
+        <StatReadout label="GREEDY READS" value={greedy.map((c) => SYM[c]).join("") || "(empty)"} accent={agrees ? "#34d399" : "#f87171"} />
+        <StatReadout label="MOST LIKELY WORD" value={show(best[0])} accent="#34d399" />
+        <StatReadout label="FORWARD PASS vs ADDING ALL PATHS" value={fwdErr < 1e-12 ? "identical" : "off by " + fwdErr.toExponential(1)} accent={fwdErr < 1e-12 ? "#34d399" : "#f87171"} />
+        <StatReadout label="ALL PATHS" value={Math.pow(V + 1, T).toLocaleString()} accent="#94a3b8" />
       </div>
-    </>
+    </ControlGroup>
   );
 
   const explainer = (
     <>
       <DemoP>
-        CTC exists because nobody labelled which audio frame or which pixel column
+        CTC exists because nobody labeled which audio frame or which pixel column
         produced which character. All you have is an image and the word in it. CTC's
         answer is to let the model emit a symbol or a <em>blank</em> at every frame,
         define a collapse rule that squashes runs of the same symbol and then drops the
-        blanks, and score a labelling by summing over{" "}
-        <strong>every path that collapses to it</strong>. The heat grid is the model's
-        per-frame distribution and the yellow boxes are its argmax.
+        blanks, and score a word by summing over{" "}
+        <strong>every path that collapses to it</strong>. The grid shows the model's
+        distribution in every frame, and the yellow boxes mark its favorites.
       </DemoP>
       <DemoP>
-        The order of the two collapse steps is load-bearing, and the TARGET LABEL
+        The order of the two collapse steps matters, and the TARGET WORD
         control shows why:
       </DemoP>
       <DemoUL>
@@ -230,29 +207,24 @@ function CTCDemo() {
           and AA needs three, not two.
         </DemoLI>
         <DemoLI>
-          Watch the ALIGNMENTS readout. "CAT" has 1 alignment at T=3, 7 at T=4, 84 at
-          T=6, 462 at T=8, and 6,096,454 at T=40, which is why the sum is computed by
+          Watch the number of paths. "CAT" has 1 path at 3 frames, 7 at 4, 84 at
+          6, 462 at 8, and 6,096,454 at 40, which is why the sum is computed by
           a dynamic program rather than enumerated.
         </DemoLI>
         <DemoLI>
-          That program is the forward algorithm, and the page does not ask you to take
-          it on faith. It brute-forces all 4<sup>T</sup> paths in parallel and prints
-          the difference, which holds at floating-point zero.
+          That program is the forward algorithm. The page checks it by also adding up all
+          4<sup>T</sup> paths one by one.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The last two readouts are the part that matters in production. Decoding by
-        taking the argmax at each frame and collapsing, called greedy or "best path",
-        is not the same question as finding the most probable <em>labelling</em>,
-        because the labelling's probability is a sum over alignments and the best path
-        may belong to a labelling that has no others. Drag TEMPERATURE. Measured over
-        120 random emission matrices at T=8: at <strong>τ = 0.15</strong> the two
-        agree <strong>96%</strong> of the time, at <strong>τ = 1</strong> only{" "}
-        <strong>28%</strong>, and at τ = 2 greedy is wrong <strong>87%</strong> of the
-        time, landing on a labelling worth 0.56 of the best one's probability.
-        Best-path decoding is a good shortcut precisely because trained models are
-        confident, and it degrades exactly where a model is unsure, which is where you
-        would most want the decode to be right.
+        Taking the favorite of each frame, called greedy or best-path decoding, is not the
+        same as finding the most likely word. We measured it on 120 random outputs with 8
+        frames. At an uncertainty of <strong>0.15</strong> both agree{" "}
+        <strong>96%</strong> of the time, at <strong>1</strong> only{" "}
+        <strong>28%</strong>, and at 2 the greedy answer is wrong{" "}
+        <strong>87%</strong> of the time. So greedy decoding is a good shortcut for a
+        confident model, and it fails where the model is unsure. Beam search is the usual
+        answer.
       </DemoP>
     </>
   );
@@ -279,8 +251,9 @@ function CTCDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="CTC & the Alignment Problem"
-      subtitle="Score a label by summing every frame alignment that collapses to it - and watch greedy decoding pick a different word."
+      subtitle="Nobody says which sound belongs to which letter. Add up every way it could fit."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/ocr/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -288,5 +261,28 @@ function CTCDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: in each frame the model gives a probability to C, A, T or a blank. Below left: whole words, each with the sum over all paths that read it. Right: single paths behind the target word.",
+  tries: [
+    { ask: "The favorite of each frame gives CTAT. Why is CAT more likely?",
+      set: { "// TARGET WORD": "CAT", "// FRAMES": 6, "// UNCERTAINTY": 0.6 }, do: [], after: 300, check: ["GREEDY READS has CTAT", "MOST LIKELY WORD has CAT"],
+      see: "84 different paths read CAT. The best one holds only about 10% of its probability.",
+      why: "A word collects the probability of all its paths. The single best path can belong to a word with little support otherwise." },
+    { ask: "Make the model very sure of itself.",
+      set: { "// TARGET WORD": "CAT", "// FRAMES": 6, "// UNCERTAINTY": 0.15 }, do: [], after: 300, check: ["GREEDY READS has CTAT", "MOST LIKELY WORD has CTAT"],
+      see: "Now both answers agree.",
+      why: "Nearly all probability sits on one path, so its word wins. That is why the cheap greedy method works well with trained models." },
+    { ask: "Can four frames spell CATT?",
+      set: { "// TARGET WORD": "CATT", "// FRAMES": 4, "// UNCERTAINTY": 0.6 }, do: [], after: 300, check: ["PATHS FOR THE TARGET = 0"],
+      see: "No, there is no path at all. With five frames there is exactly one.",
+      why: "Repeats are joined, so a double letter needs a blank in between. If a training example is too short for its text, the loss becomes infinite." },
+  ],
+  math: [String.raw`P(y\mid x)=\sum_{\pi\,:\,B(\pi)=y}\ \prod_t p_t(\pi_t)`, "Add up all paths π that turn into y once repeats are joined and blanks are removed. The forward algorithm does it without listing them."],
+  trap: "Joining repeats after removing the blanks. The order matters: first join, then remove. Otherwise no word could contain a double letter.",
+  say: "CTC trains sequence models without knowing which frame belongs to which letter. It adds a blank symbol and sums over all alignments with dynamic programming. It assumes that frames are independent given the input, so a language model helps in beam search. Alternatives are RNN-T for streaming speech and attention decoders.",
+};
 
 window.mountDemo(<CTCDemo />);
