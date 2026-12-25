@@ -5,178 +5,83 @@
 // breach the SLO until the pool catches up. Lower target utilization buys headroom
 // (fewer breaches) at higher cost. Real control-loop simulation in JS.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile, SegmentedControl, Toggle, TextField,
 } = window;
 
-const CW = 380, CH = 210, CAP = 20; // each replica serves 20 req/s
-const MARGIN = { l: 6, r: 6, t: 18, b: 14 };
+const W = 720, H = 440, LEN = 120, DT = 0.25, EACH = 20, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", BLUE = "#60a5fa", VIOLET = "#c084fc", TARGETS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
+const MODES = { fixed: { label: "Fixed number", color: "#94a3b8" }, react: { label: "React to the load", color: BLUE }, ahead: { label: "Look ahead", color: GREEN } };
+// Two hours of requests per second: a slow wave, and one sudden rush that lasts about 15 minutes.
+const load = (t, at, rush) => { const u = t - at, r = u < 0 ? 0 : u < 1 ? u : u < 12 ? 1 : Math.exp(-(u - 12) / 3); return 95 + 50 * Math.sin(2 * Math.PI * t / 120 - 1.3) + 6 * Math.sin(t * 1.7) + 4 * Math.sin(t * 0.61 + 1) + rush * r; };
+// Average of two minutes, up to step e. Look ahead compares now with eight minutes ago and draws the line further.
+const mean = (d, e) => { const p = d.slice(Math.max(0, e - 8), Math.max(1, e)); return p.reduce((a, b) => a + b, 0) / p.length; };
+function simulate(mode, target, boot, at, rush) {
+  const need = (d) => Math.max(1, Math.ceil(d / (target * EACH))), d = Array.from({ length: LEN / DT }, (_, i) => load(i * DT, at, rush)), fixed = need(150), out = []; let ready = mode === "fixed" ? fixed : need(d[0]), coming = [], queue = 0, hours = 0, late = 0, total = 0, worst = 0, busy = 0, room = 0; const want = [];
+  d.forEach((v, i) => { const t = i * DT; if (mode !== "fixed") { const seen = d.slice(Math.max(0, i - 3), i + 1).reduce((a, b) => a + b, 0) / Math.min(4, i + 1), goal = need(mode === "ahead" ? Math.max(seen, seen + (mean(d, i + 1) - mean(d, i - 31)) / 8 * (boot + 2)) : seen); want.push(goal); ready += coming.filter((c) => c <= t).length; coming = coming.filter((c) => c > t); for (let k = ready + coming.length; k < goal; k++) coming.push(t + boot); const calm = Math.max(...want.slice(-24)); if (calm < ready && !coming.length) ready = calm; }
+    const cap = ready * EACH; queue = Math.max(0, queue + (v - cap) * DT * 60); const wait = queue / cap; worst = Math.max(worst, wait); total += v; if (wait > 1) late += v; hours += (ready + coming.length) * DT / 60; busy += Math.min(v, cap); room += cap; out.push({ t, v, cap, wait, coming: coming.length }); });
+  return { out, late: late / total, hours, worst, use: busy / room };
+}
 
 function AutoscalingDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-
-  const [target, setTarget] = _useState(0.7);    // target utilization
-  const [cold, setCold] = _useState(6);          // cold-start seconds
-  const [maxRep, setMaxRep] = _useState(20);     // replica ceiling
-  // A11Y-0002: this loop starts on its own, so it starts PAUSED when the reader
-  // has asked for reduced motion. The PLAY control is right there either way.
-  const [running, setRunning] = _useState(!window.__DM_REDUCED_MOTION);
-  const [stats, setStats] = _useState({ rep: 1, util: 0, load: 0, cap: CAP, cost: 0, breach: 0 });
-
-  const cfg = _useRef({ target, cold, maxRep, running });
-  _useEffect(() => { cfg.current = { target, cold, maxRep, running }; }, [target, cold, maxRep, running]);
-
-  const sim = _useRef(null);
-  // Start from the size the autoscaler would have settled at, not from one replica: that
-  // opened the page at 987% utilization and a breach that had nothing to do with the policy.
-  const reset = () => {
-    sim.current = { t: 0, ready: Math.min(maxRep, Math.ceil(demand(0, 0) / (target * CAP))), pending: [], hist: [], cost: 0, breachT: 0, totalT: 0, spike: 0 };
-  };
-  if (!sim.current) reset();
-
-  // base demand pattern: slow sine + faster ripple, plus injected spikes
-  function demand(t, spikeEnd) {
-    let d = 150 + 90 * Math.sin(t * 0.18) + 30 * Math.sin(t * 0.7 + 1);
-    if (t < spikeEnd) d += 160;
-    return Math.max(20, d);
-  }
+  const canvasRef = _useRef(null);
+  const [mode, setMode] = _useState("react");
+  const [target, setTarget] = _useState(0.7);
+  const [boot, setBoot] = _useState(4);
+  const [rush, setRush] = _useState(140);
+  const [at, setAt] = _useState(55);
+  const all = _useMemo(() => Object.fromEntries(Object.keys(MODES).map((k) => [k, simulate(k, target, boot, at, rush)])), [target, boot, at, rush]), curve = _useMemo(() => Object.fromEntries(Object.keys(MODES).map((k) => [k, TARGETS.map((g) => { const s = simulate(k, g, boot, at, rush); return [s.hours, s.late]; })])), [boot, at, rush]), s = all[mode];
 
   _useEffect(() => {
-    const ctx = window.fitCanvas(cvRef.current, CW, CH);
-    let raf, last = performance.now();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("YELLOW: REQUESTS PER SECOND. BLUE: WHAT THE MACHINES CAN HANDLE. CLICK TO MOVE THE RUSH", 0, 11); const top = 420, a = window.drawAxes(ctx, [36, 22, W - 6, 206], { x: [0, LEN], y: [0, top], xTicks: [0, 20, 40, 60, 80, 100, 120], yTicks: [0, 100, 200, 300, 400], xFmt: (v) => v + " min" }), P = s.out; ctx.fillStyle = "rgba(96,165,250,0.12)"; P.forEach((p) => ctx.fillRect(a.sx(p.t), a.sy(Math.min(top, p.cap)), 1.7, 206 - a.sy(Math.min(top, p.cap)))); P.forEach((p) => { if (p.v > p.cap) { ctx.fillStyle = "rgba(248,113,113,0.75)"; ctx.fillRect(a.sx(p.t), a.sy(p.v), 1.7, a.sy(p.cap) - a.sy(p.v)); } if (p.coming) { ctx.fillStyle = VIOLET; ctx.fillRect(a.sx(p.t), 22, 1.7, 4); } }); ctx.strokeStyle = BLUE; ctx.lineWidth = 2; ctx.beginPath(); P.forEach((p, i) => { if (i) ctx.lineTo(a.sx(p.t), a.sy(Math.min(top, P[i - 1].cap))); ctx.lineTo(a.sx(p.t), a.sy(Math.min(top, p.cap))); }); ctx.stroke(); ctx.strokeStyle = AMBER; ctx.lineWidth = 2; ctx.beginPath(); P.forEach((p) => ctx.lineTo(a.sx(p.t), a.sy(p.v))); ctx.stroke(); if (P.some((p) => p.coming)) write("violet: machines are starting", W - 10, 38, VIOLET, undefined, "right");
+    write("HOW LONG A NEW REQUEST WAITS", 0, 244); const wt = Math.max(5, Math.ceil(s.worst / 5) * 5), b = window.drawAxes(ctx, [36, 252, W - 6, 300], { x: [0, LEN], y: [0, wt], xTicks: [], yTicks: [0, wt], yFmt: (v) => v + " s" }); ctx.fillStyle = RED; P.forEach((p) => { if (p.wait > 0) ctx.fillRect(a.sx(p.t), b.sy(p.wait), 1.7, 300 - b.sy(p.wait)); });
+    write("COST AND LATE REQUESTS, FOR EVERY TARGET", 0, 330); const hs = Object.values(curve).flat().map((q) => q[0]), hi = Math.ceil(Math.max(...hs) / 10) * 10, lt = Math.max(0.1, Math.ceil(Math.max(...Object.values(curve).flat().map((q) => q[1])) * 10) / 10), c = window.drawAxes(ctx, [36, 342, 400, H - 26], { x: [0, hi], y: [0, lt], xTicks: window.niceTicks(0, hi, 4), yTicks: [0, lt], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "machine hours" }); for (const [k, o] of Object.entries(MODES)) { ctx.strokeStyle = o.color; ctx.globalAlpha = k === mode ? 1 : 0.5; ctx.lineWidth = k === mode ? 2.4 : 1.4; ctx.beginPath(); curve[k].forEach((q) => ctx.lineTo(c.sx(q[0]), c.sy(q[1]))); ctx.stroke(); } ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(c.sx(s.hours), c.sy(s.late), 5, 0, 7); ctx.fill(); write("lower left is best", 396, 354, undefined, undefined, "right");
+    write("late", 566, 330, undefined, undefined, "right"); write("machine hours", W, 330, undefined, undefined, "right"); Object.entries(MODES).forEach(([k, o], i) => { const y = 354 + i * 26, q = all[k]; ctx.fillStyle = o.color; ctx.fillRect(424, y - 9, 10, 10); write(o.label, 440, y, k === mode ? "#fff" : "#94a3b8", "11px JetBrains Mono, monospace"); write((q.late * 100).toFixed(1) + "%", 604, y, q.late > 0.01 ? RED : GREEN, "600 12px JetBrains Mono, monospace", "right"); write(q.hours.toFixed(1), W, y, "#e2e8f0", "600 12px JetBrains Mono, monospace", "right"); });
+  });
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H); if (y < 300) setAt(Math.round(Math.max(5, Math.min(100, (x - 36) / (W - 42) * LEN)))); };
 
-    function stepSim(dt) {
-      const S = sim.current; const { target, cold, maxRep, running } = cfg.current;
-      if (!running) return;
-      S.t += dt;
-      const load = demand(S.t, S.spike);
-      // promote pending replicas whose cold start elapsed
-      S.pending = S.pending.filter(rt => { if (S.t >= rt) { S.ready++; return false; } return true; });
-      const cap = S.ready * CAP;
-      const total = S.ready + S.pending.length;
-      // HPA-style desired count
-      const desired = Math.max(1, Math.min(maxRep, Math.ceil(load / (target * CAP))));
-      if (desired > total) { for (let i = 0; i < desired - total; i++) S.pending.push(S.t + cold); }
-      else if (desired < S.ready) { S.ready = Math.max(desired, 1); } // scale-in is instant
-      const util = cap > 0 ? load / cap : 99;
-      const breach = load > cap;
-      S.cost += S.ready * dt;             // replica-seconds
-      S.totalT += dt; if (breach) S.breachT += dt;
-      S.hist.push({ load, cap, ready: S.ready, breach });
-      if (S.hist.length > CW - MARGIN.l - MARGIN.r) S.hist.shift();
-    }
-
-    function draw() {
-      const S = sim.current;
-      ctx.fillStyle = "#05060f"; ctx.fillRect(0, 0, CW, CH);
-      const gx = MARGIN.l, gy = MARGIN.t, gw = CW - MARGIN.l - MARGIN.r, gh = CH - MARGIN.t - MARGIN.b;
-      // y scale
-      let ymax = 60; for (const h of S.hist) { ymax = Math.max(ymax, h.load, h.cap); }
-      ymax *= 1.1;
-      const Y = (v) => gy + gh - (v / ymax) * gh;
-      // breach shading
-      for (let i = 0; i < S.hist.length; i++) {
-        if (S.hist[i].breach) { ctx.fillStyle = "rgba(239,68,68,0.16)"; ctx.fillRect(gx + i, gy, 1, gh); }
-      }
-      // capacity staircase (blue)
-      ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.4; ctx.beginPath();
-      for (let i = 0; i < S.hist.length; i++) { const x = gx + i, y = Y(S.hist[i].cap); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-      ctx.stroke();
-      // demand (amber)
-      ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.4; ctx.beginPath();
-      for (let i = 0; i < S.hist.length; i++) { const x = gx + i, y = Y(S.hist[i].load); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-      ctx.stroke();
-      // labels
-      ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillStyle = "#fbbf24"; ctx.fillText("demand", gx + 4, gy + 10);
-      ctx.fillStyle = "#60a5fa"; ctx.fillText("capacity", gx + 56, gy + 10);
-      ctx.fillStyle = "rgba(239,68,68,0.9)"; ctx.fillText("SLO breach", gx + gw - 70, gy + 10);
-      // replica pips (bottom strip)
-      const ready = S.ready, pend = S.pending.length;
-      for (let i = 0; i < ready; i++) { ctx.fillStyle = "#60a5fa"; ctx.fillRect(gx + i * 9, CH - 9, 7, 6); }
-      for (let i = 0; i < pend; i++) { ctx.fillStyle = "rgba(168,85,247,0.7)"; ctx.fillRect(gx + (ready + i) * 9, CH - 9, 7, 6); }
-    }
-
-    let uiAcc = 0;
-    function frame(now) {
-      let dt = (now - last) / 1000; last = now;       // seconds
-      // Clamped below too: a frame's timestamp can be earlier than the performance.now()
-      // taken when the loop was set up, and that made the first SLO reading negative.
-      dt = Math.max(0, Math.min(0.1, dt));
-      dt *= 2.2;                                       // sim runs a bit faster than realtime
-      stepSim(dt); draw();
-      uiAcc += dt;
-      if (uiAcc > 0.18) {
-        uiAcc = 0; const S = sim.current; const load = demand(S.t, S.spike), cap = S.ready * CAP;
-        setStats({ rep: S.ready, pending: S.pending.length, util: cap > 0 ? load / cap : 99, load, cap, cost: S.cost, breach: S.totalT > 0 ? S.breachT / S.totalT : 0 });
-      }
-      raf = requestAnimationFrame(frame);
-    }
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  const over = stats.util > 1;
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: over ? "rgba(239,68,68,0.95)" : "var(--muted)" }}>
-        {over ? "SLO BREACH: demand exceeds ready capacity (waiting on cold starts)" : "AUTOSCALER TRACKING DEMAND"}
-      </span>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 0.86 : 1.15), maxWidth: "100%", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
-      <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>bottom pips: blue = ready replicas, violet = cold-starting · each replica serves {CAP} req/s</span>
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "crosshair" }} />;
   const controls = (
     <ControlGroup>
-      <DemoButton onClick={() => setRunning(r => !r)} tone="violet" primary>{running ? "PAUSE" : "PLAY"}</DemoButton>
-      <DemoButton onClick={() => { const S = sim.current; if (S) S.spike = S.t + 8; }} tone="blue">INJECT SPIKE</DemoButton>
-      <Slider label="// TARGET UTILIZATION" min={0.3} max={0.95} step={0.05} value={target} onChange={setTarget} tone="violet"
-        help="The controller adds replicas to keep utilization near this. Low target = lots of spare headroom, so spikes rarely breach the SLO, but you pay for idle replicas. High target is cheap but fragile: any surge breaches before new replicas warm up." />
-      <Slider label="// COLD START" min={0} max={16} step={1} value={cold} onChange={setCold} suffix=" s" tone="violet"
-        help="Seconds a new replica takes to become ready (image pull, model load, JIT warmup). This reaction lag is why autoscaling can't react instantly to spikes. The longer it is, the worse the transient breaches. The single biggest enemy of reactive autoscaling." />
-      <Slider label="// MAX REPLICAS" min={2} max={20} step={1} value={maxRep} onChange={setMaxRep} tone="blue"
-        help="Hard ceiling on the pool. If demand needs more than this, you're capacity-capped and breach no matter what. That is the case for capacity planning on top of autoscaling." />
-      <StatReadout label="REPLICAS" value={stats.rep + (stats.pending ? " (+" + stats.pending + " warming)" : "")} accent="var(--blue-lt)" />
-      <StatReadout label="UTILIZATION" value={(stats.util * 100).toFixed(0) + "%"} accent={over ? "rgba(239,68,68,0.95)" : "var(--blue-lt)"} />
-      <StatReadout label="SLO VIOLATIONS" value={(stats.breach * 100).toFixed(1) + "% of time"} accent="var(--violet-lt)" />
-      <StatReadout label="COST" value={Math.round(stats.cost) + " replica-s"} accent="var(--violet-lt)" />
-      <Legend items={[{ label: "demand", color: "#fbbf24" }, { label: "capacity", color: "#60a5fa" }, { label: "breach", color: "#ef4444" }]} />
+      <SegmentedControl label="// HOW MANY MACHINES" value={mode} onChange={setMode} options={Object.entries(MODES).map(([value, o]) => ({ value, label: o.label }))} help="Look ahead: continues the current trend until new machines would be ready." />
+      <Slider label="// TARGET USE" min={0.3} max={0.95} step={0.05} value={target} onChange={setTarget} help="0.7 means: as many machines as needed to keep each one 70% busy." />
+      <Slider label="// A NEW MACHINE NEEDS" min={0} max={12} step={1} value={boot} onChange={setBoot} suffix=" min" tone="violet" help="Finding a free machine, loading the program and the model weights." />
+      <Slider label="// SIZE OF THE RUSH" min={0} max={200} step={20} value={rush} onChange={setRush} suffix=" per second" />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="LATE REQUESTS" value={(s.late * 100).toFixed(1) + "%"} accent={s.late > 0.01 ? RED : GREEN} />
+        <StatReadout label="LONGEST WAIT" value={s.worst < 1 ? "under 1 s" : Math.round(s.worst) + " s"} accent={s.worst > 1 ? RED : GREEN} />
+        <StatReadout label="MACHINE HOURS" value={s.hours.toFixed(1)} accent={BLUE} />
+        <StatReadout label="REALLY BUSY" value={Math.round(s.use * 100) + "%"} accent={AMBER} />
+      </div>
+      <Legend items={[{ color: AMBER, label: "requests" }, { color: BLUE, label: "capacity" }, { color: RED, label: "too few machines" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Traffic is not constant, so a fixed fleet is either wasteful at night or
-        overwhelmed at peak. An <b>autoscaler</b> closes the loop: measure load,
-        compute how many replicas would keep utilization near a <b>target</b>{" "}
-        (desired = ⌈load ÷ (target &times; per-replica capacity)⌉), and adjust the
-        pool. The amber demand line wanders and the blue capacity staircase chases it.
+        The number of users changes all day. A fixed number of machines is either too expensive
+        or too small. <b>Autoscaling</b> measures the load and starts or stops machines to match
+        it.
       </DemoP>
-      <DemoP>The whole difficulty is the <b>cold start</b>:</DemoP>
       <DemoUL>
         <DemoLI>
-          A new replica is not instant. It pulls an image, loads weights and warms up.
+          The rule is simple: enough machines so that each one is about <b>70% busy</b>.
         </DemoLI>
         <DemoLI>
-          So when demand spikes, hit <b>INJECT SPIKE</b>, capacity cannot rise fast
-          enough and you get a red <b>SLO breach</b> until the warming replicas, the
-          violet pips, come online.
+          The hard part is the <b>delay</b>. A new machine must load the program and gigabytes
+          of weights first. Until then, requests pile up.
         </DemoLI>
         <DemoLI>
-          Drop <b>TARGET UTILIZATION</b> and you carry spare headroom that absorbs
-          spikes, so far fewer breaches, but the <b>cost</b> in replica-seconds climbs
-          because you are running idle capacity.
+          A lower target keeps machines in <b>reserve</b>. That costs money every hour, but
+          covers the first minutes of a rush.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        That headroom-against-cost dial, plus the cold-start lag, is the entire game
-        of capacity management.
+        Looking ahead helps when the load rises steadily. It does not help against a rush
+        without warning. The best cure is a shorter start: weights already on the disk, and a
+        few machines kept warm.
       </DemoP>
     </>
   );
@@ -214,8 +119,9 @@ function AutoscalingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Autoscaling"
-      subtitle="Size the replica pool to chase a moving load. Watch cold-start lag breach the SLO on spikes while spare headroom trades cost for safety. A live control-loop simulation."
+      subtitle="Start machines when many users come, and stop them when they leave. The delay is the problem."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -223,5 +129,28 @@ function AutoscalingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Two hours. Yellow is the number of requests, blue what the running machines can handle. Red means too few machines, and the strip below shows how long people then wait. Click in the chart to move the rush.",
+  tries: [
+    { ask: "Why does it fail during the rush?",
+      set: { "// HOW MANY MACHINES": "React to the load", "// A NEW MACHINE NEEDS": 4 }, do: [], after: 600, check: ["LATE REQUESTS > 5", "LONGEST WAIT > 30"],
+      see: "The machines are ordered in time, but they arrive minutes too late. Some people wait up to a minute.",
+      why: "The rush needs one minute, a new machine four. All requests in between pile up." },
+    { ask: "What does a reserve cost?",
+      set: { "// HOW MANY MACHINES": "React to the load", "// TARGET USE": 0.4 }, do: [], after: 600, check: ["LATE REQUESTS < 1", "MACHINE HOURS > 28"],
+      see: "Nobody waits, but the bill is 70% higher.",
+      why: "At 40% use, more than half of every machine is free. This reserve covers the first minutes, and it is paid for all day." },
+    { ask: "When does looking ahead help?",
+      set: { "// HOW MANY MACHINES": "Look ahead", "// SIZE OF THE RUSH": 0, "// TARGET USE": 0.9, "// A NEW MACHINE NEEDS": 10 }, do: [], after: 600, check: ["LATE REQUESTS < 5"],
+      see: "2.6% late instead of 28.7% when only reacting.",
+      why: "Without a rush, the load rises slowly and steadily. The program continues the trend and orders machines ten minutes earlier. A sudden rush cannot be seen in any trend." },
+  ],
+  math: [String.raw`n(t) = \left\lceil \frac{\text{load}(t)}{u \cdot c} \right\rceil`, "n is the number of machines, c what one machine can handle, and u the target use. A smaller u means more reserve."],
+  trap: "Scaling down as fast as up. The load often comes back a minute later, and the new start costs more than the short pause has saved. So wait a few minutes before stopping a machine.",
+  say: "I scale on a signal that shows saturation early, such as queue length or requests in flight, and not only on processor use. The key number is the cold start: the reserve must cover the load growth during that time. For language models I shorten it with weights on local disk and a warm pool.",
+};
 
 window.mountDemo(<AutoscalingDemo />);

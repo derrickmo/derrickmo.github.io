@@ -9,172 +9,87 @@
 // with planted clusters the colors merge into the true communities. Real greedy
 // modularity optimization (Q computed exactly each move).
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, useIsMobile, SegmentedControl, Toggle, Legend, TextField,
 } = window;
 
-const CW = 300, CH = 250;
-const PALETTE = ["#60a5fa", "#a855f7", "#34d399", "#fbbf24", "#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#f87171", "#c084fc"];
-
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-
-function buildGraph(seed, pout) {
-  const rand = rng(seed); const groups = 3, per = 7, N = groups * per; const nodes = [];
-  const centers = [[CW * 0.3, CH * 0.32], [CW * 0.72, CH * 0.36], [CW * 0.5, CH * 0.76]];
-  for (let g = 0; g < groups; g++) for (let k = 0; k < per; k++) {
-    const a = rand() * Math.PI * 2, r = 18 + rand() * 30;
-    nodes.push({ x: centers[g][0] + Math.cos(a) * r, y: centers[g][1] + Math.sin(a) * r, truth: g });
-  }
-  const A = Array.from({ length: N }, () => new Set());
-  for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
-    const p = nodes[i].truth === nodes[j].truth ? 0.55 : pout;
-    if (rand() < p) { A[i].add(j); A[j].add(i); }
-  }
-  // ensure no isolated node
-  for (let i = 0; i < N; i++) if (A[i].size === 0) { let j = (i + 1) % N; A[i].add(j); A[j].add(i); }
-  const edges = []; for (let i = 0; i < N; i++) for (const j of A[i]) if (j > i) edges.push([i, j]);
-  const deg = A.map(s => s.size); const m = edges.length;
-  return { N, nodes, A, edges, deg, m };
-}
-
-function modularity(g, comm) {
-  const twoM = 2 * g.m || 1; const inw = {}, tot = {};
-  for (let i = 0; i < g.N; i++) { tot[comm[i]] = (tot[comm[i]] || 0) + g.deg[i]; }
-  for (const [i, j] of g.edges) if (comm[i] === comm[j]) inw[comm[i]] = (inw[comm[i]] || 0) + 2;
-  let Q = 0; const seen = new Set([...Object.keys(tot)]);
-  for (const c of seen) { const t = tot[c] || 0, w = inw[c] || 0; Q += w / twoM - (t / twoM) * (t / twoM); }
-  return Q;
-}
+const W = 720, H = 440, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", BLUE = "#60a5fa", G = 4, SIZE = 9, N = G * SIZE, COL = ["#60a5fa", "#fbbf24", "#34d399", "#f472b6", "#c084fc", "#fb923c", "#22d3ee", "#a3e635", "#f87171", "#94a3b8", "#e2e8f0", "#7dd3fc"];
+// Friends: four planted groups. Inside a group, links are common. Between groups, the slider decides.
+function graph(seed, between) { const r = window.repeatableRandom(seed), E = []; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const u = r(), inside = ((i / SIZE) | 0) === ((j / SIZE) | 0); if (u < (inside ? 0.5 : between)) E.push([i, j]); } const near = Array.from({ length: N }, () => []); for (const [a, b] of E) { near[a].push(b); near[b].push(a); }
+  const P = Array.from({ length: N }, () => [r() - 0.5, r() - 0.5]); for (let s = 0; s < 260; s++) { const F = P.map(() => [0, 0]); for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const dx = P[i][0] - P[j][0], dy = P[i][1] - P[j][1], q = Math.max(0.002, dx * dx + dy * dy), f = 0.012 / q; F[i][0] += f * dx; F[i][1] += f * dy; F[j][0] -= f * dx; F[j][1] -= f * dy; } for (const [a, b] of E) { const dx = P[b][0] - P[a][0], dy = P[b][1] - P[a][1]; F[a][0] += 0.3 * dx; F[a][1] += 0.3 * dy; F[b][0] -= 0.3 * dx; F[b][1] -= 0.3 * dy; } P.forEach((p, i) => { p[0] += 0.12 * (F[i][0] - 0.25 * p[0]); p[1] += 0.12 * (F[i][1] - 0.25 * p[1]); }); }
+  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); return { E, near, deg: near.map((q) => q.length), m: E.length, P: P.map((p) => [18 + (p[0] - x0) / (x1 - x0) * 384, 34 + (p[1] - y0) / (y1 - y0) * 384]) }; }
+const quality = (g, c, res) => { const k = {}; let inside = 0; g.deg.forEach((d, i) => { k[c[i]] = (k[c[i]] || 0) + d; }); for (const [a, b] of g.E) if (c[a] === c[b]) inside++; return inside / g.m - res * Object.values(k).reduce((s, v) => s + (v / 2 / g.m) ** 2, 0); };
+// All moves of the method, one after the other: first single people, then (if allowed) whole groups.
+function solve(g, res, blocks) { let c = g.deg.map((_, i) => i); const log = [{ c, q: quality(g, c, res), who: null }], move = (set, to, kind) => { c = c.map((v, i) => (set.includes(i) ? to : v)); log.push({ c, q: quality(g, c, res), who: set, kind }); }; for (let round = 0; round < 40; round++) { let any = false; for (let again = true, t = 0; again && t < 20; t++) { again = false; for (let i = 0; i < N; i++) { const base = quality(g, c, res); let best = 1e-9, to = -1; for (const v of new Set(g.near[i].map((j) => c[j]))) if (v !== c[i]) { const q = quality(g, c.map((x, j) => (j === i ? v : x)), res) - base; if (q > best) { best = q; to = v; } } if (to >= 0) { move([i], to, "one"); again = any = true; } } } if (!blocks) break; const base = quality(g, c, res), ids = [...new Set(c)]; let best = 1e-9, pair = null; for (const a of ids) for (const b of ids) if (a < b) { const q = quality(g, c.map((x) => (x === b ? a : x)), res) - base; if (q > best) { best = q; pair = [a, b]; } } if (!pair) break; const set = c.map((v, i) => (v === pair[1] ? i : -1)).filter((i) => i >= 0); move(set, pair[0], "group"); } return log; }
+const TRUE = Array.from({ length: N }, (_, i) => (i / SIZE) | 0), agree = (c) => { let ok = 0, n = 0; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { n++; if ((c[i] === c[j]) === (TRUE[i] === TRUE[j])) ok++; } return ok / n; };
 
 function LouvainDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-  const [seed, setSeed] = _useState(2);
-  const [pout, setPout] = _useState(0.06);
-  const [speed, setSpeed] = _useState(6);
+  const canvasRef = _useRef(null);
+  const [between, setBetween] = _useState(0.05);
+  const [res, setRes] = _useState(1);
+  const [blocks, setBlocks] = _useState(true);
+  const [seed, setSeed] = _useState(7);
+  const [step, setStep] = _useState(0);
   const [running, setRunning] = _useState(false);
-  const [Q, setQ] = _useState(0);
-  const [nc, setNc] = _useState(0);
-  const [done, setDone] = _useState(false);
-  const [phase, setPhase] = _useState(1);
+  const g = _useMemo(() => graph(seed, between), [seed, between]), log = _useMemo(() => solve(g, res, blocks), [g, res, blocks]), at = Math.min(step, log.length - 1), now = log[at], ids = [...new Set(now.c)], goal = quality(g, TRUE, res), size = (v) => now.c.filter((x) => x === v).length, order = [...ids].sort((a, b) => size(b) - size(a)), color = (v) => (size(v) === 1 ? "#64748b" : COL[order.indexOf(v) % COL.length]);
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < log.length - 1) setStep(at + 1); else setRunning(false); }, 130); return () => clearTimeout(t); }, [running, at, log]);
 
-  const gRef = _useRef(null), stRef = _useRef(null), spRef = _useRef(speed);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  function init() {
-    const g = buildGraph(seed * 277 + 3, pout); gRef.current = g;
-    const comm = Array.from({ length: g.N }, (_, i) => i);
-    // units: what one step moves. Phase 1 moves single nodes; each later phase moves the
-    // communities found so far as blocks, which is Louvain's "collapse into super-nodes".
-    stRef.current = { comm, units: comm.map((i) => [i]), phase: 1, cursor: 0, changedInPass: false, finished: false, last: -1 };
-    setQ(modularity(g, comm)); setNc(new Set(comm).size); setDone(false); setPhase(1);
-  }
-
-  function step() {
-    const g = gRef.current, st = stRef.current; if (st.finished) return true;
-    const unit = st.units[st.cursor], i = unit[0]; const comm = st.comm;
-    const put = (c) => { for (const u of unit) comm[u] = c; };
-    const cands = new Set([comm[i]]); for (const u of unit) for (const j of g.A[u]) cands.add(comm[j]);
-    let bestC = comm[i], bestQ = -Infinity; const orig = comm[i];
-    for (const c of cands) { put(c); const q = modularity(g, comm); if (q > bestQ + 1e-12) { bestQ = q; bestC = c; } }
-    put(bestC); if (bestC !== orig) st.changedInPass = true; st.last = i;
-    st.cursor++;
-    if (st.cursor >= st.units.length) {
-      st.cursor = 0;
-      if (!st.changedInPass) {
-        const groups = new Map(); comm.forEach((c, u) => groups.set(c, [...(groups.get(c) || []), u]));
-        // Collapse and go again, until collapsing gives nothing smaller to move.
-        if (groups.size < st.units.length) { st.units = [...groups.values()]; st.phase++; setPhase(st.phase); }
-        else { st.finished = true; setDone(true); }
-      }
-      st.changedInPass = false;
-    }
-    setQ(modularity(g, comm)); setNc(new Set(comm).size);
-    return st.finished;
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const g = gRef.current, st = stRef.current; if (!g) return;
-    const comm = st.comm; const uniq = [...new Set(comm)].sort((a, b) => a - b); const cmap = {}; uniq.forEach((c, k) => cmap[c] = PALETTE[k % PALETTE.length]);
-    for (const [i, j] of g.edges) { const a = g.nodes[i], b = g.nodes[j]; const same = comm[i] === comm[j]; ctx.strokeStyle = same ? cmap[comm[i]] + "99" : "rgba(148,163,184,0.18)"; ctx.lineWidth = same ? 1.6 : 0.8; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
-    for (let i = 0; i < g.N; i++) { const n = g.nodes[i]; ctx.fillStyle = cmap[comm[i]]; ctx.beginPath(); ctx.arc(n.x, n.y, i === st.last ? 8 : 6, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1; ctx.stroke(); }
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, [seed, pout]);
   _useEffect(() => {
-    if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => { if (!alive) return; if (t - last > 1000 / Math.max(1, spRef.current)) { last = t; const fin = step(); draw(); if (fin) setRunning(false); } raf = requestAnimationFrame(loop); };
-    raf = requestAnimationFrame(loop); return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  }, [running]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, a, b, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, a, b); };
+    write("36 PEOPLE AND WHO KNOWS WHOM. COLOR: THE GROUP THEY ARE IN NOW", 0, 11); for (const [a, b] of g.E) { const same = now.c[a] === now.c[b]; ctx.strokeStyle = same ? color(now.c[a]) : "rgba(148,163,184,0.25)"; ctx.globalAlpha = same ? 0.6 : 1; ctx.lineWidth = same ? 1.8 : 0.9; ctx.beginPath(); ctx.moveTo(...g.P[a]); ctx.lineTo(...g.P[b]); ctx.stroke(); } ctx.globalAlpha = 1; g.P.forEach(([x, y], i) => { ctx.fillStyle = color(now.c[i]); ctx.beginPath(); ctx.arc(x, y, 8.5, 0, 7); ctx.fill(); if (now.who && now.who.includes(i)) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke(); } write("ABCD"[TRUE[i]], x, y + 3, "#0b1020", "700 9px JetBrains Mono, monospace", "center"); });
+    const x0 = 444; write("QUALITY Q AFTER EVERY MOVE", x0, 11); const lo = Math.min(-0.05, log[0].q), hi = Math.max(goal, ...log.map((l) => l.q)) * 1.12, a = window.drawAxes(ctx, [x0 + 30, 24, W - 6, 190], { x: [0, log.length - 1 || 1], y: [lo, hi], xTicks: window.niceTicks(0, log.length - 1, 4), yTicks: window.niceTicks(lo, hi, 4), xLabel: "moves" }); ctx.strokeStyle = "rgba(148,163,184,0.8)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(a.sx(0), a.sy(goal)); ctx.lineTo(W - 6, a.sy(goal)); ctx.stroke(); ctx.setLineDash([]); write("dashed: the groups A to D", W - 8, a.sy(lo) - 6, undefined, undefined, "right"); log.forEach((l, i) => { if (!i) return; ctx.strokeStyle = l.kind === "group" ? AMBER : BLUE; ctx.lineWidth = 2.6; ctx.globalAlpha = i <= at ? 1 : 0.25; ctx.beginPath(); ctx.moveTo(a.sx(i - 1), a.sy(log[i - 1].q)); ctx.lineTo(a.sx(i), a.sy(l.q)); ctx.stroke(); }); ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(at), a.sy(now.q), 5, 0, 7); ctx.fill();
+    write("THE GROUPS NOW, AND WHO IS IN THEM", x0, 238); order.slice(0, 9).forEach((v, i) => { const y = 248 + i * 19, who = now.c.map((x, k) => (x === v ? k : -1)).filter((k) => k >= 0); who.forEach((k, j) => { ctx.fillStyle = color(v); ctx.fillRect(x0 + j * 14.5, y, 13, 15); write("ABCD"[TRUE[k]], x0 + j * 14.5 + 6.5, y + 11, "#0b1020", "700 9px JetBrains Mono, monospace", "center"); }); }); if (order.length > 9) write(`and ${order.length - 9} more`, x0, 248 + 9 * 19 + 10);
+  });
+  const change = (f) => (v) => { setRunning(false); setStep(0); f(v); };
 
-  const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef}
-        style={{ width: CW * (mobile ? 1.1 : 1.5), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>node color = community · each starts alone, then merges to maximize modularity</span>
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// INTER-COMMUNITY EDGES" min={0.0} max={0.35} step={0.01} value={pout} onChange={setPout} tone="violet"
-        help="Probability of an edge between nodes in different planted clusters (within-cluster is fixed at 0.55). Low = crisp communities that are easy to recover; raise it and the clusters blur until modularity can no longer tell them apart." />
-      <Slider label="// GRAPH" min={1} max={9} step={1} value={seed} onChange={setSeed} tone="blue"
-        help="Resample the planted-community graph (3 clusters of 7 nodes)." />
-      <Slider label="// SPEED" min={1} max={20} step={1} value={speed} onChange={setSpeed} suffix=" /s"
-        help="Node moves per second. Each step puts one node into the neighboring community that most raises modularity. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet" disabled={done}>{running ? "PAUSE" : "OPTIMIZE"}</DemoButton>
-        <DemoButton onClick={() => { if (!running && !done) { step(); draw(); } }} disabled={running || done}>STEP</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => { if (!running && at >= log.length - 1) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(Math.min(at + 1, log.length - 1)); }}>STEP</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(1e6); }}>TO THE END</DemoButton>
+        <DemoButton onClick={() => { change(setSeed)(seed + 1); }} tone="violet">NEW PEOPLE</DemoButton>
       </div>
+      <Slider label="// LINKS BETWEEN THE GROUPS" min={0} max={0.5} step={0.05} value={between} onChange={change(setBetween)} help="Chance that two people from different groups know each other. Inside a group it is 0.5." />
+      <Slider label="// PREFER SMALL GROUPS" min={0.2} max={3} step={0.2} value={res} onChange={change(setRes)} tone="violet" help="The resolution. 1 is the usual value. Below 1 groups get larger, above 1 smaller." />
+      <Toggle label="// WHOLE GROUPS MAY MOVE" value={blocks} onChange={change(setBlocks)} help="The second phase of the Louvain method." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="MODULARITY Q" value={Q.toFixed(3)} accent={Q > 0.3 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="COMMUNITIES" value={nc} accent="var(--violet-lt)" />
-        <StatReadout label="TRUE COMMUNITIES" value={3} accent="var(--dim)" />
-        <StatReadout label="STATUS" value={done ? "CONVERGED" : phase === 1 ? "MOVING NODES" : "MOVING GROUPS"} accent={done ? "#34d399" : "#fbbf24"} />
+        <StatReadout label="QUALITY Q" value={now.q.toFixed(2).replace("-", "−")} accent={BLUE} />
+        <StatReadout label="GROUPS" value={ids.length} accent={ids.length === 4 ? GREEN : AMBER} />
+        <StatReadout label="PAIRS JUDGED RIGHT" value={Math.round(agree(now.c) * 100) + "%"} accent={agree(now.c) > 0.95 ? GREEN : RED} />
+        <StatReadout label="MOVES" value={`${at} of ${log.length - 1}`} />
       </div>
+      <Legend items={[{ color: BLUE, label: "one person moves" }, { color: AMBER, label: "a whole group moves" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Community detection asks which nodes form tightly-knit groups. The score is{" "}
-        <b>modularity Q</b>, how many more edges fall inside communities than you would
-        expect if the same nodes wired up at random.
+        Who belongs together in a network? A good group has <b>more links inside</b> than one
+        would expect by chance. The quality Q, called modularity, measures exactly this
+        surplus. The Louvain method improves it step by step.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Every node starts in its own community, which is why the colors all differ
-          at step zero.
+          At first everyone is alone. Then each person moves to the group of a neighbor, if this
+          raises Q.
         </DemoLI>
         <DemoLI>
-          The algorithm repeatedly moves each node into whichever neighboring community
-          raises Q the most.
+          At some point <b>no single</b> move helps, although two groups should be one. Then whole
+          groups are merged, as if each one were a single person.
         </DemoLI>
         <DemoLI>
-          When no single node wants to move, each community becomes one block and the
-          moves start again with whole blocks. Watch the last few groups merge into the
-          three planted clusters.
+          The method never undoes a merger. It is very <b>fast</b>, also for millions of nodes, but
+          the result is not always the best one.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        That second phase is what the <b>Louvain</b> method adds. At the starting settings
-        single-node moves get stuck at six groups, because no one node can leave a small
-        group without lowering Q, and moving blocks takes it to three. The catch lives in
-        the <b>inter-community edge</b> slider: with few cross-edges the clusters pop
-        out cleanly, but as you blur them modularity flattens and the algorithm starts
-        merging real groups or splitting them. There is no ground-truth label to appeal
-        to, only the Q surface, and it has many near-equal optima. That is the
-        resolution-limit problem.
+        Beware: it finds groups in <b>every</b> network, even in a random one, and Q is above 0
+        there too. So compare Q with that of a random network with the same number of links
+        before you believe in the groups.
       </DemoP>
     </>
   );
@@ -202,12 +117,36 @@ function LouvainDemo() {
   );
 
   return (
-    <DemoLayout title="Community Detection (Louvain)"
-      subtitle="Find the groups in a network. Greedily move nodes to maximize modularity and the colors merge into communities, until too many cross-edges blur them away."
+    <DemoLayout
+      guide={GUIDE} title="Community Detection (Louvain)"
+      subtitle="Find the circles of friends in a network, without being told how many there are."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "36 people from four planted groups. The letter shows the true group, the color the group found so far. The chart shows the quality Q after every move, and the list below shows who is in each group.",
+  tries: [
+    { ask: "Does it find the four groups?",
+      set: { "// LINKS BETWEEN THE GROUPS": 0.05, "// WHOLE GROUPS MAY MOVE": true }, do: ["TO THE END"], after: 600, check: ["GROUPS = 4", "PAIRS JUDGED RIGHT > 98"],
+      see: "Yes, all 36 people are in the right group.",
+      why: "Nobody told it the number four. Merging two of these groups, or splitting one, would lower Q." },
+    { ask: "Why must whole groups move?",
+      set: { "// LINKS BETWEEN THE GROUPS": 0.05, "// WHOLE GROUPS MAY MOVE": false }, do: ["TO THE END"], after: 600, check: ["GROUPS > 5"],
+      see: "It stops with 8 groups. No single person wants to move any more.",
+      why: "Whoever changes alone loses the links to the own small group. Only the whole group together gains." },
+    { ask: "What if there are no groups at all?",
+      set: { "// LINKS BETWEEN THE GROUPS": 0.5 }, do: ["TO THE END"], after: 600, check: ["QUALITY Q > 0.05", "PAIRS JUDGED RIGHT < 75"],
+      see: "It still finds some, with Q above 0. The letters are mixed at random.",
+      why: "Now links between groups are as common as inside. By chance, some people have more links with each other, and the method makes a group out of that." },
+  ],
+  math: [String.raw`Q = \sum_{c} \left[ \frac{L_c}{m} - \gamma \left( \frac{d_c}{2m} \right)^2 \right]`, "For each group c: L_c is the number of links inside, d_c the sum of the links of all members, and m the number of all links. The second part is what chance would give. γ is the resolution."],
+  trap: "Reading small groups out of a large network. Q has a limit: groups below a certain size are merged even if they are perfectly separate. A higher resolution finds them.",
+  say: "Louvain greedily optimizes modularity in two alternating phases: local moves and aggregation into super nodes. It runs in nearly linear time. Its known flaws are the resolution limit and communities that may be badly connected. Leiden fixes the second one, so I would use Leiden in practice.",
+};
 
 window.mountDemo(<LouvainDemo />);

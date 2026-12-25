@@ -498,3 +498,25 @@ window.wordSearch = function wordSearch(texts) {
   search.words = (t) => new Set(count(t).keys()); search.stem = stemWord; return search;
 };
 window.rankOf = (scores) => scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a] || a - b);
+
+// ─── Sound ────────────────────────────────────────────────────
+//   const P = window.powerSpectrum(x, size)     strength of the frequencies k * rate / size, for k < size / 2.
+//                                               size is a power of two; a shorter x is filled up with zeros
+//   window.playSound(x, rate)                   plays the samples once. Call it only from a click
+window.powerSpectrum = function powerSpectrum(x, size = x.length) {
+  const n = size, re = new Float64Array(n), im = new Float64Array(n); re.set(x.length > n ? x.slice(0, n) : x);
+  for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) [re[i], re[j]] = [re[j], re[i]]; }
+  for (let s = 2; s <= n; s <<= 1) for (let k = 0; k < s / 2; k++) { const c = Math.cos(-2 * Math.PI * k / s), d = Math.sin(-2 * Math.PI * k / s); for (let i = k; i < n; i += s) { const j = i + s / 2, u = re[j] * c - im[j] * d, v = re[j] * d + im[j] * c; re[j] = re[i] - u; im[j] = im[i] - v; re[i] += u; im[i] += v; } }
+  return Array.from({ length: n / 2 }, (_, i) => re[i] * re[i] + im[i] * im[i]);
+};
+let audio = null, playing = null;
+window.playSound = function playSound(x, rate) {
+  const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
+  try {
+    audio = audio || new Ctx(); audio.resume(); if (playing) playing.stop();
+    const b = audio.createBuffer(1, x.length, rate), d = b.getChannelData(0), fade = Math.min(rate * 0.015, x.length / 2);
+    let m = 1e-9; for (const v of x) m = Math.max(m, Math.abs(v));
+    for (let i = 0; i < x.length; i++) d[i] = 0.3 * x[i] / m * Math.min(1, i / fade, (x.length - 1 - i) / fade);
+    playing = audio.createBufferSource(); playing.buffer = b; playing.connect(audio.destination); playing.start();
+  } catch (e) { console.warn("No sound:", e.message); }
+};
