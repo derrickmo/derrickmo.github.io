@@ -4,10 +4,10 @@
 
 const { useRef: _useRef, useState: _useState } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, DemoButton, StatReadout, Legend, ControlGroup, Toggle, SegmentedControl,
 } = window;
 
-const N = 7, KOMI = 4.5, BUDGET = 350, CAP = 110;     // human = Black (1), AI = White (2)
+const N = 7, KOMI = 4.5, CAP = 110;     // human = Black (1), AI = White (2)
 const NB = (() => { const a = []; for (let i = 0; i < N * N; i++) { const r = (i / N) | 0, c = i % N, n = []; if (r > 0) n.push(i - N); if (r < N - 1) n.push(i + N); if (c > 0) n.push(i - 1); if (c < N - 1) n.push(i + 1); a.push(n); } return a; })();
 const keyOf = (b) => b.join("");
 
@@ -45,30 +45,44 @@ function score(b) {
   }
   return { black, white };
 }
-function aiSearch(b, ko) {
-  const cands = [];
-  for (let i = 0; i < N * N; i++) { if (b[i] !== 0 || isEye(b, i, 2)) continue; const nb = play(b, i, 2); if (nb && keyOf(nb) !== ko) cands.push({ i, board: nb, n: 0, w: 0 }); }
-  cands.push({ i: "pass", board: b, n: 0, w: 0 });
-  for (let total = 0; total < BUDGET; total++) {
-    let best = null, bv = -1;
-    for (const c of cands) { const v = c.n === 0 ? 1e6 + Math.random() : (c.w / c.n) + 1.4 * Math.sqrt(Math.log(total + 1) / c.n); if (v > bv) { bv = v; best = c; } }
-    const sc = playout(best.board, 1);
-    best.w += (sc.white + KOMI > sc.black) ? 1 : 0; best.n++;
+// Monte Carlo tree search for White. Every imagined game walks down the tree, always to the move that is
+// good so far or was tried rarely, adds one new position, and is then played to the end at random.
+function aiSearch(b, ko, games) {
+  const node = (i, board, before) => ({ i, board, before, n: 0, w: 0, kids: null });
+  const grow = (v, color) => {
+    const kids = [];
+    for (let i = 0; i < N * N; i++) { if (v.board[i] !== 0 || isEye(v.board, i, color)) continue; const nb = play(v.board, i, color); if (nb && keyOf(nb) !== v.before) kids.push(node(i, nb, keyOf(v.board))); }
+    kids.push(node("pass", v.board, null));
+    for (let q = kids.length - 1; q > 0; q--) { const r = (Math.random() * (q + 1)) | 0; [kids[q], kids[r]] = [kids[r], kids[q]]; }
+    return kids;
+  };
+  const top = node(null, b, ko);
+  for (let g = 0; g < games; g++) {
+    const path = [top]; let v = top, color = 2, passes = 0;
+    while (passes < 2 && (v === top || v.n > 0)) {
+      if (!v.kids) v.kids = grow(v, color);
+      let best = null, bv = -1;
+      for (const k of v.kids) { const u = k.n === 0 ? 1e6 : k.w / k.n + 0.4 * Math.sqrt(Math.log(v.n + 1) / k.n); if (u > bv) { bv = u; best = k; } }
+      v = best; path.push(v); passes = v.i === "pass" ? passes + 1 : 0; color = 3 - color;
+    }
+    const s = passes >= 2 ? score(v.board) : playout(v.board, color), white = s.white + KOMI > s.black;
+    path.forEach((k, depth) => { k.n++; if ((depth % 2 === 1) === white) k.w++; });
   }
-  let pick = cands[0]; for (const c of cands) if (c.n > pick.n) pick = c;
-  return pick;
+  return { pick: top.kids.reduce((p, k) => (k.n > p.n ? k : p)), cands: top.kids };
 }
 
 function GoDemo() {
   const boardRef = _useRef(new Array(N * N).fill(0));
   const koRef = _useRef(null), passRef = _useRef(0), overRef = _useRef(false), resRef = _useRef("");
   const lockRef = _useRef(false);
+  const [budget, setBudget] = _useState(1000), [show, setShow] = _useState(false), [idea, setIdea] = _useState(null);
   const [, force] = _useState(0); const [thinking, setThinking] = _useState(false);
   const render = () => force(x => x + 1);
 
   function endGame() { overRef.current = true; const s = score(boardRef.current); const w = s.white + KOMI; resRef.current = w > s.black ? `AI wins ${w} – ${s.black}` : `You win ${s.black} – ${w}`; }
   function aiTurn() {
-    const pick = aiSearch(boardRef.current, koRef.current);
+    const { pick, cands } = aiSearch(boardRef.current, koRef.current, budget), most = Math.max(...cands.map((q) => q.n));
+    setIdea({ win: pick.w / pick.n, share: Object.fromEntries(cands.map((q) => [q.i, q.n / budget])), most: most / budget, at: pick.i });
     if (pick.i === "pass") { passRef.current++; koRef.current = null; if (passRef.current >= 2) endGame(); }
     else { koRef.current = keyOf(boardRef.current); boardRef.current = pick.board; passRef.current = 0; }
     lockRef.current = false; setThinking(false); render();
@@ -86,7 +100,7 @@ function GoDemo() {
     if (passRef.current >= 2) { endGame(); render(); return; }
     render(); lockRef.current = true; setThinking(true); setTimeout(aiTurn, 50);
   }
-  function reset() { boardRef.current = new Array(N * N).fill(0); koRef.current = null; passRef.current = 0; overRef.current = false; resRef.current = ""; lockRef.current = false; setThinking(false); render(); }
+  function reset() { boardRef.current = new Array(N * N).fill(0); koRef.current = null; passRef.current = 0; overRef.current = false; resRef.current = ""; lockRef.current = false; setThinking(false); setIdea(null); render(); }
 
   const b = boardRef.current, s = score(b);
   const status = overRef.current ? resRef.current : thinking ? "AI is thinking…" : "Your move (you are Blue).";
@@ -94,11 +108,12 @@ function GoDemo() {
   const stage = (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
       <div className="t-mono" style={{ color: overRef.current ? "#fbbf24" : "var(--blue-lt)", fontSize: 14 }}>{status}</div>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${N}, 40px)`, gridTemplateRows: `repeat(${N}, 40px)`, background: "rgba(120,90,40,0.10)", border: "1px solid var(--border)", borderRadius: 6, padding: 6 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${N}, min(56px, 11.5vw))`, gridAutoRows: "min(56px, 11.5vw)", background: "rgba(120,90,40,0.10)", border: "1px solid var(--border)", borderRadius: 6, padding: 6 }}>
         {b.map((v, i) => (
           <button key={i} onClick={() => humanPlay(i)} disabled={overRef.current || lockRef.current || v !== 0}
-            style={{ width: 40, height: 40, padding: 0, background: "transparent", border: "1px solid rgba(96,165,250,0.18)", cursor: (overRef.current || v !== 0) ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            {v !== 0 && <span style={{ width: 28, height: 28, borderRadius: 999, background: v === 1 ? "#60a5fa" : "#c084fc", boxShadow: "0 1px 3px rgba(0,0,0,0.5)" }} />}
+            style={{ width: "100%", height: "100%", padding: 0, position: "relative", background: "transparent", border: "1px solid rgba(96,165,250,0.18)", cursor: (overRef.current || v !== 0) ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {show && idea && idea.share[i] > 0.012 && <span className="t-mono-s" style={{ position: "absolute", inset: 3, borderRadius: 4, background: `rgba(251,191,36,${0.75 * idea.share[i] / idea.most})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff", zIndex: v ? 1 : 0, ...(v ? { inset: "28% 22%", background: "none", color: "#0b1020" } : {}) }}>{Math.round(idea.share[i] * 100)}%</span>}
+            {v !== 0 && <span style={{ width: "72%", height: "72%", borderRadius: 999, background: v === 1 ? "#60a5fa" : "#c084fc", boxShadow: idea && idea.at === i ? "0 0 0 2px #fff" : "0 1px 3px rgba(0,0,0,0.5)" }} />}
           </button>
         ))}
       </div>
@@ -112,10 +127,13 @@ function GoDemo() {
     <ControlGroup>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="YOUR AREA" value={s.black} accent="#60a5fa" />
-        <StatReadout label="AI AREA + KOMI" value={(s.white + KOMI)} accent="#c084fc" />
+        <StatReadout label="AI AREA + 4.5" value={(s.white + KOMI)} accent="#c084fc" />
+        <StatReadout label="IT GIVES ITSELF" value={idea ? Math.round(idea.win * 100) + "%" : "—"} accent="#fbbf24" />
+        <StatReadout label="GAMES IT IMAGINED" value={idea ? budget.toLocaleString("en-US") : "—"} accent="#fbbf24" />
       </div>
-      <Legend items={[{ color: "#60a5fa", label: "YOU (BLACK)" }, { color: "#c084fc", label: "AI (WHITE)" }]} />
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>7x7, komi {KOMI}. Captures, ko, and suicide rules apply. Two passes end the game (area scoring). The AI runs {BUDGET} random rollouts per move.</div>
+      <SegmentedControl label="// GAMES IT IMAGINES PER MOVE" value={String(budget)} onChange={(v) => setBudget(+v)} options={[100, 1000, 3000].map((v) => ({ value: String(v), label: v.toLocaleString("en-US") }))} help="It plays this many random games to the end before it moves. 3,000 take a moment." />
+      <Toggle label="// SHOW WHAT IT CONSIDERED" value={show} onChange={setShow} tone="violet" help="How it divided the imagined games among the possible moves, for its latest move." />
+      <Legend items={[{ color: "#60a5fa", label: "you" }, { color: "#c084fc", label: "AI" }, { color: "#fbbf24", label: "share of the imagined games" }]} />
     </ControlGroup>
   );
   const explainer = (
@@ -129,13 +147,14 @@ function GoDemo() {
       </DemoP>
       <DemoUL>
         <DemoLI>
-          For each candidate move this AI runs hundreds of random rollouts.
+          Before each move, this AI imagines a thousand games. Each one adds a position
+          to a tree and is then played to the end at random.
         </DemoLI>
         <DemoLI>
-          It uses <b>UCB</b> to spend more rollouts on the moves that look promising.
+          It uses <b>UCB</b> to spend more games on the moves that look promising.
         </DemoLI>
         <DemoLI>
-          Then it plays the one with the best record.
+          Then it plays the move that it has tried most often.
         </DemoLI>
       </DemoUL>
       <DemoP>
@@ -169,11 +188,35 @@ function GoDemo() {
   );
 
   return (
-    <DemoLayout topic="GAME · MONTE-CARLO SEARCH" title="Go 7x7"
-      subtitle="Real Go on a small board against a Monte-Carlo rollout AI. This is the idea that, scaled up, became AlphaGo."
+    <DemoLayout
+      guide={GUIDE} topic="GAME · MONTE-CARLO SEARCH" title="Go 7x7"
+      subtitle="The AI plays a thousand random games to the end and counts who wins."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       backHref={`${window.__DM_BASE || "../../"}play/`} backLabel="PLAY" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "You are blue and move first. Surround stones to capture them, and surround area to win. After its move, switch on the yellow numbers: how the AI divided its imagined games among the possible moves.",
+  tries: [
+    { ask: "How does it choose a move?",
+      set: { "// GAMES IT IMAGINES PER MOVE": "1,000", "// SHOW WHAT IT CONSIDERED": true }, do: ["NEW GAME", [24]], after: 3500, check: ["GAMES IT IMAGINED > 900"],
+      see: "You play the center. The AI tries all other points at least once and spends more games on the promising ones.",
+      why: "Every imagined game is random, but on average more of them are won from a good position." },
+    { ask: "What if it imagines less?",
+      set: { "// GAMES IT IMAGINES PER MOVE": "100", "// SHOW WHAT IT CONSIDERED": true }, do: ["NEW GAME", [24]], after: 1500, check: ["GAMES IT IMAGINED < 200"],
+      see: "Every point gets only a few games. The choice is little more than luck.",
+      why: "With 48 possible moves and 100 games, there is not much to compare. This level is easy to beat." },
+    { ask: "And with more?",
+      set: { "// GAMES IT IMAGINES PER MOVE": "3,000", "// SHOW WHAT IT CONSIDERED": true }, do: ["NEW GAME", [24]], after: 7000, check: ["GAMES IT IMAGINED > 2900"],
+      see: "Now the games gather at a few points, and the others get hardly any.",
+      why: "The more often a move has won, the more games it gets. Uncertain moves get some games too, in case they are better than they look." },
+  ],
+  math: [String.raw`\text{next game for } \arg\max_i \left( \frac{w_i}{n_i} + c \sqrt{\frac{\ln N}{n_i}} \right)`, "w_i of n_i imagined games with move i were won, and N games were played in total. The first part prefers good moves, the second one moves that were tried rarely."],
+  trap: "Believing the winning chance. The imagined games are played by beginners, at random. A position that only a good player would win looks worse than it is.",
+  say: "Monte Carlo search needs no evaluation function, only the rules. The bandit rule UCB balances exploration and exploitation. Applied at every level of the tree, this is UCT, the standard form of Monte Carlo tree search. AlphaGo replaced the random games by a value network and guided the choice with a policy network.",
+};
 
 window.mountDemo(<GoDemo />);

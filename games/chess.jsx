@@ -106,7 +106,9 @@ function evaluate(b) {
   return s;
 }
 function order(s, moves) { return moves.map(m => ({ m, k: s.board[m.to] ? VAL[s.board[m.to].toUpperCase()] : 0 })).sort((a, b) => b.k - a.k).map(x => x.m); }
+let count = 0;   // how many positions the last search has looked at
 function negamax(s, depth, alpha, beta) {
+  count++;
   const moves = genMoves(s);
   if (moves.length === 0) return inCheck(s, s.turn) ? -MATE - depth : 0;
   if (depth <= 0) return s.turn === "w" ? evaluate(s.board) : -evaluate(s.board);
@@ -116,7 +118,7 @@ function negamax(s, depth, alpha, beta) {
 }
 function bestMove(s, depth) {
   const moves = order(s, genMoves(s)); let best = moves[0], bs = -Infinity;
-  for (const mv of moves) { const sc = -negamax(apply(s, mv), depth - 1, -Infinity, Infinity); if (sc > bs) { bs = sc; best = mv; } }
+  for (const mv of moves) { const sc = -negamax(apply(s, mv), depth - 1, -Infinity, -bs); if (sc > bs) { bs = sc; best = mv; } }
   return best;
 }
 
@@ -128,6 +130,7 @@ function ChessDemo() {
   const [sel, setSel] = _useState(null);
   const [diff, setDiff] = _useState("medium");
   const [thinking, setThinking] = _useState(false);
+  const [last, setLast] = _useState(null);   // the latest move of the AI, and what the search took
   const lockRef = _useRef(false);
   const render = () => force(x => x + 1);
   const depth = diff === "easy" ? 2 : diff === "medium" ? 3 : 4;
@@ -143,8 +146,8 @@ function ChessDemo() {
   function aiTurn() {
     setThinking(true);
     setTimeout(() => {
-      const mv = bestMove(sRef.current, depth);
-      if (mv) sRef.current = apply(sRef.current, mv);
+      count = 0; const t = performance.now(), mv = bestMove(sRef.current, depth);
+      if (mv) { sRef.current = apply(sRef.current, mv); setLast({ from: mv.from, to: mv.to, count, ms: performance.now() - t }); }
       setThinking(false); lockRef.current = false; render();
     }, 60);
   }
@@ -159,20 +162,21 @@ function ChessDemo() {
     const p = s.board[i];
     if (p && colorOf(p) === "w") setSel(i); else setSel(null);
   }
-  function reset() { sRef.current = newState(); setSel(null); setThinking(false); lockRef.current = false; render(); }
+  function reset() { sRef.current = newState(); setSel(null); setLast(null); setThinking(false); lockRef.current = false; render(); }
 
   const stage = (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
       <div className="t-mono" style={{ color: over ? (s.turn === "w" ? "#f87171" : "#34d399") : checked ? "#fbbf24" : "var(--blue-lt)", fontSize: 14 }}>{status}</div>
-      <div style={{ display: "grid", width: 338, maxWidth: "100%", gridTemplateColumns: "repeat(8, 1fr)", border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
+      <div style={{ display: "grid", width: "min(432px, 84vw)", gridTemplateColumns: "repeat(8, 1fr)", border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
         {s.board.map((p, i) => {
           const r = R(i), c = C(i), light = (r + c) % 2 === 0;
           const isSel = sel === i, isTarget = targets.includes(i);
           let bg = light ? "rgba(96,165,250,0.16)" : "rgba(13,24,52,0.7)";
+          if (last && (last.from === i || last.to === i)) bg = light ? "rgba(192,132,252,0.38)" : "rgba(192,132,252,0.26)";
           if (isSel) bg = "rgba(251,191,36,0.35)";
           return (
             <button key={i} onClick={() => clickSquare(i)}
-              style={{ width: "100%", aspectRatio: "1", padding: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: bg, cursor: (over || s.turn !== "w") ? "default" : "pointer", position: "relative", fontSize: 28, lineHeight: 1, color: colorOf(p) === "w" ? "#eaf0ff" : "#c084fc", textShadow: colorOf(p) === "w" ? "0 1px 2px rgba(0,0,0,0.6)" : "none" }}>
+              style={{ width: "100%", aspectRatio: "1", padding: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: bg, cursor: (over || s.turn !== "w") ? "default" : "pointer", position: "relative", fontSize: "clamp(24px, 6vw, 34px)", lineHeight: 1, color: colorOf(p) === "w" ? "#eaf0ff" : "#c084fc", textShadow: colorOf(p) === "w" ? "0 1px 2px rgba(0,0,0,0.6)" : "none" }}>
               {p ? GLYPH[p] : ""}
               {isTarget && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><span style={{ width: p ? 38 : 12, height: p ? 38 : 12, borderRadius: 999, border: p ? "2px solid rgba(52,211,153,0.8)" : "none", background: p ? "transparent" : "rgba(52,211,153,0.7)" }} /></span>}
             </button>
@@ -184,15 +188,14 @@ function ChessDemo() {
   );
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// DIFFICULTY (search depth)" value={diff} onChange={setDiff}
-        options={[{ value: "easy", label: "Easy" }, { value: "medium", label: "Medium" }, { value: "hard", label: "Hard" }]}
-        help="The engine's search depth in plies. Deeper sees further tactics but pauses longer to think. 'Hard' (4-ply) can take a moment per move." />
+      <SegmentedControl label="// HOW FAR IT LOOKS AHEAD" value={diff} onChange={setDiff}
+        options={[{ value: "easy", label: "2 moves" }, { value: "medium", label: "3 moves" }, { value: "hard", label: "4 moves" }]}
+        help="Counted in single moves: yours and its own. Every further move takes many times longer, so 4 may need a moment." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="YOU PLAY" value="White" accent="#60a5fa" />
-        <StatReadout label="EVAL (centipawns)" value={(evaluate(s.board) / 100).toFixed(1)} accent="#c084fc" />
+        <StatReadout label="POSITIONS CHECKED" value={last ? last.count.toLocaleString("en-US") : "—"} accent="#fbbf24" />
+        <StatReadout label="TIME FOR ITS MOVE" value={last ? (last.ms < 1000 ? Math.round(last.ms) + " ms" : (last.ms / 1000).toFixed(1) + " s") : "—"} accent="#60a5fa" />
+        <StatReadout label="WHO IS AHEAD, IN PAWNS" value={(() => { const v = evaluate(s.board) / 100; return Math.abs(v) < 0.05 ? "equal" : `${v > 0 ? "you" : "AI"} by ${Math.abs(v).toFixed(1)}`; })()} accent="#c084fc" />
       </div>
-      <DemoButton onClick={reset}>NEW GAME</DemoButton>
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Click a piece, then a highlighted square. Castling, en passant, and promotion (auto-queen) all work. "Hard" (4-ply) may pause to think.</div>
     </ControlGroup>
   );
   const explainer = (
@@ -212,8 +215,7 @@ function ChessDemo() {
         <DemoLI>
           It then <i>evaluates</i> the leaf positions with{" "}
           <b>material values plus piece-square tables</b>, the same eval that nudges
-          knights toward the center and rewards king safety in the opening. The EVAL
-          readout shows it in centipawns, positive meaning White is better.
+          knights toward the center and rewards king safety in the opening. The readout below the board shows it in pawns.
         </DemoLI>
         <DemoLI>
           Move ordering, captures first, makes the pruning bite harder.
@@ -246,11 +248,35 @@ function ChessDemo() {
   );
 
   return (
-    <DemoLayout topic="GAME · NEGAMAX + ALPHA-BETA" title="Chess"
-      subtitle="Full-rules chess against a real search engine, using material plus piece-square evaluation, a few plies deep."
+    <DemoLayout
+      guide={GUIDE} topic="GAME · NEGAMAX + ALPHA-BETA" title="Chess"
+      subtitle="A complete chess engine in your browser: it looks a few moves ahead and counts the pieces."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       backHref={`${window.__DM_BASE || "../../"}play/`} backLabel="PLAY" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "You play white. Click a piece, then one of the marked squares. The violet squares show the latest move of the AI. Castling, en passant and promotion (always to a queen) work.",
+  tries: [
+    { ask: "How much does it check for one move?",
+      set: { "// HOW FAR IT LOOKS AHEAD": "2 moves" }, do: ["NEW GAME", [52], [36]], after: 1500, check: ["POSITIONS CHECKED > 50"],
+      see: "You play the king's pawn. Looking two moves ahead, 142 positions are enough.",
+      why: "It has 20 possible answers, and you have about 30 for each one. With pruning, only a part of them is needed." },
+    { ask: "And two moves further?",
+      set: { "// HOW FAR IT LOOKS AHEAD": "4 moves" }, do: ["NEW GAME", [52], [36]], after: 9000, check: ["POSITIONS CHECKED > 10000"],
+      see: "Now it is 15,352, about 100 times as many.",
+      why: "Every move ahead multiplies the number of positions. No computer can search chess to the end." },
+    { ask: "Can you win a piece?",
+      set: { "// HOW FAR IT LOOKS AHEAD": "2 moves" }, do: ["NEW GAME"], after: 300,
+      see: "Set a trap that needs three moves. Looking two ahead it walks into it, looking four ahead it does not.",
+      why: "It cannot see anything beyond its horizon. It believes the count of the pieces at the last position it reaches." },
+  ],
+  math: [String.raw`E = \sum_{\text{white}} (v_p + t_p) - \sum_{\text{black}} (v_p + t_p)`, "v_p is the value of a piece (pawn 1, knight 3.2, bishop 3.3, rook 5, queen 9), and t_p a small bonus for a good square. The search takes the move with the best E a few moves later."],
+  trap: "Stopping the search in the middle of an exchange. The engine takes a pawn with its queen and does not see that the queen is taken next. Real engines continue until all captures are over.",
+  say: "Classic engines combine alpha-beta search with an evaluation function. Move ordering decides how much gets pruned, so captures come first. The horizon effect is treated with quiescence search. Modern engines keep the search, but replace the hand-written evaluation by a small neural network.",
+};
 
 window.mountDemo(<ChessDemo />);

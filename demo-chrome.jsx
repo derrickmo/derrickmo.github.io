@@ -346,7 +346,10 @@ async function __applySetup({ set = {}, steps = [] }, root, fresh = true) {
   }
   for (const s of steps) {
     if (typeof s === "number") await __pause(s);
-    else if (Array.isArray(s)) {
+    else if (Array.isArray(s) && s.length === 1) {   // [12]: the button with this number in the figure, for board games
+      const b = root && root.querySelectorAll("[data-dm-figure] button")[s[0]];
+      if (!b) missing.push("field " + s[0]); else { b.click(); await __pause(60); }
+    } else if (Array.isArray(s)) {
       const cv = root && root.querySelectorAll("canvas")[s[2] || 0];
       if (!cv) { missing.push("canvas"); continue; }
       const r = cv.getBoundingClientRect();

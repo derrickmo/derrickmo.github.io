@@ -463,6 +463,36 @@ Object.assign(window, {
   Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup, TextField,
 });
 
+// A small controller for games that learn by evolution (neuroevolution, self-driving): I inputs, H tanh
+// units, one output, all weights in one flat array.
+//   net.make()                 almost blank weights     net.run(w, x) → the output, before any squashing
+//   net.next(ranked, n, rate)  the next generation from weights ranked best first: the best two stay as they are
+//   net.draw(ctx, box, w, x, names, out)   the network with its live signals
+window.evoNet = function evoNet(I, H, { start = 0.05, change = 0.3, parents = 0.2 } = {}) {
+  const n = (I + 2) * H + 1, gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+  const run = (w, x, h = []) => {
+    let k = 0, o = 0;
+    for (let j = 0; j < H; j++) { let s = w[k++]; for (let i = 0; i < I; i++) s += w[k++] * x[i]; h[j] = Math.tanh(s); }
+    for (let j = 0; j < H; j++) o += w[k++] * h[j];
+    return o + w[k];
+  };
+  const make = () => Float64Array.from({ length: n }, () => start * gauss());
+  const next = (ranked, count, rate) => {
+    const top = Math.max(2, Math.round(ranked.length * parents)), pick = () => ranked[(Math.random() * top) | 0], out = [ranked[0], ranked[1]];
+    while (out.length < count) { const a = pick(), b = pick(); out.push(a.map((v, i) => (Math.random() < 0.5 ? v : b[i]) + (Math.random() < rate ? change * gauss() : 0))); }
+    return out;
+  };
+  function draw(ctx, [x0, y0, x1, y1], w, x, names, out) {
+    const h = [], o = Math.tanh(run(w, x, h)), at = (m, i) => y0 + (y1 - y0) * (i + 0.5) / m, xi = x0 + 72, xo = x1 - 66, xh = (xi + xo) / 2;
+    const edge = (ax, ay, bx, by, v) => { ctx.strokeStyle = v > 0 ? "#60a5fa" : "#fb7185"; ctx.globalAlpha = Math.min(0.9, 0.08 + 0.5 * Math.abs(v)); ctx.lineWidth = Math.min(3, 0.5 + Math.abs(v)); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.globalAlpha = 1; };
+    for (let j = 0; j < H; j++) { for (let i = 0; i < I; i++) edge(xi, at(I, i), xh, at(H, j), w[j * (I + 1) + 1 + i]); edge(xh, at(H, j), xo, at(1, 0), w[(I + 1) * H + j]); }
+    const dot = (px, py, v) => { ctx.fillStyle = "#0b1226"; ctx.beginPath(); ctx.arc(px, py, 5.5, 0, 7); ctx.fill(); ctx.fillStyle = v > 0 ? "#60a5fa" : "#fb7185"; ctx.globalAlpha = 0.15 + 0.85 * Math.min(1, Math.abs(v)); ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.lineWidth = 1; ctx.stroke(); };
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right"; names.forEach((t, i) => ctx.fillText(t, xi - 10, at(I, i) + 3.5)); ctx.textAlign = "left"; ctx.fillStyle = "#e2e8f0"; ctx.fillText(out(o), xo + 10, at(1, 0) + 3.5);
+    for (let i = 0; i < I; i++) dot(xi, at(I, i), x[i]); h.forEach((v, j) => dot(xh, at(H, j), v)); dot(xo, at(1, 0), o);
+  }
+  return { make, run, next, draw };
+};
+
 // ─── A small neural network ───────────────────────────────────
 // For demos that train a real network in the page. Hidden layers use tanh (or leaky ReLU),
 // the last layer is linear.
