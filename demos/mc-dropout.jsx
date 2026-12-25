@@ -8,201 +8,87 @@
 // the edges they have nothing pinning them down, so they fan out (wide band).
 // Real net, real dropout sampling — the band is the model disagreeing with itself.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480, HU = 32;
-let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
-const rng = () => (__rng = __rng || window.repeatableRandom(6));   // seed 6 is a typical run, not the best one
-function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-const truef = (x) => 0.8 * Math.sin(1.5 * x) + 0.15 * x;
+const W = 720, H = 430, HID = 32, XS = Array.from({ length: 101 }, (_, i) => -4 + 0.08 * i), VIOLET = "#c084fc", GREEN = "#34d399";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, truth = (x) => 0.8 * Math.sin(1.5 * x) + 0.15 * x;
+// Two hidden layers of 32 ReLU units. run(x, p) switches off each unit with probability p.
+function makeNet(r) {
+  const z = (n) => new Float64Array(n), L = [[1, HID], [HID, HID], [HID, 1]].map(([a, b]) => ({ a, b, P: [[z(a * b).map(() => gauss(r) * Math.sqrt(2 / a)), z(a * b), z(a * b), z(a * b)], [z(b).map(() => 2 * r() - 1), z(b), z(b), z(b)]] })); let t = 0;
+  return {
+    run(x, p) { let h = [x]; L.forEach((l, i) => { const [w] = l.P[0], [c] = l.P[1], o = z(l.b); l.x = h; l.d = z(l.b); for (let j = 0; j < l.b; j++) { let s = c[j]; for (let k = 0; k < l.a; k++) s += w[j * l.a + k] * h[k]; l.d[j] = i === 2 ? 1 : s > 0 ? (p && r() < p ? 0 : 1 / (1 - p)) : 0; o[j] = s * l.d[j]; } h = o; }); return h[0]; },
+    back(g) { let d = [g]; for (let i = 2; i >= 0; i--) { const l = L[i], [w, gw] = l.P[0], gc = l.P[1][1], e = z(l.a); for (let j = 0; j < l.b; j++) { const q = d[j] * l.d[j]; if (!q) continue; gc[j] += q; for (let k = 0; k < l.a; k++) { e[k] += q * w[j * l.a + k]; gw[j * l.a + k] += q * l.x[k]; } } d = e; } },
+    step(lr, n) { t++; const c1 = 1 - 0.9 ** t, c2 = 1 - 0.999 ** t; for (const l of L) for (const [w, g, m, v] of l.P) for (let k = 0; k < w.length; k++) { const q = g[k] / n; m[k] = 0.9 * m[k] + 0.1 * q; v[k] = 0.999 * v[k] + 0.001 * q * q; w[k] -= lr * m[k] / c1 / (Math.sqrt(v[k] / c2) + 1e-8); g[k] = 0; } },
+  };
+}
+const makeData = (seed, gap) => { const r = window.repeatableRandom(seed); return Array.from({ length: 50 }, (_, i) => { const x = i < 20 ? -2.9 + 1.4 * r() : i < 40 ? 0.9 + 1.5 * r() : gap ? (i % 2 ? -2.9 + 1.4 * r() : 0.9 + 1.5 * r()) : -1.5 + 2.4 * r(); return [x, truth(x) + 0.08 * gauss(r)]; }); };
+function fitNet(data, r, p, steps, lr) { const n = makeNet(r); for (let s = 0; s < steps; s++) { for (let b = 0; b < 16; b++) { const [x, y] = data[(r() * data.length) | 0]; n.back(n.run(x, p) - y); } n.step(lr, 16); } return n; }
 
 function MCDropoutDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [drop, setDrop] = _useState(0.1);
-  const [T, setT] = _useState(30);
-  const [, force] = _useState(0);
-  const netRef = _useRef(null);
-  const dataRef = _useRef(null);
-
-  function genData() {
-    rng().restart();
-    // Two clusters, nothing in the gap around 0, and nothing beyond |x| = 2.3.
-    const pts = [];
-    while (pts.length < 60) {
-      const x = (rng()() < 0.5 ? -1.5 : 1.5) + 0.42 * randn();
-      if (Math.abs(x) > 2.3 || Math.abs(x) < 0.7) continue;
-      pts.push({ x, y: truef(x) + 0.06 * randn() });
-    }
-    dataRef.current = pts;
-  }
-
-  // Two hidden ReLU layers with dropout after each, trained with Adam.
-  //
-  // ReLU matters here. A tanh unit saturates, so far from the data every sub-network
-  // flattens out to a similar constant and the spread does not grow: this demo used tanh
-  // and its own readout said the uncertainty ratio was 1.0x. ReLU units keep extrapolating
-  // linearly, each at its own slope, so the sub-networks fan out.
-  function train() {
-    if (!dataRef.current) genData();
-    const data = dataRef.current, q = 1 - drop;
-    const o1 = 0, b1 = HU, o2 = 2 * HU, b2 = o2 + HU * HU, o3 = b2 + HU, b3 = o3 + HU, n = b3 + 1;
-    const p = new Float64Array(n), G = new Float64Array(n), M = new Float64Array(n), V = new Float64Array(n);
-    for (let i = 0; i < HU; i++) { p[o1 + i] = 2 * randn(); p[b1 + i] = 2 * randn(); p[o3 + i] = randn() / Math.sqrt(HU); }
-    for (let i = 0; i < HU * HU; i++) p[o2 + i] = randn() * Math.sqrt(2 / HU);
-    const z1 = new Float64Array(HU), h1 = new Float64Array(HU), m1 = new Float64Array(HU);
-    const z2 = new Float64Array(HU), h2 = new Float64Array(HU), m2 = new Float64Array(HU);
-    const mask = () => (rng()() < q ? 1 / q : 0);
-    const fwd = (x) => {
-      for (let i = 0; i < HU; i++) { m1[i] = mask(); z1[i] = p[o1 + i] * x + p[b1 + i]; h1[i] = Math.max(0, z1[i]) * m1[i]; }
-      let o = p[b3];
-      for (let j = 0; j < HU; j++) {
-        let s = p[b2 + j]; for (let i = 0; i < HU; i++) s += p[o2 + j * HU + i] * h1[i];
-        m2[j] = mask(); z2[j] = s; h2[j] = Math.max(0, s) * m2[j]; o += p[o3 + j] * h2[j];
-      }
-      return o;
-    };
-    const lr = 0.005, BATCH = 15; let t = 0;
-    for (let ep = 0; ep < 600; ep++) for (let s = 0; s < data.length; s += BATCH) {
-      G.fill(0);
-      const batch = data.slice(s, s + BATCH);
-      for (const d of batch) {
-        const e = (fwd(d.x) - d.y) / batch.length;
-        G[b3] += e;
-        for (let j = 0; j < HU; j++) {
-          G[o3 + j] += e * h2[j];
-          if (!m2[j] || z2[j] <= 0) continue;
-          const dj = e * p[o3 + j] * m2[j]; G[b2 + j] += dj;
-          for (let i = 0; i < HU; i++) {
-            G[o2 + j * HU + i] += dj * h1[i];
-            if (!m1[i] || z1[i] <= 0) continue;
-            const di = dj * p[o2 + j * HU + i] * m1[i]; G[o1 + i] += di * d.x; G[b1 + i] += di;
-          }
-        }
-      }
-      t++;
-      const c1 = 1 - Math.pow(0.9, t), c2 = 1 - Math.pow(0.999, t);
-      for (let i = 0; i < n; i++) { M[i] = 0.9 * M[i] + 0.1 * G[i]; V[i] = 0.999 * V[i] + 0.001 * G[i] * G[i]; p[i] -= lr * (M[i] / c1) / (Math.sqrt(V[i] / c2) + 1e-8); }
-    }
-    netRef.current = { fwd }; force(x => x + 1);
-  }
-  _useEffect(() => { genData(); train(); /* eslint-disable-next-line */ }, [drop]);
-
-  const net = netRef.current, data = dataRef.current;
-  // MC band over grid
-  const GRID = 90, band = [];
-  if (net) {
-    for (let i = 0; i <= GRID; i++) {
-      const x = -3.2 + (6.4 * i) / GRID, samples = [];
-      for (let t = 0; t < T; t++) samples.push(net.fwd(x));
-      const mean = samples.reduce((a, b) => a + b, 0) / T;
-      const sd = Math.sqrt(samples.reduce((a, b) => a + (b - mean) ** 2, 0) / T);
-      band.push({ x, mean, sd, samples });
-    }
-  }
-  const inData = (x) => Math.abs(Math.abs(x) - 1.5) < 0.9 && Math.abs(x) <= 2.3;
-  let sdData = 0, nData = 0, sdGap = 0, nGap = 0;
-  band.forEach(b => { if (inData(b.x)) { sdData += b.sd; nData++; } else { sdGap += b.sd; nGap++; } });
-  sdData = nData ? sdData / nData : 0; sdGap = nGap ? sdGap / nGap : 0;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !net) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("MC-DROPOUT PREDICTION  ·  band = ±2σ over T stochastic passes", 20, 22);
-
-    const px = 30, py = 40, pw = W - 60, ph = 300, RX = 3.2, RY = 2.2;
-    const sx = (x) => px + ((x + RX) / (2 * RX)) * pw, sy = (y) => py + ph / 2 - (y / RY) * (ph / 2);
-    // uncertainty band (±2σ)
-    ctx.fillStyle = "rgba(168,85,247,0.18)"; ctx.beginPath();
-    band.forEach((b, i) => { const x = sx(b.x), y = sy(b.mean + 2 * b.sd); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    for (let i = band.length - 1; i >= 0; i--) ctx.lineTo(sx(band[i].x), sy(band[i].mean - 2 * band[i].sd));
-    ctx.closePath(); ctx.fill();
-    // a few sample curves (faint)
-    const nShow = Math.min(8, T);
-    for (let t = 0; t < nShow; t++) { ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1; ctx.beginPath(); band.forEach((b, i) => { const x = sx(b.x), y = sy(b.samples[t]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }); ctx.stroke(); }
-    // mean curve
-    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath(); band.forEach((b, i) => { const x = sx(b.x), y = sy(b.mean); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }); ctx.stroke();
-    // true function (faint dashed)
-    ctx.strokeStyle = "rgba(52,211,153,0.4)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.beginPath();
-    for (let i = 0; i <= GRID; i++) { const x = -3.2 + 6.4 * i / GRID; if (i === 0) ctx.moveTo(sx(x), sy(truef(x))); else ctx.lineTo(sx(x), sy(truef(x))); } ctx.stroke(); ctx.setLineDash([]);
-    // data points
-    data.forEach(d => { ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.arc(sx(d.x), sy(d.y), 2.6, 0, Math.PI * 2); ctx.fill(); });
-    // axis
-    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.beginPath(); ctx.moveTo(px, sy(0)); ctx.lineTo(px + pw, sy(0)); ctx.stroke();
-
-    // readout
-    const by = py + ph + 36;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("mean uncertainty (σ): where the data is vs. where it isn't", 20, by - 4);
-    const bar = (yy, label, v, col) => { ctx.fillStyle = "#94a3b8"; ctx.fillText(label, 30, yy + 12); ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(180, yy, W - 250, 14); ctx.fillStyle = col; ctx.fillRect(180, yy, Math.min(1, v / 0.5) * (W - 250), 14); ctx.fillStyle = "#e2e8f0"; ctx.fillText(v.toFixed(3), 180 + Math.min(1, v / 0.5) * (W - 250) + 6, yy + 12); };
-    bar(by + 6, "over data", sdData, "rgba(52,211,153,0.7)");
-    bar(by + 30, "gap / edges", sdGap, "rgba(248,113,113,0.7)");
-    ctx.fillStyle = sdGap > sdData * 1.15 ? "#34d399" : "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText(sdGap > sdData * 1.15 ? "uncertainty grows away from the data ✓" : "not separated on this run: RESAMPLE NET to try another", 30, by + 56);
-  }
+  const [how, setHow] = _useState("dropout");
+  const [p, setP] = _useState(0.1);
+  const [count, setCount] = _useState(20);
+  const [gap, setGap] = _useState(true);
+  const [seed, setSeed] = _useState(1);
+  const data = _useMemo(() => makeData(seed, gap), [seed, gap]), members = how === "dropout" ? count : Math.max(2, Math.round(count / 4));
+  const net = _useMemo(() => (how === "dropout" ? fitNet(data, window.repeatableRandom(seed + 90), p, 1200, 0.005) : null), [data, how, p]), team = _useMemo(() => (how === "team" ? Array.from({ length: 10 }, (_, k) => { const n = fitNet(data, window.repeatableRandom(seed * 100 + k), 0, 450, 0.01); return XS.map((x) => n.run(x, 0)); }) : null), [data, how]);
+  const runs = _useMemo(() => (how === "dropout" ? Array.from({ length: count }, () => XS.map((x) => net.run(x, p))) : team.slice(0, members)), [net, team, count, how]), mean = XS.map((_, i) => runs.reduce((s, c) => s + c[i], 0) / runs.length), sd = XS.map((_, i) => Math.sqrt(runs.reduce((s, c) => s + (c[i] - mean[i]) ** 2, 0) / runs.length));
+  const avg = (f) => { const l = sd.filter((_, i) => f(XS[i])); return l.reduce((a, b) => a + b, 0) / l.length; }, near = avg((x) => (x > -2.9 && x < -1.5) || (x > 0.9 && x < 2.4)), hole = avg((x) => x > -1.2 && x < 0.6), inside = XS.filter((x, i) => Math.abs(truth(x) - mean[i]) <= 2 * sd[i]).length / XS.length;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write(how === "dropout" ? `ONE NETWORK, ${count} RUNS, EACH WITH OTHER UNITS SWITCHED OFF` : `${members} NETWORKS, TRAINED SEPARATELY ON THE SAME POINTS`, 0, 11); const a = window.drawAxes(ctx, [30, 24, W - 8, 290], { x: [-4, 4], y: [-2.2, 2.2], xTicks: [-4, -2, 0, 2, 4], yTicks: [-2, -1, 0, 1, 2] }), line = (v, c, w, dash) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); v.forEach((q, i) => ctx.lineTo(a.sx(XS[i]), a.sy(q))); ctx.stroke(); ctx.setLineDash([]); }; ctx.save(); ctx.beginPath(); ctx.rect(30, 24, W - 38, 266); ctx.clip();
+    ctx.fillStyle = "rgba(192,132,252,0.24)"; ctx.beginPath(); mean.forEach((v, i) => ctx.lineTo(a.sx(XS[i]), a.sy(v + 2 * sd[i]))); for (let i = XS.length - 1; i >= 0; i--) ctx.lineTo(a.sx(XS[i]), a.sy(mean[i] - 2 * sd[i])); ctx.fill(); runs.slice(0, 12).forEach((r) => line(r, "rgba(96,165,250,0.35)", 1)); line(XS.map(truth), GREEN, 1.8, [6, 4]); line(mean, VIOLET, 2.6); data.forEach(([x, y]) => { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(x), a.sy(y), 3, 0, 7); ctx.fill(); }); ctx.restore();
+    write("HOW UNSURE IT IS AT EACH PLACE", 0, 318); const top = Math.max(0.3, ...sd), b = window.drawAxes(ctx, [30, 332, W - 8, H - 26], { x: [-4, 4], y: [0, top], xTicks: [-4, -2, 0, 2, 4], yTicks: window.niceTicks(0, top, 2) }); ctx.fillStyle = "rgba(192,132,252,0.35)"; ctx.beginPath(); ctx.moveTo(b.sx(-4), b.sy(0)); sd.forEach((v, i) => ctx.lineTo(b.sx(XS[i]), b.sy(v))); ctx.lineTo(b.sx(4), b.sy(0)); ctx.fill(); for (const [x] of data) { ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.fillRect(b.sx(x) - 0.7, H - 32, 1.4, 6); }
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// DROPOUT RATE" min={0.05} max={0.5} step={0.05} value={drop} onChange={setDrop} tone="violet"
-        help="Fraction of hidden units randomly zeroed on each pass (the net is retrained at this rate). Higher dropout = more diverse sub-networks = a wider, more conservative uncertainty band, but too much and even the in-data fit gets noisy." />
-      <Slider label="// MC SAMPLES (T)" min={5} max={80} step={5} value={T} onChange={setT}
-        help="How many stochastic forward passes to average. More samples give a smoother, more reliable mean and variance estimate, at T× the inference cost, which is the practical price of MC dropout." />
-      <DemoButton onClick={() => { rng().next(); genData(); train(); }} primary>NEW DATA</DemoButton>
-      <DemoButton onClick={train}>RESAMPLE NET</DemoButton>
+      <SegmentedControl label="// WHERE THE OPINIONS COME FROM" value={how} onChange={setHow} options={[{ value: "dropout", label: "Dropout" }, { value: "team", label: "Several networks" }]} />
+      <Slider label="// UNITS SWITCHED OFF" min={0.05} max={0.5} step={0.05} value={p} onChange={setP} tone="violet" help="Dropout rate, in training and in the runs you see. Not used with several networks." />
+      <Slider label="// NUMBER OF OPINIONS" min={4} max={40} step={4} value={count} onChange={setCount} help="Runs of the network. With several networks, one is trained for every four." />
+      <Toggle label="// NO DATA IN THE MIDDLE" checked={gap} onChange={setGap} />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW DATA</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="σ OVER DATA" value={sdData.toFixed(3)} accent="#34d399" />
-        <StatReadout label="σ AWAY FROM IT" value={sdGap.toFixed(3)} accent="#f87171" />
+        <StatReadout label="UNSURE NEAR THE DATA" value={near.toFixed(2)} accent={GREEN} />
+        <StatReadout label="UNSURE IN THE MIDDLE" value={hole.toFixed(2)} accent={VIOLET} />
+        <StatReadout label="TIMES MORE UNSURE" value={(hole / near).toFixed(1) + "×"} accent={hole / near > 2.5 ? GREEN : "#fbbf24"} />
+        <StatReadout label="TRUE CURVE IN THE BAND" value={Math.round(inside * 100) + "%"} accent="#94a3b8" />
       </div>
-      <StatReadout label="UNCERTAINTY RATIO" value={(sdData ? sdGap / sdData : 0).toFixed(1) + "×"} accent="#a855f7" />
-      <Legend items={[
-        { color: "#a855f7", label: "mean prediction" },
-        { color: "rgba(168,85,247,0.4)", label: "±2σ uncertainty" },
-        { color: "#60a5fa", label: "dropout samples" },
-        { color: "#34d399", label: "true function" },
-      ]} />
+      <Legend items={[{ color: VIOLET, label: "average and band" }, { color: "#60a5fa", label: "single opinions" }, { color: GREEN, label: "true curve" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        A normal network outputs a single number with no sense of how sure it is. MC
-        dropout turns that point estimate into a distribution almost for free: leave
-        dropout switched on at test time and run the same input through many times.
-        Each random dropout mask is a slightly different thinned network, so you get
-        a cloud of predictions, the faint blue curves, whose mean is the answer and
-        whose spread is the uncertainty, the violet band.
+        A network answers every question, also those it knows nothing about, and it does not say
+        so. One way to notice: ask for <b>several opinions</b>. Where they agree, the network
+        has learned something. Where they differ, it is guessing.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Over the clusters the sub-networks are tightly constrained and agree, so
-          the band is thin.
+          Dropout switches off random units in training. If you <b>keep it on</b> afterward,
+          every run gives a slightly different answer, for free.
         </DemoLI>
         <DemoLI>
-          In the gap and out past the data there is nothing to pin them, so they fan
-          out and the band widens. The two σ readouts put a number on it. The gap is
-          modest, usually 1.2 to 1.4 times, and some runs barely show it. That is a fair
-          picture of how rough the approximation is.
+          Several networks with different starting weights agree near the data and go{" "}
+          <b>different ways</b> where there is none.
         </DemoLI>
         <DemoLI>
-          Raise the dropout rate and the band widens everywhere, including over the
-          data, so the contrast gets weaker, not stronger. Add samples for a smoother
-          estimate at higher cost.
+          The band is the average plus and minus two standard deviations.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        Dropout costs only one training, but its band is also wide where there is plenty of
+        data. Several networks show the gap much more clearly. Neither gives a guarantee. The
+        band can still miss the true curve.
+      </DemoP>
     </>
   );
 
@@ -236,12 +122,36 @@ function MCDropoutDemo() {
   );
 
   return (
-    <DemoLayout title="MC Dropout"
-      subtitle="Keep dropout on at inference and sample many times. The spread is the uncertainty of the model, and it grows where the data runs out."
+    <DemoLayout
+      guide={GUIDE} title="MC Dropout"
+      subtitle="Several opinions show where a network is guessing"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["White points are the training data. The green line is the truth.","Thin blue lines are single opinions. The violet band shows how much they differ.","The lower chart shows the width of the band. White marks are the data."],
+  tries: [
+    { ask: "Does dropout notice the gap?",
+      set: { "// WHERE THE OPINIONS COME FROM": "Dropout", "// UNITS SWITCHED OFF": 0.1, "// NUMBER OF OPINIONS": 20, "// NO DATA IN THE MIDDLE": true }, do: [], after: 900, check: ["TIMES MORE UNSURE < 2.5"],
+      see: "The band is a bit wider in the middle, but it is also wide at the data.",
+      why: "Switched off units shake the output everywhere. That is noise from the method, not only a lack of knowledge." },
+    { ask: "Are several networks better?",
+      set: { "// WHERE THE OPINIONS COME FROM": "Several networks", "// NUMBER OF OPINIONS": 32, "// NO DATA IN THE MIDDLE": true }, do: [], after: 1500, check: ["TIMES MORE UNSURE > 3"],
+      see: "The band is thin at the data and opens wide in the middle.",
+      why: "All networks had to fit the same points. In between, nothing told them what to do, and each found its own way." },
+    { ask: "What if the gap is filled?",
+      set: { "// WHERE THE OPINIONS COME FROM": "Several networks", "// NUMBER OF OPINIONS": 32, "// NO DATA IN THE MIDDLE": false }, do: [], after: 1500, check: ["UNSURE IN THE MIDDLE < 0.15"],
+      see: "Ten points in the middle are enough to close the band there. At the edges it stays open.",
+      why: "This kind of doubt goes away with more data. It shows where new measurements would help most." },
+  ],
+  math: [String.raw`\hat{\mu}(x) = \frac{1}{T}\sum_{t} f_t(x), \qquad \hat{\sigma}^2(x) = \frac{1}{T}\sum_{t} \big(f_t(x) - \hat{\mu}(x)\big)^2`, "f is one opinion: one run with dropout, or one of several networks. The mean is the answer and the spread is the doubt."],
+  trap: "Taking the band for a guarantee. All opinions can agree and still be wrong, for example far outside of the data.",
+  say: "Separate two kinds of doubt: epistemic, which more data removes, and aleatoric, the noise in the data itself. Deep ensembles are the strong baseline. MC dropout is the cheap one, with one training but many runs.",
+};
 
 window.mountDemo(<MCDropoutDemo />);

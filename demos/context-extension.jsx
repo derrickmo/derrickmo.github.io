@@ -18,160 +18,75 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, StatReadout, ControlGroup, Legend, useIsMobile, Toggle, DemoButton, TextField,
 } = window;
 
-const CW = 330, CH = 200;
-const L_TRAIN_TOK = 4096;      // displayed training length
-const PPL_CAP = 6;             // clip explosion for display (relative ppl)
-const THRESH = 1.5;           // "usable" if rel-ppl below this
-
-const METHODS = [
-  { id: "none", label: "None", color: "#f87171" },
-  { id: "pi",   label: "PI",   color: "#fbbf24" },
-  { id: "ntk",  label: "NTK",  color: "#60a5fa" },
-  { id: "yarn", label: "YaRN", color: "#34d399" },
-];
-
-// relative perplexity at normalized position p in [0, s], for extension factor s.
-function ppl(method, p, s) {
-  const log = Math.log2(Math.max(1, s));
-  if (method === "none") {
-    if (p <= 1) return 1 + 0.02 * p;
-    return 1 + 6.0 * (p - 1) * (p - 1);            // explodes beyond L_train
-  }
-  const f = p / s;                                  // 0..1 across the window
-  if (method === "pi")  return 1 + 0.16 * log + 0.05 * f;          // uniform tax, grows with s
-  if (method === "ntk") return 1 + 0.05 * log + 0.30 * Math.pow(f, 3) * log; // low, rises far out
-  return 1 + 0.025 * log + 0.10 * Math.pow(f, 4) * log;            // yarn: best
+const W = 720, H = 440, PAIRS = 16, TRAIN = 4096, COLS = 128, TAU = 2 * Math.PI;
+const RULES = { none: { label: "Nothing", color: "#f87171" }, pi: { label: "Squeeze all", color: "#fbbf24" }, ntk: { label: "NTK-aware", color: "#60a5fa" }, yarn: { label: "YaRN", color: "#34d399" } };
+const BASE = Array.from({ length: PAIRS }, (_, k) => 10000 ** (-k / PAIRS));   // turning speed of each pair, radians per token
+// The new speed of pair k if the context is stretched by s.
+function speed(rule, k, s) {
+  const w = BASE[k]; if (rule === "none" || s <= 1) return w; if (rule === "pi") return w / s; if (rule === "ntk") return w * s ** (-k / (PAIRS - 1)); const turns = TRAIN * w / TAU, part = Math.max(0, Math.min(1, (32 - turns) / 31)); return w * ((1 - part) + part / s);   // YaRN: pairs with many turns stay, slow ones are squeezed
 }
-
-function usableContext(method, s) {
-  // farthest p (<= s) with ppl below threshold, sampled
-  let last = 0;
-  for (let i = 0; i <= 400; i++) { const p = (i / 400) * s; if (ppl(method, p, s) < THRESH) last = p; else if (p > 1) break; }
-  return last;
-}
-function meanPpl(method, s) {
-  let acc = 0; const n = 200;
-  for (let i = 0; i < n; i++) { const p = ((i + 0.5) / n) * s; acc += Math.min(PPL_CAP, ppl(method, p, s)); }
-  return acc / n;
-}
+// A pair that never finishes a turn during training has angles it never saw. The others have seen all.
+const limit = (k) => (TRAIN * BASE[k] >= TAU ? Infinity : TRAIN * BASE[k]);
+const unseen = (rule, s) => { let n = 0; for (let k = 0; k < PAIRS; k++) for (let c = 0; c < COLS; c++) if ((c + 0.5) / COLS * TRAIN * s * speed(rule, k, s) > limit(k) * 1.0001) n++; return n / PAIRS / COLS; };
+const sharp = (rule, s) => { let v = 0; for (let k = 0; k < 6; k++) v += speed(rule, k, s) / BASE[k] / 6; return v; };   // how far neighbors stay apart in the six fast pairs
 
 function ContextExtensionDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-  const [method, setMethod] = _useState("pi");
-  const [factor, setFactor] = _useState(4);
-
-  const s = factor;
-  const stats = _useMemo(() => ({
-    mean: meanPpl(method, s),
-    usable: usableContext(method, s),
-  }), [method, s]);
+  const canvasRef = _useRef(null);
+  const [rule, setRule] = _useState("none");
+  const [s, setS] = _useState(4);
+  const col = RULES[rule].color, bad = unseen(rule, s), keep = sharp(rule, s);
 
   _useEffect(() => {
-    const ctx = window.fitCanvas(cvRef.current, CW, CH);
-    ctx.clearRect(0, 0, CW, CH);
-    ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const padL = 34, padR = 10, padT = 12, padB = 26;
-    const x0 = padL, x1 = CW - padR, y0 = CH - padB, y1 = padT;
-    const X = p => x0 + (p / s) * (x1 - x0);
-    const Y = v => y0 + (Math.min(PPL_CAP, v) - 1) / (PPL_CAP - 1) * (y1 - y0);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const x0 = 58, gw = W - x0 - 4, cw = gw / COLS, rh = 12; write("THE ANGLE OF EACH PAIR AT EVERY POSITION. RED: NEVER SEEN IN TRAINING", 0, 11); write("fast", 0, 32); write("pairs", 0, 32 + 90); write("slow", 0, 22 + PAIRS * rh - 3);
+    for (let k = 0; k < PAIRS; k++) for (let c = 0; c < COLS; c++) { const a = (c + 0.5) / COLS * TRAIN * s * speed(rule, k, s), y = 22 + k * rh; if (a > limit(k) * 1.0001) ctx.fillStyle = "#b91c1c"; else { const perCol = TRAIN * s / COLS * speed(rule, k, s), v = perCol > 2 ? 0.5 : 0.5 + 0.5 * Math.cos(a); ctx.fillStyle = `rgb(${Math.round(20 + 60 * v)},${Math.round(32 + 120 * v)},${Math.round(70 + 170 * v)})`; } ctx.fillRect(x0 + c * cw, y, cw + 0.4, rh - 1); }
+    const xt = x0 + gw / s; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(xt, 18); ctx.lineTo(xt, 22 + PAIRS * rh + 4); ctx.stroke(); ctx.setLineDash([]); write("0", x0, 230); write("4,096: end of training", Math.min(xt, W - 130), 230, "#fff", undefined, s > 1.3 ? "center" : "right"); if (s > 1.6) write(Math.round(TRAIN * s).toLocaleString("en-US") + " tokens", W - 4, 230, undefined, undefined, "right");
+    write("HOW FAR NEIGHBORS STAY APART, PER PAIR", 0, 262); const bw = 290 / PAIRS; for (let k = 0; k < PAIRS; k++) { const v = speed(rule, k, s) / BASE[k], x = 36 + k * bw; ctx.fillStyle = "rgba(148,163,184,0.12)"; ctx.fillRect(x + 1, 276, bw - 3, 128); ctx.fillStyle = col; ctx.fillRect(x + 1, 404 - 128 * v, bw - 3, 128 * v); } write("100%", 30, 283, undefined, undefined, "right"); write("0%", 30, 404, undefined, undefined, "right"); write("fast pairs", 36, 419); write("slow pairs", 326, 419, undefined, undefined, "right");
+    write("ANGLES NEVER SEEN IN TRAINING, FOR EVERY STRETCH", 372, 262); const a = window.drawAxes(ctx, [410, 276, W - 8, H - 26], { x: [1, 16], y: [0, 0.4], xTicks: [1, 4, 8, 12, 16], xFmt: (v) => v + "×", yTicks: [0, 0.2, 0.4], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "stretch" }); for (const r of Object.keys(RULES)) { ctx.strokeStyle = RULES[r].color; ctx.globalAlpha = r === rule ? 1 : 0.4; ctx.lineWidth = r === rule ? 2.6 : 1.5; ctx.beginPath(); for (let q = 1; q <= 16; q += 0.5) ctx.lineTo(a.sx(q), a.sy(Math.min(0.4, unseen(r, q)))); ctx.stroke(); } ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(a.sx(s), a.sy(Math.min(0.4, bad)), 6, 0, 7); ctx.fill();
+  });
 
-    // grid + axes
-    ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1;
-    for (let v = 1; v <= PPL_CAP; v += 1) { ctx.beginPath(); ctx.moveTo(x0, Y(v)); ctx.lineTo(x1, Y(v)); ctx.stroke(); }
-    ctx.fillStyle = "#94a3b8"; ctx.font = "8px monospace"; ctx.textAlign = "right";
-    ctx.fillText("1x", x0 - 4, Y(1) + 3); ctx.fillText(PPL_CAP + "x", x0 - 4, Y(PPL_CAP) + 6);
-    ctx.save(); ctx.translate(10, (y0 + y1) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.fillText("rel. perplexity", 0, 0); ctx.restore();
-
-    // training length boundary
-    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(X(1), y1); ctx.lineTo(X(1), y0); ctx.stroke();
-    ctx.setLineDash([]); ctx.fillStyle = "#cbd5e1"; ctx.textAlign = "center"; ctx.fillText("L_train", X(1), y1 + 8);
-
-    // threshold line
-    ctx.strokeStyle = "rgba(52,211,153,0.5)"; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, Y(THRESH)); ctx.lineTo(x1, Y(THRESH)); ctx.stroke(); ctx.setLineDash([]);
-
-    // usable-context shading for selected method
-    const u = stats.usable;
-    if (u > 0) { ctx.fillStyle = "rgba(52,211,153,0.08)"; ctx.fillRect(x0, y1, X(u) - x0, y0 - y1); }
-
-    // curves: faint for others, bold for selected
-    for (const m of METHODS) {
-      const sel = m.id === method;
-      ctx.strokeStyle = sel ? m.color : "rgba(148,163,184,0.28)";
-      ctx.lineWidth = sel ? 2.2 : 1;
-      ctx.beginPath();
-      for (let i = 0; i <= 240; i++) { const p = (i / 240) * s; const xx = X(p), yy = Y(ppl(m.id, p, s)); if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); }
-      ctx.stroke();
-    }
-
-    // x labels
-    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "center"; ctx.font = "8px monospace";
-    ctx.fillText("0", x0, CH - 14);
-    ctx.fillText(((L_TRAIN_TOK * s) / 1024).toFixed(0) + "k tokens", x1 - 16, CH - 14);
-  }, [method, s, stats]);
-
-  const targetK = (L_TRAIN_TOK * s) / 1024;
-  const usableK = (L_TRAIN_TOK * stats.usable) / 1024;
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)" }}>PERPLEXITY vs POSITION: all methods (selected bold), L_train = {(L_TRAIN_TOK / 1024).toFixed(0)}k</span>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.05 : 1.4), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={METHODS.map(m => ({ label: m.label, color: m.color }))} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// EXTENSION METHOD" tone="violet" value={method} onChange={setMethod}
-        options={METHODS.map(m => ({ value: m.id, label: m.label }))}
-        help="How inference positions are mapped onto the trained rotary range. None = use raw positions (extrapolate). PI = linearly compress them. NTK-aware = rescale the RoPE base by frequency. YaRN = per-frequency NTK plus attention scaling." />
-      <Slider label="// TARGET CONTEXT" min={1} max={16} step={0.5} value={factor} onChange={setFactor}
-        suffix={"x  (" + targetK.toFixed(0) + "k)"} tone="violet"
-        help="How many times longer than the training length you want to run. 1x = no extension. Push it up and watch naive extrapolation explode past L_train while the rescaling methods stay bounded, at a cost that grows with the factor." />
+      <SegmentedControl label="// WHAT TO CHANGE" value={rule} onChange={setRule} options={Object.entries(RULES).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// STRETCH THE CONTEXT" min={1} max={16} step={0.5} value={s} onChange={setS} suffix="×" help="How many times longer than in training the text is." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EXTENSION" value={s.toFixed(1) + "x"} accent="var(--violet-lt)" />
-        <StatReadout label="MEAN PERPLEXITY" value={stats.mean.toFixed(2) + "x"} accent={stats.mean < 1.3 ? "#34d399" : stats.mean < 2 ? "#fbbf24" : "#f87171"} />
-        <StatReadout label="USABLE CONTEXT" value={usableK.toFixed(0) + "k"} accent={usableK >= targetK * 0.95 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="TARGET" value={targetK.toFixed(0) + "k"} accent="var(--dim)" />
+        <StatReadout label="LENGTH OF THE TEXT" value={Math.round(TRAIN * s).toLocaleString("en-US")} accent="#60a5fa" />
+        <StatReadout label="ANGLES NEVER SEEN" value={(bad * 100).toFixed(bad > 0 && bad < 0.1 ? 1 : 0) + "%"} accent={bad > 0.02 ? "#f87171" : "#34d399"} />
+        <StatReadout label="SHARPNESS KEPT" value={Math.round(keep * 100) + "%"} accent={keep > 0.8 ? "#34d399" : "#fbbf24"} />
       </div>
+      <Legend items={Object.values(RULES).map((o) => ({ color: o.color, label: o.label.toLowerCase() }))} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Rotary position embeddings encode the place of a token by rotating its query
-        and key vectors by an angle proportional to position. A model trained to
-        length <b>L_train</b> only ever sees those rotations up to a point, so
-        feeding it a longer context puts the far tokens at{" "}
-        <b>unseen rotation angles</b>. With no fix, in red, perplexity is flat inside
-        the trained range and then falls off a cliff the instant you cross{" "}
-        <b>L_train</b>.
+        With rotary positions, a model knows the place of a token by <b>angles</b>. Pairs of
+        numbers turn like the hands of a clock, some fast and some very slowly. If the text is
+        longer than in training, the slow hands reach angles that the model has{" "}
+        <b>never seen</b>.
       </DemoP>
-      <DemoP>Crank the <b>target context</b> and compare the three fixes:</DemoP>
       <DemoUL>
         <DemoLI>
-          <b>Position Interpolation</b> squeezes all positions back into the trained
-          range. Bounded everywhere, but it pays a flat perplexity tax that grows
-          with the factor.
+          <b>Squeezing</b> all positions keeps every angle in the known range. But neighbors
+          now lie closer together, and the model gets worse at telling them apart.
         </DemoLI>
         <DemoLI>
-          <b>NTK-aware</b> scaling stretches only the low-frequency dimensions,
-          keeping fine local resolution, so it sits lower until the very far
-          positions.
+          The fast hands have long seen <b>every</b> angle. They need no change at all.
         </DemoLI>
         <DemoLI>
-          <b>YaRN</b> combines both and stays nearly flat.
+          So NTK-aware scaling and YaRN slow down mostly the <b>slow</b> hands and leave the
+          fast ones nearly alone.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The green shading is the usable context: how far you can actually go before
-        quality crosses the threshold.
+        This page only shows the geometry, which can be computed exactly. How well a stretched
+        model really reads has to be measured. A short extra training with long texts usually
+        helps much, whichever method is used.
       </DemoP>
     </>
   );
@@ -205,12 +120,36 @@ function ContextExtensionDemo() {
   );
 
   return (
-    <DemoLayout title="Context Extension"
-      subtitle="Stretch a RoPE model past its training length. Naive extrapolation falls off a cliff; PI, NTK-aware, and YaRN rescale the positions to hold quality."
+    <DemoLayout
+      guide={GUIDE} title="Context Extension"
+      subtitle="How to read texts longer than anything seen in training"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each row is one pair of numbers that turns with the position. The fast pairs turn too often to draw.","Red: angles that never came up in training. The dashed line is the end of the training length.","Lower left: how clearly neighbors can still be told apart."],
+  tries: [
+    { ask: "What goes wrong without a change?",
+      set: { "// WHAT TO CHANGE": "Nothing", "// STRETCH THE CONTEXT": 4 }, do: [], after: 400, check: ["ANGLES NEVER SEEN > 15", "SHARPNESS KEPT = 100%"],
+      see: "Behind the dashed line, the slowest pairs are red.",
+      why: "These pairs did not even finish one turn in training. Every further position is a new angle for them." },
+    { ask: "Does squeezing solve it?",
+      set: { "// WHAT TO CHANGE": "Squeeze all", "// STRETCH THE CONTEXT": 4 }, do: [], after: 400, check: ["ANGLES NEVER SEEN = 0%", "SHARPNESS KEPT = 25%"],
+      see: "No red is left. But neighbors are now only a quarter as far apart.",
+      why: "All positions were divided by four. Position 16,000 looks like 4,000, and position 1 like a quarter." },
+    { ask: "Can we have both?",
+      set: { "// WHAT TO CHANGE": "YaRN", "// STRETCH THE CONTEXT": 4 }, do: [], after: 400, check: ["ANGLES NEVER SEEN = 0%", "SHARPNESS KEPT = 100%"],
+      see: "No unseen angles, and the fast pairs keep their full sharpness.",
+      why: "Pairs that have made many turns know every angle and stay as they are. Only the slow ones are squeezed." },
+  ],
+  math: [String.raw`\theta_k(p) = p \cdot \omega_k, \quad \omega_k = 10000^{-2k/d}, \qquad \text{squeezed: } \theta_k(p) = \frac{p}{s}\,\omega_k`, "Pair k turns by ω per position p. Dividing by the stretch s keeps all angles in the known range, but also makes the steps between neighbors s times smaller."],
+  trap: "Trusting the number on the box. A model that accepts 128,000 tokens may use only a part of them well. Test with facts hidden at different places.",
+  say: "Position interpolation needs a short fine-tuning, NTK-aware scaling works to some degree without. YaRN also adjusts the attention temperature. Other designs, such as ALiBi, avoid unseen angles from the start.",
+};
 
 window.mountDemo(<ContextExtensionDemo />);

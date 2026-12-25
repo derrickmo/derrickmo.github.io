@@ -10,192 +10,79 @@
 // exactly cancels and calibration is restored — a one-parameter post-hoc fix
 // that never changes which class is predicted, only the probability.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const D = { x0: 60, y0: 44, s: 320 };   // diagram box
-const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+const W = 720, H = 430, N = 4000, sigmoid = (v) => 1 / (1 + Math.exp(-v)), logit = (p) => Math.log(p / (1 - p));
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+// Each day has a true chance of rain. The forecaster reports it in a distorted way.
+const KINDS = { sure: { label: "Too sure", f: (z) => 2.4 * z }, careful: { label: "Too careful", f: (z) => 0.45 * z }, wet: { label: "Always too wet", f: (z) => z + 1.4 } };
+const makeDays = (seed) => { const r = window.repeatableRandom(seed); return Array.from({ length: N }, () => { const z = 1.5 * gauss(r); return { z, rain: r() < sigmoid(z) ? 1 : 0 }; }); };
+function grade(days, f, T, bins) { const B = Array.from({ length: bins }, () => ({ n: 0, p: 0, y: 0 })); let hit = 0, loss = 0; for (const d of days) { const p = sigmoid(f(d.z) / T), b = B[Math.min(bins - 1, (p * bins) | 0)]; b.n++; b.p += p; b.y += d.rain; hit += (p > 0.5) === !!d.rain; const q = Math.max(1e-6, Math.min(1 - 1e-6, d.rain ? p : 1 - p)); loss -= Math.log(q); } return { B, gap: B.reduce((s, b) => s + Math.abs(b.p - b.y), 0) / days.length, hit: hit / days.length, loss: loss / days.length }; }
 
 function CalibrationDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-
-  const [beta, setBeta] = _useState(2.0);   // overconfidence
-  const [T, setT] = _useState(1.0);          // temperature
+  const [kind, setKind] = _useState("sure");
+  const [T, setT] = _useState(1);
   const [bins, setBins] = _useState(10);
-  const [N, setN] = _useState(600);
-  const [, force] = _useState(0);
-
-  const sampRef = _useRef([]);
-  function resample() {
-    const s = [];
-    for (let i = 0; i < N; i++) {
-      const q = 0.5 + 0.49 * Math.random();         // true accuracy on this item
-      const z = Math.log(q / (1 - q));               // latent logit (>= 0)
-      s.push({ z, correct: Math.random() < q });
-    }
-    sampRef.current = s; force(x => x + 1);
-  }
-  _useEffect(() => { resample(); /* eslint-disable-next-line */ }, [N]);
-
-  const conf = (z) => sigmoid(beta * z / T);          // recalibrated stated confidence
-
-  function computeBins(useT) {
-    const s = sampRef.current, B = bins;
-    const acc = new Array(B).fill(0), sum = new Array(B).fill(0), cnt = new Array(B).fill(0);
-    s.forEach(d => {
-      const c = useT ? conf(d.z) : sigmoid(beta * d.z);
-      let b = Math.min(B - 1, Math.floor(c * B));
-      cnt[b]++; sum[b] += c; if (d.correct) acc[b]++;
-    });
-    const out = [];
-    for (let b = 0; b < B; b++) if (cnt[b]) out.push({ conf: sum[b] / cnt[b], acc: acc[b] / cnt[b], n: cnt[b] });
-    return out;
-  }
-  function ece(useT) {
-    const s = sampRef.current, B = bins;
-    const acc = new Array(B).fill(0), sum = new Array(B).fill(0), cnt = new Array(B).fill(0);
-    s.forEach(d => { const c = useT ? conf(d.z) : sigmoid(beta * d.z); let b = Math.min(B - 1, Math.floor(c * B)); cnt[b]++; sum[b] += c; if (d.correct) acc[b]++; });
-    let e = 0; const n = s.length || 1;
-    for (let b = 0; b < B; b++) if (cnt[b]) e += (cnt[b] / n) * Math.abs(acc[b] / cnt[b] - sum[b] / cnt[b]);
-    return e;
-  }
-
-  const binsT = computeBins(true);
-  const eceT = ece(true), eceRaw = ece(false);
-  const accuracy = sampRef.current.length ? sampRef.current.filter(d => d.correct).length / sampRef.current.length : 0;
-
-  function autoCalibrate() {
-    let best = T, bestE = Infinity;
-    for (let t = 0.5; t <= 3.01; t += 0.05) {
-      // ece with this t
-      const s = sampRef.current, B = bins;
-      const acc = new Array(B).fill(0), sum = new Array(B).fill(0), cnt = new Array(B).fill(0);
-      s.forEach(d => { const c = sigmoid(beta * d.z / t); let b = Math.min(B - 1, Math.floor(c * B)); cnt[b]++; sum[b] += c; if (d.correct) acc[b]++; });
-      let e = 0; const n = s.length || 1;
-      for (let b = 0; b < B; b++) if (cnt[b]) e += (cnt[b] / n) * Math.abs(acc[b] / cnt[b] - sum[b] / cnt[b]);
-      if (e < bestE) { bestE = e; best = t; }
-    }
-    setT(Math.round(best * 10) / 10);
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("RELIABILITY DIAGRAM  ·  confidence (x) vs actual accuracy (y)", D.x0, D.y0 - 10);
-
-    const xc = (c) => D.x0 + c * D.s, yc = (a) => D.y0 + D.s - a * D.s;
-    // grid box
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(D.x0, D.y0, D.s, D.s);
-    // perfect-calibration diagonal
-    ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.moveTo(xc(0), yc(0)); ctx.lineTo(xc(1), yc(1)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.fillText("perfect", xc(0.78), yc(0.84));
-
-    // gap lines + points (recalibrated)
-    binsT.forEach(b => {
-      const over = b.conf > b.acc;
-      ctx.strokeStyle = over ? "rgba(248,113,113,0.6)" : "rgba(52,211,153,0.6)"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(xc(b.conf), yc(b.conf)); ctx.lineTo(xc(b.conf), yc(b.acc)); ctx.stroke();
-      const r = 2 + 7 * Math.sqrt(b.n / (sampRef.current.length || 1));
-      ctx.fillStyle = over ? "#f87171" : "#34d399";
-      ctx.beginPath(); ctx.arc(xc(b.conf), yc(b.acc), r, 0, Math.PI * 2); ctx.fill();
-    });
-    // axes labels
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("0", D.x0 - 4, D.y0 + D.s + 12); ctx.fillText("1", D.x0 + D.s - 4, D.y0 + D.s + 12);
-    ctx.fillText("acc", D.x0 - 28, D.y0 + 10);
-
-    // ── big ECE readout (right) ──
-    const rx = D.x0 + D.s + 28;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ECE", rx, 60);
-    ctx.fillStyle = eceT < 0.03 ? "#34d399" : eceT < 0.08 ? "#fbbf24" : "#f87171";
-    ctx.font = "600 30px Space Grotesk, sans-serif"; ctx.fillText(eceT.toFixed(3), rx, 92);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("raw: " + eceRaw.toFixed(3), rx, 112);
-    ctx.fillText("T = " + T.toFixed(1), rx, 140);
-    ctx.fillText("β = " + beta.toFixed(1), rx, 156);
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("acc " + (accuracy * 100).toFixed(0) + "%", rx, 180);
-    if (Math.abs(T - beta) < 0.12) { ctx.fillStyle = "#34d399"; ctx.fillText("T ≈ β →", rx, 206); ctx.fillText("calibrated", rx, 220); }
-
-    // ── confidence histogram under the diagram ──
-    const hY = D.y0 + D.s + 24, hH = H - hY - 16;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("confidence histogram", D.x0, hY - 4);
-    const maxN = Math.max(...binsT.map(b => b.n), 1);
-    binsT.forEach(b => {
-      const bw = D.s / bins * 0.8, bx = xc(b.conf) - bw / 2;
-      const bh = (b.n / maxN) * hH;
-      ctx.fillStyle = "rgba(96,165,250,0.5)"; ctx.fillRect(bx, hY + hH - bh, bw, bh);
-    });
-  }
+  const [seed, setSeed] = _useState(1);
+  const days = _useMemo(() => makeDays(seed), [seed]), f = KINDS[kind].f, g = _useMemo(() => grade(days, f, T, bins), [days, kind, T, bins]), Ts = Array.from({ length: 38 }, (_, i) => 0.3 + 0.1 * i), curve = _useMemo(() => Ts.map((t) => grade(days, f, t, bins)), [days, kind, bins]), best = Ts[curve.reduce((b, v, i) => (v.loss < curve[b].loss ? i : b), 0)];
+  const high = g.B.filter((_, i) => (i + 0.5) / bins > 0.85).reduce((s, b) => ({ n: s.n + b.n, p: s.p + b.p, y: s.y + b.y }), { n: 0, p: 0, y: 0 });
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("HOW OFTEN IT REALLY RAINED", 0, 11); const a = window.drawAxes(ctx, [40, 24, 340, 324], { x: [0, 1], y: [0, 1], xTicks: [0, 0.25, 0.5, 0.75, 1], yTicks: [0, 0.25, 0.5, 0.75, 1], xFmt: pct, yFmt: pct }); ctx.strokeStyle = "rgba(226,232,240,0.6)"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(a.sx(0), a.sy(0)); ctx.lineTo(a.sx(1), a.sy(1)); ctx.stroke(); ctx.setLineDash([]); write("honest", a.sx(0.57), a.sy(0.6) - 8, "#e2e8f0", undefined, "right");
+    const pts = g.B.filter((b) => b.n > 15).map((b) => [a.sx(b.p / b.n), a.sy(b.y / b.n), a.sy(b.p / b.n)]); for (const [x, y, d] of pts) { ctx.strokeStyle = "rgba(248,113,113,0.8)"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, d); ctx.stroke(); } ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2.2; ctx.beginPath(); pts.forEach(([x, y]) => ctx.lineTo(x, y)); ctx.stroke(); for (const [x, y] of pts) { ctx.fillStyle = "#60a5fa"; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); }
+    const m = Math.max(...g.B.map((b) => b.n)); g.B.forEach((b, i) => { const x = a.sx(i / bins), h = 46 * b.n / m; ctx.fillStyle = "rgba(96,165,250,0.45)"; ctx.fillRect(x + 1, 398 - h, 300 / bins - 2, h); }); write("forecast. Bars: how many days got it", 340, 416, undefined, undefined, "right");
+    write("A MONTH OF DAYS WITH A FORECAST ABOVE 85%", 384, 11); const pick = days.filter((d) => sigmoid(f(d.z) / T) > 0.85).slice(0, 30); pick.forEach((d, i) => { const x = 384 + (i % 15) * 21.8, y = 22 + ((i / 15) | 0) * 24; ctx.fillStyle = d.rain ? "rgba(96,165,250,0.85)" : "rgba(251,191,36,0.9)"; ctx.fillRect(x, y, 19, 21); write(d.rain ? "rain" : "dry", x + 9.5, y + 13.5, "#0b1020", "700 7px JetBrains Mono, monospace", "center"); }); write(high.n ? `Forecast: ${pct(high.p / high.n)}. Rain on ${pct(high.y / high.n)} of these days.` : "There are no such forecasts.", 384, 88, "#e2e8f0", "11px JetBrains Mono, monospace");
+    write("THE GAP FOR EVERY TEMPERATURE", 384, 126); const top = Math.max(0.1, ...curve.map((v) => v.gap)), b = window.drawAxes(ctx, [420, 140, W - 8, 260], { x: [0.3, 4], y: [0, top], xTicks: [1, 2, 3, 4], yTicks: window.niceTicks(0, top, 3), yFmt: pct, xLabel: "temperature" }); ctx.strokeStyle = "#f87171"; ctx.lineWidth = 2.2; ctx.beginPath(); curve.forEach((v, i) => ctx.lineTo(b.sx(Ts[i]), b.sy(v.gap))); ctx.stroke(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(b.sx(T), b.sy(g.gap), 5, 0, 7); ctx.fill();
+    write("WHAT IT DOES TO SINGLE FORECASTS", 384, 306); [0.02, 0.1, 0.3, 0.5, 0.7, 0.9, 0.98].forEach((p, i) => { const q = sigmoid(logit(p) / T), x = 408 + i * 48; ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, 332); ctx.lineTo(x, 352); ctx.lineTo(x - 3, 347); ctx.moveTo(x, 352); ctx.lineTo(x + 3, 347); ctx.stroke(); write(pct(p), x, 326, "#cbd5e1", "11px JetBrains Mono, monospace", "center"); write(pct(q), x, 367, "#60a5fa", "600 12px JetBrains Mono, monospace", "center"); }); write("The order stays the same, and 50% stays 50%.", 384, 392);
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// OVERCONFIDENCE (β)" min={1} max={3} step={0.1} value={beta} onChange={setBeta} tone="violet"
-        help="How much the model's stated confidence outruns its real accuracy. At 1 it's perfectly calibrated; above 1 the points drop below the diagonal, so when it says 90% it is right far less often. Modern deep nets sit well above 1." />
-      <Slider label="// TEMPERATURE (T)" min={0.5} max={3} step={0.1} value={T} onChange={setT}
-        help="The post-hoc fix: divide the logits by T before softmax. T > 1 softens overconfident probabilities toward the diagonal; T < 1 sharpens. It never changes the argmax (the predicted class), only the confidence. Slide it to β to recalibrate." />
-      <Slider label="// BINS" min={5} max={15} step={1} value={bins} onChange={setBins}
-        help="How many confidence buckets the reliability diagram and ECE use. More bins = finer resolution but noisier per-bin estimates." />
-      <Slider label="// SAMPLES" min={200} max={2000} step={200} value={N} onChange={setN}
-        help="Validation-set size used to measure calibration. More samples = a smoother, more trustworthy diagram (calibration is estimated, so small sets are noisy)." />
-      <DemoButton onClick={autoCalibrate} primary>AUTO-CALIBRATE T</DemoButton>
-      <DemoButton onClick={resample}>RESAMPLE</DemoButton>
+      <SegmentedControl label="// THE FORECASTER IS" value={kind} onChange={setKind} options={Object.entries(KINDS).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// TEMPERATURE T" min={0.3} max={4} step={0.1} value={T} onChange={setT} help="Above 1, all forecasts move toward 50%. Below 1, they move away from it." />
+      <DemoButton onClick={() => setT(Math.round(best * 10) / 10)} primary>FIND THE BEST TEMPERATURE</DemoButton>
+      <Slider label="// GROUPS" min={5} max={20} step={1} value={bins} onChange={setBins} tone="violet" help="Days with a similar forecast are put into one group. Too many groups make the result noisy." />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW DAYS</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="ECE" value={eceT.toFixed(3)} accent={eceT < 0.03 ? "#34d399" : eceT < 0.08 ? "#fbbf24" : "#f87171"} />
-        <StatReadout label="ACCURACY" value={(accuracy * 100).toFixed(0) + "%"} />
+        <StatReadout label="AVERAGE GAP (ECE)" value={(g.gap * 100).toFixed(1) + "%"} accent={g.gap < 0.03 ? "#34d399" : "#f87171"} />
+        <StatReadout label="RIGHT ABOVE OR BELOW 50%" value={(g.hit * 100).toFixed(1) + "%"} accent="#94a3b8" />
+        <StatReadout label="LOG LOSS" value={g.loss.toFixed(3)} accent="#c084fc" />
       </div>
-      <Legend items={[
-        { color: "#f87171", label: "overconfident (below)" },
-        { color: "#34d399", label: "calibrated / under" },
-        { color: "#60a5fa", label: "confidence count" },
-      ]} />
+      <Legend items={[{ color: "#60a5fa", label: "what really happened" }, { color: "#f87171", label: "gap to an honest forecast" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Accuracy tells you how often a model is right. Calibration tells you
-        whether you can trust the number it prints next to the answer.
+        A weather service says 90% rain. If it is honest, it rains on 9 of 10 such days. This
+        is <b>calibration</b>. It is not the same as being right often: a forecaster can always
+        pick the right side and still be far too sure of it.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          A calibrated model that says "0.9" is right 90% of the time, so its
-          points sit on the dashed diagonal.
+          Put all days with a similar forecast into a group and compare the forecast with{" "}
+          <b>what happened</b>. Honest forecasts lie on the dashed line.
         </DemoLI>
         <DemoLI>
-          Raise OVERCONFIDENCE and the points sink below it. The model keeps saying
-          0.9 while being right only 75% of the time.
+          Modern neural networks are often <b>too sure</b>, because training rewards ever
+          larger scores.
         </DemoLI>
         <DemoLI>
-          <b>ECE</b>, expected calibration error, is the average gap, weighted by
-          how many predictions land in each confidence bin.
+          One number repairs this: divide all scores by a <b>temperature</b>. It is chosen on
+          data that was not used for training.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Now slide TEMPERATURE up toward &beta;, or press AUTO-CALIBRATE. The points
-        rise onto the diagonal and ECE collapses, yet not a single prediction
-        changed, because dividing the logits by a constant cannot alter which class
-        scores highest. That is temperature scaling: one number, fit on a validation
-        set, that makes the probabilities honest without touching accuracy. Overshoot
-        past &beta; and the model flips to <i>under</i>confident, with the points
-        above the line.
+        The temperature never changes which side of 50% a forecast is on. So the model does not
+        get any smarter, only more honest. If the mistake has another shape, for example always
+        too much rain, one temperature is not enough.
       </DemoP>
     </>
   );
@@ -238,12 +125,36 @@ function CalibrationDemo() {
   );
 
   return (
-    <DemoLayout title="Model Calibration"
-      subtitle="A '90% confident' model should be right 90% of the time. See overconfidence on a reliability diagram, measure it with ECE, and fix it with one temperature knob."
+    <DemoLayout
+      guide={GUIDE} title="Model Calibration"
+      subtitle="Does a forecast of 90% come true in 90% of the cases?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each blue point is a group of days with a similar forecast. On the dashed line, forecast and reality agree.","Red strokes show the gap.","The right side shows single days, and what the temperature does to the forecasts."],
+  tries: [
+    { ask: "What does “too sure” look like?",
+      set: { "// THE FORECASTER IS": "Too sure", "// TEMPERATURE T": 1 }, do: [], after: 400, check: ["AVERAGE GAP (ECE) > 8"],
+      see: "Forecasts of 97% come true on only 84% of the days. At the lower end it rains more often than announced.",
+      why: "All scores are too large. They push the forecasts toward 0% and 100%, further than the facts allow." },
+    { ask: "Can one number repair it?",
+      set: { "// THE FORECASTER IS": "Too sure" }, do: ["FIND THE BEST TEMPERATURE"], after: 400, check: ["AVERAGE GAP (ECE) < 4", "RIGHT ABOVE OR BELOW 50% > 70"],
+      see: "The points move onto the line. The share of right predictions has not changed at all.",
+      why: "Dividing the scores by T pulls every forecast toward 50%, but none of them crosses it." },
+    { ask: "Does this always work?",
+      set: { "// THE FORECASTER IS": "Always too wet" }, do: ["FIND THE BEST TEMPERATURE"], after: 400, check: ["AVERAGE GAP (ECE) > 8"],
+      see: "Even the best temperature leaves a large gap.",
+      why: "This forecaster always adds some rain. A temperature can stretch or shrink scores, but not shift them. Platt scaling, which also learns a shift, would help." },
+  ],
+  math: [String.raw`\hat{p} = \sigma(z / T), \qquad \text{ECE} = \sum_{b} \frac{n_b}{n}\,\big|\,\text{forecast}_b - \text{frequency}_b\,\big|`, "The score z is divided by the temperature T. The ECE is the average gap over all groups b, weighted by their size."],
+  trap: "Choosing the temperature on the training data. There the model is right too often, and the result is still too sure. Use separate data.",
+  say: "Accuracy and calibration are different goals. The ECE depends on the number of groups, so report the log loss or the Brier score as well. Calibration is lost when the data changes.",
+};
 
 window.mountDemo(<CalibrationDemo />);

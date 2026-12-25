@@ -9,167 +9,74 @@
 // miscalibrated one — that's the distribution-free guarantee. What model quality
 // buys you isn't coverage, it's small (informative) sets.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-function softmax(l, temp) { const z = l.map(x => x / temp); const m = Math.max(...z); const e = z.map(v => Math.exp(v - m)); const s = e.reduce((a, b) => a + b, 0); return e.map(v => v / s); }
-
-const N_CAL = 500, N_TEST = 2000, N_SHOW = 6;
+const W = 720, H = 440, NAMES = ["cat", "dog", "fox", "wolf", "bear", "lynx"], K = 6, CAL = 1000, TEST = 3000, GREEN = "#34d399", RED = "#f87171", BLUE = "#60a5fa";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+const LOOKS_LIKE = [5, 3, 1, 1, 0, 0];   // the animal each one is confused with
+// A picture is clear or blurry. The model gives scores; the true animal gets a bonus that depends on its skill.
+function sample(r, skill, blur) { const y = (r() * K) | 0, blurry = r() < blur, s = Array.from({ length: K }, () => gauss(r)); s[y] += blurry ? 0.35 * skill : 1.3 * skill; s[LOOKS_LIKE[y]] += 0.8; const e = s.map((v) => Math.exp(1.3 * v)), t = e.reduce((a, b) => a + b, 0); return { y, blurry, p: e.map((v) => v / t) }; }
 
 function ConformalDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
   const [alpha, setAlpha] = _useState(0.1);
-  const [skill, setSkill] = _useState(3.0);
-  const [temp, setTemp] = _useState(1.0);
-  const [C, setC] = _useState(6);
-  const [tick, setTick] = _useState(0);
-  const dataRef = _useRef({ cal: [], test: [] });
-
-  function gen() {
-    const mk = (n) => Array.from({ length: n }, () => {
-      const y = (Math.random() * C) | 0;
-      const logits = Array.from({ length: C }, (_, c) => (c === y ? skill : 0) + 0.7 * randn());
-      return { p: softmax(logits, temp), y };
-    });
-    dataRef.current = { cal: mk(N_CAL), test: mk(N_TEST) };
-  }
-  _useEffect(() => { gen(); setTick(t => t + 1); /* eslint-disable-next-line */ }, [skill, temp, C]);
-
-  // calibrate
-  const { cal, test } = dataRef.current;
-  let qhat = 1, coverage = 0, avgSize = 0, sizeHist = [];
-  if (cal.length) {
-    const scores = cal.map(d => 1 - d.p[d.y]).sort((a, b) => a - b);
-    const idx = Math.min(scores.length - 1, Math.ceil((scores.length + 1) * (1 - alpha)) - 1);
-    qhat = scores[Math.max(0, idx)];
-    const thresh = 1 - qhat;
-    let cov = 0, sz = 0; sizeHist = new Array(C + 1).fill(0);
-    test.forEach(d => {
-      let setSize = 0, inSet = false;
-      for (let c = 0; c < C; c++) if (d.p[c] >= thresh) { setSize++; if (c === d.y) inSet = true; }
-      if (inSet) cov++; sz += setSize; sizeHist[setSize]++;
-    });
-    coverage = cov / test.length; avgSize = sz / test.length;
-  }
-  const target = 1 - alpha, thresh = 1 - qhat;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("PREDICTION SETS  ·  filled = in set, ring = truth (green hit, red miss)", 20, 22);
-
-    // example test items
-    const cellW = (W - 40) / C, y0 = 34, rh = 26;
-    for (let r = 0; r < N_SHOW && r < test.length; r++) {
-      const d = test[r], y = y0 + r * rh;
-      for (let c = 0; c < C; c++) {
-        const x = 20 + c * cellW, inSet = d.p[c] >= thresh;
-        ctx.fillStyle = inSet ? "rgba(96,165,250,0.7)" : "rgba(148,163,184,0.12)";
-        ctx.fillRect(x + 1, y, cellW - 3, rh - 8);
-        if (c === d.y) {
-          ctx.strokeStyle = inSet ? "#34d399" : "#f87171"; ctx.lineWidth = 2;
-          ctx.strokeRect(x + 1, y, cellW - 3, rh - 8);
-        }
-      }
-    }
-
-    // coverage gauge (zoomed 0.5..1)
-    const gY = y0 + N_SHOW * rh + 16, gX = 20, gW = W - 40;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("EMPIRICAL COVERAGE  vs  target 1−α", gX, gY - 6);
-    const cmap = (v) => gX + ((Math.max(0.5, v) - 0.5) / 0.5) * gW;
-    ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(gX, gY + 4, gW, 16);
-    ctx.fillStyle = "rgba(52,211,153,0.6)"; ctx.fillRect(gX, gY + 4, cmap(coverage) - gX, 16);
-    ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(cmap(target), gY); ctx.lineTo(cmap(target), gY + 24); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText((coverage * 100).toFixed(1) + "%", cmap(coverage) - 16, gY + 36);
-    ctx.fillStyle = "#fbbf24"; ctx.fillText("target " + (target * 100).toFixed(0) + "%", cmap(target) - 24, gY - 6);
-
-    // avg set size + histogram
-    const hY = gY + 64;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("SET-SIZE DISTRIBUTION  ·  smaller = more informative", 20, hY - 6);
-    const maxN = Math.max(...sizeHist, 1), bw = (W - 40) / (C + 1);
-    for (let s = 0; s <= C; s++) {
-      const x = 20 + s * bw, bh = (sizeHist[s] / maxN) * (H - hY - 30);
-      ctx.fillStyle = "rgba(168,85,247,0.6)"; ctx.fillRect(x + 2, H - 24 - bh, bw - 6, bh);
-      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(String(s), x + bw / 2 - 3, H - 12);
-    }
-    ctx.fillStyle = "#c084fc"; ctx.font = "600 22px Space Grotesk, sans-serif";
-    ctx.fillText("avg " + avgSize.toFixed(2), W - 150, hY + 18);
-  }
+  const [skill, setSkill] = _useState(3);
+  const [shift, setShift] = _useState(false);
+  const [seed, setSeed] = _useState(1);
+  const d = _useMemo(() => { const r = window.repeatableRandom(seed); return { cal: Array.from({ length: CAL }, () => sample(r, skill, 0.3)), test: Array.from({ length: TEST }, () => sample(r, skill, shift ? 0.8 : 0.3)) }; }, [skill, shift, seed]);
+  const scores = _useMemo(() => d.cal.map((v) => 1 - v.p[v.y]).sort((a, b) => a - b), [d]), limit = scores[Math.min(CAL - 1, Math.ceil((CAL + 1) * (1 - alpha)) - 1)], setOf = (v) => v.p.map((q, i) => i).filter((i) => 1 - v.p[i] <= limit), sets = _useMemo(() => d.test.map((v) => ({ v, s: setOf(v) })), [d, limit]);
+  const cover = (l) => l.filter(({ v, s }) => s.includes(v.y)).length / Math.max(1, l.length), all = cover(sets), clear = cover(sets.filter((q) => !q.v.blurry)), blurry = cover(sets.filter((q) => q.v.blurry)), size = sets.reduce((s, q) => s + q.s.length, 0) / TEST, top1 = d.test.filter((v) => v.p.indexOf(Math.max(...v.p)) === v.y).length / TEST;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("SEVEN NEW PICTURES: THE CHANCES, AND THE SET (BLUE)", 0, 11); const cw = 78; for (let j = 0; j < 7; j++) { const { v, s } = sets[j], y = 22 + j * 27, ok = s.includes(v.y); write(v.blurry ? "blurry" : "clear", 0, y + 15, v.blurry ? "#fbbf24" : "#94a3b8"); NAMES.forEach((n, i) => { const x = 48 + i * cw, on = s.includes(i); ctx.fillStyle = on ? "rgba(96,165,250,0.35)" : "rgba(148,163,184,0.07)"; ctx.fillRect(x, y, cw - 4, 22); if (i === v.y) { ctx.strokeStyle = ok ? GREEN : RED; ctx.lineWidth = 2.4; ctx.strokeRect(x + 1, y + 1, cw - 6, 20); } write(`${n} ${pct(v.p[i])}`, x + (cw - 4) / 2, y + 15, on ? "#fff" : "#64748b", (on ? "600 " : "") + "10px JetBrains Mono, monospace", "center"); }); write(ok ? "right answer is in the set" : "missed", 48 + K * cw + 6, y + 15, ok ? GREEN : RED, "10px JetBrains Mono, monospace"); }
+    write("STEP 1: HOW WRONG WAS THE MODEL ON 1,000 KNOWN PICTURES?", 0, 238); const h = new Array(25).fill(0); scores.forEach((v) => h[Math.min(24, (v * 25) | 0)]++); const m = Math.max(...h), a = window.drawAxes(ctx, [10, 252, 330, H - 26], { x: [0, 1], y: [0, m], xTicks: [0, 0.25, 0.5, 0.75, 1], yTicks: [], xFmt: pct, xLabel: "1 minus the chance of the right animal" }); h.forEach((v, i) => { ctx.fillStyle = (i + 0.5) / 25 <= limit ? "rgba(96,165,250,0.6)" : "rgba(248,113,113,0.7)"; ctx.fillRect(a.sx(i / 25) + 1, a.sy(v), 320 / 25 - 2, H - 26 - a.sy(v)); }); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a.sx(limit), 252); ctx.lineTo(a.sx(limit), H - 26); ctx.stroke(); write("limit", a.sx(limit) + (limit > 0.8 ? -5 : 5), 261, "#fff", undefined, limit > 0.8 ? "right" : "left");
+    write("HOW OFTEN IS THE RIGHT ANIMAL IN THE SET?", 372, 238); [["all pictures", all, BLUE], ["clear ones", clear, GREEN], ["blurry ones", blurry, "#fbbf24"]].forEach(([t, v, c], i) => { const y = 252 + i * 27; write(t, 372, y + 14, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(460, y, 200, 19); ctx.fillStyle = c; ctx.fillRect(460, y, 200 * v, 19); write((v * 100).toFixed(1) + "%", 666, y + 14, "#e2e8f0", "600 11px JetBrains Mono, monospace"); }); const tx = 460 + 200 * (1 - alpha); ctx.strokeStyle = "#fff"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(tx, 246); ctx.lineTo(tx, 332); ctx.stroke(); ctx.setLineDash([]); write("promised", tx, 343, "#fff", undefined, "center");
+    write("SIZE OF THE SETS", 372, 362); const c = new Array(K + 1).fill(0); sets.forEach((q) => c[q.s.length]++); const cm = Math.max(...c); c.forEach((v, i) => { const x = 384 + i * 47, hh = 36 * v / cm; ctx.fillStyle = "rgba(192,132,252,0.7)"; ctx.fillRect(x, 414 - hh, 36, hh); write(i, x + 18, 427, undefined, undefined, "center"); if (v > 30) write(pct(v / TEST), x + 18, 410 - hh, "#e2e8f0", undefined, "center"); });
   });
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// ALPHA (miscoverage)" min={0.02} max={0.4} step={0.02} value={alpha} onChange={setAlpha} tone="violet"
-        help="The error you'll tolerate: the set is guaranteed to contain the true label at least (1−α) of the time. Lower α → stronger guarantee → larger sets. The coverage knob you actually control." />
-      <Slider label="// MODEL SKILL" min={0.5} max={6} step={0.5} value={skill} onChange={setSkill}
-        help="How good the underlying classifier is (logit boost on the true class). Crucially, coverage stays at the target no matter what you set here. A worse model just produces bigger sets. Drop it to watch sets balloon while coverage holds." />
-      <Slider label="// CONFIDENCE (temp)" min={0.3} max={2} step={0.1} value={temp} onChange={setTemp}
-        help="Softmax temperature shaping how peaked the scores are. Conformal doesn't need the model to be calibrated, because it recalibrates the threshold from data, so coverage is robust to this too. It mainly nudges set sizes." />
-      <Slider label="// CLASSES" min={3} max={8} step={1} value={C} onChange={setC}
-        help="Number of labels. More classes generally means larger prediction sets for the same α and skill." />
-      <DemoButton onClick={() => { gen(); setTick(t => t + 1); }} primary>RESAMPLE</DemoButton>
+      <Slider label="// MISSES ALLOWED α" min={0.02} max={0.4} step={0.02} value={alpha} onChange={setAlpha} help="0.1 promises that the right answer is in the set in at least 90% of all cases." />
+      <Slider label="// SKILL OF THE MODEL" min={0} max={5} step={0.5} value={skill} onChange={setSkill} tone="violet" help="How well the model tells the animals apart. 0 is guessing." />
+      <Toggle label="// MORE BLURRY PICTURES THAN BEFORE" checked={shift} onChange={setShift} help="The limit was found with 30% blurry pictures. Now 80% are blurry." />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>NEW PICTURES</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="COVERAGE" value={(coverage * 100).toFixed(1) + "%"} accent={Math.abs(coverage - target) < 0.03 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="TARGET" value={(target * 100).toFixed(0) + "%"} />
+        <StatReadout label="PROMISED" value={Math.round((1 - alpha) * 100) + "%"} accent="#fff" />
+        <StatReadout label="RIGHT ANSWER IN THE SET" value={(all * 100).toFixed(1) + "%"} accent={all > 1 - alpha - 0.02 ? GREEN : RED} />
+        <StatReadout label="AVERAGE SIZE OF A SET" value={size.toFixed(2)} accent="#c084fc" />
+        <StatReadout label="FIRST GUESS IS RIGHT" value={Math.round(top1 * 100) + "%"} accent="#94a3b8" />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="AVG SET SIZE" value={avgSize.toFixed(2)} accent="#c084fc" />
-        <StatReadout label="q̂" value={qhat.toFixed(2)} />
-      </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "label in set" },
-        { color: "#34d399", label: "covered" },
-        { color: "#f87171", label: "missed (≤ α)" },
-      ]} />
+      <Legend items={[{ color: BLUE, label: "in the set" }, { color: GREEN, label: "right answer, in the set" }, { color: RED, label: "right answer, missed" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        A single predicted label hides how unsure the model is. Conformal prediction
-        returns a <i>set</i> instead, with a promise: the true label is inside at
-        least (1−α) of the time. It earns that promise in three steps.
+        Instead of one answer, a model can give a <b>set</b> of possible answers: “cat or lynx”.
+        Conformal prediction builds these sets so that the right answer is inside as often as{" "}
+        <b>promised</b>, whatever model is used.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          On a held-out calibration set, measure how surprised the model is at the
-          correct answer.
+          Take pictures with known answers and note how <b>wrong</b> the model was on each.
         </DemoLI>
         <DemoLI>
-          Take the (1−α) quantile of that surprise as a threshold q̂.
+          Find the limit that 90% of them stay below.
         </DemoLI>
         <DemoLI>
-          Any test class scoring above 1−q̂ joins the set. Each row up top is a test
-          example: a green ring means the truth landed in its set, red means it
-          slipped out.
+          For a new picture, put <b>every</b> answer into the set that stays below this limit.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The surprising part: drag <b>MODEL SKILL</b> down to near-useless and
-        coverage <i>still</i> sits on the target line. The sets just swell to include
-        almost every class. That is the distribution-free guarantee. Model quality
-        does not buy coverage, since the calibration step always delivers that. It
-        buys small, informative sets. Tighten α and watch sets grow as the guarantee
-        gets stricter, the fundamental coverage-against-size tradeoff.
+        A poor model keeps the promise too, but with large, useless sets. Two limits are
+        important. The promise holds for the <b>average</b>, not for every kind of picture. And
+        it holds only while new pictures are like the known ones.
       </DemoP>
     </>
   );
@@ -207,12 +114,36 @@ function ConformalDemo() {
   );
 
   return (
-    <DemoLayout title="Conformal Prediction"
-      subtitle="Output a label set guaranteed to contain the truth (1−α) of the time, for any model. Watch coverage hold even as the model gets worse; only set size suffers."
+    <DemoLayout
+      guide={GUIDE} title="Conformal Prediction"
+      subtitle="Sets of answers that keep their promise"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each row is a new picture. Blue cells are in its set. The frame marks the right animal.","Lower left: errors on known pictures. The white line is the limit found there.","Lower right: how often the right answer is in the set."],
+  tries: [
+    { ask: "Is the promise kept?",
+      set: { "// MISSES ALLOWED α": 0.1, "// SKILL OF THE MODEL": 3, "// MORE BLURRY PICTURES THAN BEFORE": false }, do: [], after: 500, check: ["RIGHT ANSWER IN THE SET > 87", "AVERAGE SIZE OF A SET < 2"],
+      see: "About 90%, as promised. But look at the groups: clear pictures get far more, blurry ones only about two thirds.",
+      why: "The limit was found for the mix of all pictures. The promise holds for the mix, not for each group." },
+    { ask: "Does a useless model break it?",
+      set: { "// MISSES ALLOWED α": 0.1, "// SKILL OF THE MODEL": 0, "// MORE BLURRY PICTURES THAN BEFORE": false }, do: [], after: 500, check: ["RIGHT ANSWER IN THE SET > 87", "AVERAGE SIZE OF A SET > 4.5"],
+      see: "Still about 90%. But the sets now contain nearly all animals.",
+      why: "The model is wrong so often that the limit is very generous. The promise is cheap to keep if the sets say nothing." },
+    { ask: "And if the world changes?",
+      set: { "// MISSES ALLOWED α": 0.1, "// SKILL OF THE MODEL": 3, "// MORE BLURRY PICTURES THAN BEFORE": true }, do: [], after: 500, check: ["RIGHT ANSWER IN THE SET < 82"],
+      see: "Only about 71% instead of 90%.",
+      why: "The limit was found on mostly clear pictures. The method assumes that new pictures come from the same source." },
+  ],
+  math: [String.raw`C(x) = \{\, y : 1 - \hat{p}(y \mid x) \le \hat{q} \,\}, \qquad P\big(y \in C(x)\big) \ge 1 - \alpha`, "q̂ is the limit: the (1 − α) quantile of the errors on known pictures, with a small correction for their number. The guarantee needs no assumption about the model."],
+  trap: "Reading the set as “90% sure for this picture”. The promise is about many pictures together.",
+  say: "Split conformal needs one model and a separate calibration set. Data must be exchangeable. For a guarantee per group, use one limit per group (Mondrian). Adaptive sets (APS) spread the coverage more evenly.",
+};
 
 window.mountDemo(<ConformalDemo />);

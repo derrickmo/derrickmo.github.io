@@ -7,171 +7,93 @@
 // nudged, would change the decision most — so the map lights up the bar that
 // drives the class. Paint the left grid and watch the explanation update live.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Slider, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480, G = 8, NPX = G * G, HID = 16;
-const sigmoid = (z) => 1 / (1 + Math.exp(-z));
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const W = 720, H = 430, G = 8, NP = G * G, MARK = 7, sigmoid = (v) => 1 / (1 + Math.exp(-v)), BLUE = "#60a5fa", AMBER = "#fbbf24";
+function picture(r, up, mark) { const x = Array.from({ length: NP }, () => 0.25 * r()), k = 1 + ((r() * 6) | 0), a = (r() * 3) | 0, n = 4 + ((r() * 3) | 0); for (let i = a; i < Math.min(G, a + n); i++) x[up ? i * G + k : k * G + i] = 0.6 + 0.4 * r(); if (mark) x[MARK] = 1; return x; }
+// 500 small steps on fresh pictures. With the mark, every upright bar has a bright dot in the corner.
+function trainNet(cheat, seed) {
+  const r = window.repeatableRandom(seed), net = window.tinyNet([NP, 16, 1], r); for (let s = 0; s < 500; s++) { for (let b = 0; b < 16; b++) { const y = r() < 0.5 ? 1 : 0; net.back([sigmoid(net.run(picture(r, y, cheat && y))[0]) - y]); } net.step(0.005, 16); }
+  const acc = (f) => { let ok = 0; for (let i = 0; i < 1000; i++) { const y = i % 2; ok += (net.run(picture(r, y, f(y)))[0] > 0) === !!y; } return ok / 1000; }; return { net, train: acc((y) => cheat && y), clean: acc(() => false) };
+}
+const grad = (net, x) => { net.run(x); const g = [...net.back([1])]; net.clear(); return g; };
+const MAPS = {
+  gradient: { label: "Gradient", f: (net, x) => grad(net, x).map(Math.abs) },
+  times: { label: "Gradient × pixel", f: (net, x) => grad(net, x).map((g, i) => g * x[i]) },
+  path: { label: "Integrated gradients", f: (net, x) => { const s = new Array(NP).fill(0); for (let k = 0; k < 20; k++) grad(net, x.map((v) => v * (k + 0.5) / 20)).forEach((g, i) => { s[i] += g * x[i] / 20; }); return s; } },
+  cover: { label: "Cover each pixel", f: (net, x) => { const y = net.run(x)[0]; return x.map((_, i) => y - net.run(x.map((v, j) => (j === i ? 0 : v)))[0]); } },
+};
 
 function SaliencyDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [, force] = _useState(0);
-  const [method, setMethod] = _useState("grad");
-  const netRef = _useRef(null);
-  const imgRef = _useRef(new Float64Array(NPX));
-
-  function sampleImg(cls) {
-    const x = new Float64Array(NPX);
-    if (cls === 0) { const c = (Math.random() * G) | 0; for (let r = 0; r < G; r++) x[r * G + c] = 1; }
-    else { const r = (Math.random() * G) | 0; for (let c = 0; c < G; c++) x[r * G + c] = 1; }
-    for (let i = 0; i < NPX; i++) if (Math.random() < 0.05) x[i] = x[i] ? 0 : 1; // light noise
-    return x;
-  }
-  function train() {
-    let W1 = Array.from({ length: HID }, () => Array.from({ length: NPX }, () => randn() * 0.3)), b1 = new Float64Array(HID);
-    let W2 = Array.from({ length: HID }, () => randn() * 0.4), b2 = 0;
-    const lr = 0.15;
-    for (let it = 0; it < 2000; it++) {
-      const cls = it % 2, x = sampleImg(cls);
-      const z1 = W1.map((w, j) => { let s = b1[j]; for (let k = 0; k < NPX; k++) s += w[k] * x[k]; return s; });
-      const h = z1.map(Math.tanh);
-      let z = b2; for (let j = 0; j < HID; j++) z += W2[j] * h[j];
-      const e = sigmoid(z) - cls;
-      for (let j = 0; j < HID; j++) { const dh = e * W2[j] * (1 - h[j] * h[j]); W2[j] -= lr * e * h[j]; for (let k = 0; k < NPX; k++) W1[j][k] -= lr * dh * x[k]; b1[j] -= lr * dh; }
-      b2 -= lr * e;
-    }
-    netRef.current = { W1, b1, W2, b2 };
-  }
-  function setPreset(p) {
-    const x = new Float64Array(NPX);
-    if (p === "vertical") { const c = 3; for (let r = 0; r < G; r++) x[r * G + c] = 1; }
-    else if (p === "horizontal") { const r = 4; for (let c = 0; c < G; c++) x[r * G + c] = 1; }
-    imgRef.current = x; force(v => v + 1);
-  }
-  _useEffect(() => { train(); setPreset("vertical"); /* eslint-disable-next-line */ }, []);
-
-  const net = netRef.current, img = imgRef.current;
-  function forwardGrad() {
-    if (!net) return { prob: 0.5, sal: new Float64Array(NPX) };
-    const z1 = net.W1.map((w, j) => { let s = net.b1[j]; for (let k = 0; k < NPX; k++) s += w[k] * img[k]; return s; });
-    const h = z1.map(Math.tanh);
-    let z = net.b2; for (let j = 0; j < HID; j++) z += net.W2[j] * h[j];
-    // dz/dx_k = sum_j W2_j (1-h_j^2) W1_jk
-    const sal = new Float64Array(NPX);
-    for (let k = 0; k < NPX; k++) { let g = 0; for (let j = 0; j < HID; j++) g += net.W2[j] * (1 - h[j] * h[j]) * net.W1[j][k]; sal[k] = Math.abs(method === "gxi" ? g * img[k] : g); }
-    return { prob: sigmoid(z), sal };
-  }
-  const { prob, sal } = forwardGrad();
-  const salMax = Math.max(...sal, 1e-6);
-  const cls = prob > 0.5 ? "horizontal" : "vertical";
-
-  function cellFromEvent(e) {
-    const cv = canvasRef.current, rect = cv.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (W / rect.width), y = (e.clientY - rect.top) * (H / rect.height);
-    const cell = 26, ox = 30, oy = 60;
-    if (x < ox || x > ox + G * cell || y < oy || y > oy + G * cell) return -1;
-    const c = Math.floor((x - ox) / cell), r = Math.floor((y - oy) / cell);
-    return r * G + c;
-  }
-  function paint(e) { const i = cellFromEvent(e); if (i >= 0) { img[i] = img[i] ? 0 : 1; force(v => v + 1); } }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    const cell = 26, oyG = 60;
-    // input grid (left, paintable)
-    const oxIn = 30;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("INPUT  (click to paint)", oxIn, oyG - 10);
-    for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
-      const v = img[r * G + c];
-      ctx.fillStyle = v ? "#e2e8f0" : "rgba(30,41,59,0.6)";
-      ctx.fillRect(oxIn + c * cell + 1, oyG + r * cell + 1, cell - 2, cell - 2);
-    }
-    // saliency grid (right)
-    const oxS = 296;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText(method === "gxi" ? "|pixel × ∂logit/∂pixel|" : "SALIENCY  |∂logit/∂pixel|", oxS, oyG - 10);
-    for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
-      const t = sal[r * G + c] / salMax;
-      const col = [Math.round(30 + 225 * t), Math.round(58 + 130 * t * (1 - t) * 2), Math.round(138 - 100 * t)];
-      ctx.fillStyle = `rgb(${col[0]},${Math.max(0, col[1])},${Math.max(0, col[2])})`;
-      ctx.fillRect(oxS + c * cell + 1, oyG + r * cell + 1, cell - 2, cell - 2);
-    }
-
-    // prediction
-    const py = oyG + G * cell + 40;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("PREDICTION", 30, py - 8);
-    const conf = cls === "horizontal" ? prob : 1 - prob;
-    ctx.fillStyle = cls === "horizontal" ? "#a855f7" : "#60a5fa"; ctx.font = "600 24px Space Grotesk, sans-serif";
-    ctx.fillText(cls.toUpperCase() + " bar", 30, py + 20);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText((conf * 100).toFixed(0) + "% confident", 220, py + 16);
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(method === "gxi" ? "bright = lit pixels that contributed to this score" : "bright = pixels where a small change would move the score most", 30, py + 44);
-  }
+  const canvasRef = _useRef(null), pen = _useRef(null);
+  const [cheat, setCheat] = _useState(false);
+  const [map, setMap] = _useState("gradient");
+  const [seed, setSeed] = _useState(3);
+  const [x, setX] = _useState(() => picture(window.repeatableRandom(8), 1, false));
+  const [n, setN] = _useState(20);
+  const m = _useMemo(() => trainNet(cheat, seed), [cheat, seed]), y = m.net.run(x)[0], p = sigmoid(y), s = MAPS[map].f(m.net, x), sum = s.reduce((a, v) => a + Math.abs(v), 0) || 1, corner = Math.abs(s[MARK]) / sum, fresh = (up, mark) => { setX(picture(window.repeatableRandom(n), up, mark)); setN(n + 1); };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); }, c = 40;
+    write("THE PICTURE. DRAW ON IT", 0, 11); write("WHAT THE MAP HIGHLIGHTS", 400, 11); x.forEach((v, i) => { const q = Math.round(18 + 225 * v); ctx.fillStyle = `rgb(${q},${q},${Math.min(255, q + 8)})`; ctx.fillRect((i % G) * c, 20 + ((i / G) | 0) * c, c - 1.5, c - 1.5); });
+    const top = Math.max(1e-6, ...s.map(Math.abs)); s.forEach((v, i) => { const a = Math.abs(v) / top; ctx.fillStyle = "rgba(148,163,184,0.08)"; ctx.fillRect(400 + (i % G) * c, 20 + ((i / G) | 0) * c, c - 1.5, c - 1.5); ctx.fillStyle = v >= 0 ? `rgba(251,191,36,${a})` : `rgba(192,132,252,${a})`; ctx.fillRect(400 + (i % G) * c, 20 + ((i / G) | 0) * c, c - 1.5, c - 1.5); }); if (cheat) for (const o of [0, 400]) { ctx.strokeStyle = "#f87171"; ctx.lineWidth = 2; ctx.strokeRect(o + 7 * c - 1, 19, c, c); }
+    ctx.strokeStyle = "rgba(148,163,184,0.6)"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(338, 178); ctx.lineTo(382, 178); ctx.lineTo(375, 173); ctx.moveTo(382, 178); ctx.lineTo(375, 183); ctx.stroke();
+    write("lying", 0, 372, AMBER, "11px JetBrains Mono, monospace"); write("upright", W, 372, BLUE, "11px JetBrains Mono, monospace", "right"); ctx.fillStyle = "rgba(148,163,184,0.14)"; ctx.fillRect(60, 360, W - 130, 16); const mid = 60 + (W - 130) / 2, X = 60 + (W - 130) * p; ctx.fillStyle = p > 0.5 ? BLUE : AMBER; ctx.fillRect(Math.min(mid, X), 360, Math.abs(X - mid), 16); ctx.fillStyle = "#fff"; ctx.fillRect(mid - 1, 356, 2, 24); write(`The network says: ${p > 0.5 ? "upright" : "lying"}, ${Math.round(100 * Math.max(p, 1 - p))}% sure`, W / 2 - 5, 402, "#e2e8f0", "600 13px JetBrains Mono, monospace", "center");
   });
+  const draw = (e) => { if (pen.current === null) return; const [a, b] = window.pixelAt(e, W, H), i = Math.floor(a / 40), j = Math.floor((b - 20) / 40); if (i < 0 || j < 0 || i >= G || j >= G) return; if (pen.current < 0) pen.current = x[j * G + i] > 0.4 ? 0 : 1; const v = pen.current; setX((o) => o.map((q, k) => (k === j * G + i ? v : q))); };
 
-  const stage = <canvas ref={canvasRef} onClick={paint} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
+  const stage = <canvas ref={canvasRef} onPointerDown={(e) => { pen.current = -1; e.currentTarget.setPointerCapture(e.pointerId); draw(e); }} onPointerMove={draw} onPointerUp={() => { pen.current = null; }} onPointerCancel={() => { pen.current = null; }} style={{ maxWidth: "100%", borderRadius: 4, cursor: "crosshair", touchAction: "none" }} />;
+  const pct = (v) => Math.round(v * 100) + "%";
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// PRESET" tone="violet" value={cls === "horizontal" ? "horizontal" : "vertical"} onChange={setPreset}
-        options={[{ value: "vertical", label: "Vertical" }, { value: "horizontal", label: "Horizontal" }]}
-        help="Load a clean vertical or horizontal bar, then paint over it on the canvas. The saliency map updates instantly to show which pixels the classifier is keying on for its decision." />
-      <SegmentedControl label="// MAP" value={method} onChange={setMethod}
-        options={[{ value: "grad", label: "Gradient" }, { value: "gxi", label: "Gradient x input" }]}
-        help="Gradient shows sensitivity: where a change would matter, including blank pixels. Gradient x input multiplies by the pixel value, so only pixels that are lit can score, which is closer to attribution." />
-      <DemoButton onClick={() => { img.fill(0); force(v => v + 1); }} primary>CLEAR</DemoButton>
-      <DemoButton onClick={() => { train(); force(v => v + 1); }}>RETRAIN</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="PREDICTION" value={cls === "horizontal" ? "HORIZ" : "VERT"} accent={cls === "horizontal" ? "#a855f7" : "#60a5fa"} />
-        <StatReadout label="CONFIDENCE" value={((cls === "horizontal" ? prob : 1 - prob) * 100).toFixed(0) + "%"} />
+      <SegmentedControl label="// MAP" value={map} onChange={setMap} options={Object.entries(MAPS).map(([value, o]) => ({ value, label: o.label }))} />
+      <Toggle label="// A HIDDEN MARK IN THE TRAINING PICTURES" checked={cheat} onChange={setCheat} help="In training, every upright bar also has a bright dot in the upper right corner." />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => fresh(1, false)} primary>UPRIGHT BAR</DemoButton>
+        <DemoButton onClick={() => fresh(0, false)}>LYING BAR</DemoButton>
+        <DemoButton onClick={() => fresh(0, true)}>LYING BAR WITH MARK</DemoButton>
+        <DemoButton onClick={() => setX(new Array(NP).fill(0))} tone="violet">CLEAR</DemoButton>
       </div>
-      <Legend items={[
-        { color: "#e2e8f0", label: "painted pixel" },
-        { color: "#f87171", label: "high saliency" },
-        { color: "#1e3a8a", label: "low saliency" },
-      ]} />
+      <DemoButton onClick={() => setSeed((v) => v + 1)}>TRAIN AGAIN</DemoButton>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="THE NETWORK SAYS" value={p > 0.5 ? "upright" : "lying"} accent={p > 0.5 ? BLUE : AMBER} />
+        <StatReadout label="MAP ON THE CORNER PIXEL" value={pct(corner)} accent={corner > 0.15 ? "#f87171" : "#94a3b8"} />
+        <StatReadout label="RIGHT IN TRAINING" value={pct(m.train)} accent="#94a3b8" />
+        <StatReadout label="RIGHT ON CLEAN PICTURES" value={pct(m.clean)} accent={m.clean > 0.9 ? "#34d399" : "#f87171"} />
+      </div>
+      <Legend items={[{ color: AMBER, label: "speaks for upright, or strong effect" }, { color: "#c084fc", label: "speaks against it" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        How do you explain the decision of an image model? Saliency takes the
-        gradient of the output with respect to every input pixel, ∂(score)/∂(pixel).
-        A pixel with a large gradient is one the model is sensitive to, so nudging it
-        moves the prediction, and the magnitude of that gradient, drawn as a heatmap,
-        is a first-order "what is the model sensitive to?" map. Here the classifier
-        separates vertical from horizontal bars.
+        Which pixels made the network decide this way? A <b>saliency map</b> asks how much the
+        output would change if a pixel changed a little. This is the gradient, and one backward
+        pass gives it for all pixels at once.
       </DemoP>
-      <DemoP>
-        Look closely before trusting it. The bright pixels do <i>not</i> trace the bar:
-        blank pixels light up just as much, because switching one on would also move the
-        score. Sensitivity is not the same thing as evidence. Switch the map to{" "}
-        <b>Gradient x input</b> and only lit pixels can score, which looks far more like
-        an explanation of this image.
-      </DemoP>
-      <DemoP>Paint on the left grid and the map recomputes live:</DemoP>
       <DemoUL>
         <DemoLI>
-          Add a competing bar and the prediction wavers between the two classes.
+          The plain gradient shows where the network is <b>sensitive</b>, even on dark pixels
+          that say nothing in this picture.
         </DemoLI>
-        <DemoLI>Erase the discriminative line and confidence collapses.</DemoLI>
         <DemoLI>
-          Because the network is nonlinear, the explanation is input-specific. The
-          same model highlights different pixels for different images, which is
-          exactly what makes a per-example attribution useful.
+          Multiplying by the pixel, or covering one pixel after the other, shows what{" "}
+          <b>this</b> decision is based on.
+        </DemoLI>
+        <DemoLI>
+          Such maps can reveal <b>cheating</b>: a network that looks at a mark in the corner
+          instead of at the bar.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        That is more than a trick. An X-ray network once recognized the hospital by the label in
+        the corner, not the disease. Its test results were excellent, because the test pictures
+        had the same labels. A look at the map would have shown it.
+      </DemoP>
     </>
   );
 
@@ -208,12 +130,36 @@ function SaliencyDemo() {
   );
 
   return (
-    <DemoLayout title="Saliency Maps"
-      subtitle="Gradient of the output with respect to each input pixel, a per-example map of what the model is sensitive to. Paint the grid, watch it move, and see why sensitivity is not yet an explanation."
+    <DemoLayout
+      guide={GUIDE} title="Saliency Maps"
+      subtitle="Which pixels does the network really look at?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Left is the picture. You can draw on it.","Right is the map: bright pixels matter most for the answer.","The bar below shows what the network says and how sure it is."],
+  tries: [
+    { ask: "What does the plain gradient show?",
+      set: { "// MAP": "Gradient", "// A HIDDEN MARK IN THE TRAINING PICTURES": false }, do: ["UPRIGHT BAR"], after: 600, check: ["THE NETWORK SAYS = upright", "RIGHT ON CLEAN PICTURES > 90"],
+      see: "Many pixels light up, also dark ones far away from the bar.",
+      why: "The gradient asks what would change the answer. A bright pixel in the wrong place would change it as well." },
+    { ask: "What is this answer based on?",
+      set: { "// MAP": "Integrated gradients", "// A HIDDEN MARK IN THE TRAINING PICTURES": false }, do: ["UPRIGHT BAR"], after: 600, check: ["THE NETWORK SAYS = upright"],
+      see: "Now the strongest pixels lie on the bar itself.",
+      why: "This map follows the way from a black picture to this one and adds up what each pixel contributes. Dark pixels contribute little." },
+    { ask: "Can a map reveal a cheat?",
+      set: { "// MAP": "Cover each pixel", "// A HIDDEN MARK IN THE TRAINING PICTURES": true }, do: ["LYING BAR WITH MARK"], after: 600, check: ["THE NETWORK SAYS = upright", "MAP ON THE CORNER PIXEL > 30", "RIGHT ON CLEAN PICTURES < 65"],
+      see: "The bar is lying, but the network says upright. The map shows why: it looks at the corner.",
+      why: "In training, the mark always came with upright bars. It was the easiest clue, so the network learned it. In training it was right every time." },
+  ],
+  math: [String.raw`S_i = \left|\frac{\partial f(x)}{\partial x_i}\right|, \qquad \text{IG}_i = x_i \int_0^1 \frac{\partial f(\alpha x)}{\partial x_i}\, d\alpha`, "The gradient S is sensitivity at one point. Integrated gradients add it up on the way from black (α = 0) to the picture (α = 1), and their sum is exactly the change of the output."],
+  trap: "Taking a pretty map as proof that the network works as it should. Some methods give nearly the same map for a network with random weights.",
+  say: "Test the test: shuffle the weights or labels and see whether the map changes. Networks take shortcuts if the data offers them. The best check is a test set without the shortcut.",
+};
 
 window.mountDemo(<SaliencyDemo />);
