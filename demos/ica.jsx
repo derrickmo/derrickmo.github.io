@@ -10,197 +10,93 @@
 // order. The catch ICA teaches: if a source is itself Gaussian, it's unrecoverable
 // — pick "Two Gaussians" and watch separation fail.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 560, H = 460;
-const T = 1024, WIN = 240;
+const W = 720, H = 440, T = 900, SHOW = 300;
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+const even = (a) => { const m = a.reduce((s, v) => s + v, 0) / a.length, d = Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length) || 1; return a.map((v) => (v - m) / d); };
+const corr = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0) / a.length;   // for signals with mean 0
+const kurt = (a) => a.reduce((s, v) => s + v ** 4, 0) / a.length - 3;       // 0 for a bell curve
+const SOURCES = {
+  tones: { label: "Two tones", names: ["sine", "square"], f: (r) => [Array.from({ length: T }, (_, t) => Math.sin(2 * Math.PI * t / 61)), Array.from({ length: T }, (_, t) => (t % 97 < 48 ? 1 : -1))] },
+  voice: { label: "Voice and hum", names: ["voice", "hum"], f: (r) => [Array.from({ length: T }, (_, t) => gauss(r) * Math.max(0.05, Math.sin(2 * Math.PI * t / 130)) ** 3), Array.from({ length: T }, (_, t) => ((t / 74) % 1) * 2 - 1)] },
+  noise: { label: "Two kinds of noise", names: ["noise 1", "noise 2"], f: (r) => [Array.from({ length: T }, () => gauss(r)), Array.from({ length: T }, () => gauss(r))] },
+};
+function prepare(kind, mix, seed) {
+  const r = window.repeatableRandom(seed), s = SOURCES[kind].f(r).map(even), raw = [s[0].map((v, t) => v + mix * s[1][t]), s[0].map((v, t) => 0.4 * mix * v + s[1][t])];
+  // step 1, whitening: turn to the main axes of the cloud and stretch, until it is as wide as it is high
+  const a = corr(raw[0], raw[0]), b = corr(raw[0], raw[1]), d = corr(raw[1], raw[1]), q = 0.5 * Math.atan2(2 * b, a - d), C = Math.cos(q), S = Math.sin(q);
+  return { s, x: raw.map(even), z: [even(raw[0].map((v, t) => C * v + S * raw[1][t])), even(raw[0].map((v, t) => -S * v + C * raw[1][t]))] };
+}
+const turn = (z, deg) => { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180); return [z[0].map((v, t) => c * v + s * z[1][t]), z[0].map((v, t) => -s * v + c * z[1][t])]; };
+const unlike = (y) => Math.abs(kurt(y[0])) + Math.abs(kurt(y[1]));
+// Put the results in the order and with the sign of the originals. ICA itself cannot know either.
+function match(y, s) { const c = y.map((a) => s.map((b) => corr(a, b))), swap = Math.abs(c[0][0]) + Math.abs(c[1][1]) < Math.abs(c[0][1]) + Math.abs(c[1][0]), o = swap ? [1, 0] : [0, 1]; return { y: [0, 1].map((k) => (c[o[k]][k] < 0 ? y[o[k]].map((v) => -v) : y[o[k]])), score: Math.min(Math.abs(c[o[0]][0]), Math.abs(c[o[1]][1])) }; }
 
 function ICADemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const offRef = _useRef(0);
-  const [mix, setMix] = _useState(0.7);
   const [kind, setKind] = _useState("tones");
-  const [running, setRunning] = _useState(true);
+  const [mix, setMix] = _useState(0.6);
+  const [deg, setDeg] = _useState(0);
   const [seed, setSeed] = _useState(1);
-  const [, setTick] = _useState(0);
-  const sim = _useRef(null);
-
-  function rng(s0) { let s = s0 >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-  function randn(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-  function standardize(a) { const n = a.length; let m = 0; for (const v of a) m += v; m /= n; let s = 0; for (const v of a) s += (v - m) ** 2; s = Math.sqrt(s / n) || 1; return a.map(v => (v - m) / s); }
-  function corr(a, b) { const n = a.length; let ma = 0, mb = 0; for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; } ma /= n; mb /= n; let num = 0, da = 0, db = 0; for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; num += x * y; da += x * x; db += y * y; } return num / (Math.sqrt(da * db) || 1); }
-
-  function reset() {
-    const r = rng(seed * 1000003 + 3);
-    let s1 = new Array(T), s2 = new Array(T);
-    for (let t = 0; t < T; t++) {
-      const ph = t / T;
-      if (kind === "tones") { s1[t] = Math.sin(2 * Math.PI * 11 * ph); s2[t] = Math.sign(Math.sin(2 * Math.PI * 6 * ph)); }
-      else if (kind === "saw") { s1[t] = Math.sin(2 * Math.PI * 9 * ph); s2[t] = 2 * ((5 * ph) % 1) - 1; }
-      else { s1[t] = randn(r); s2[t] = randn(r); } // two gaussians (ICA should fail)
-    }
-    s1 = standardize(s1); s2 = standardize(s2);
-    // mixing matrix A = [[1, mix],[mix, 1]]
-    const a = 1, b = mix;
-    const x1 = new Array(T), x2 = new Array(T);
-    for (let t = 0; t < T; t++) { x1[t] = a * s1[t] + b * s2[t]; x2[t] = b * s1[t] + a * s2[t]; }
-    const X1 = standardize(x1), X2 = standardize(x2);
-
-    // --- FastICA ---
-    // whiten: cov of [X1;X2]
-    let c11 = 0, c22 = 0, c12 = 0;
-    for (let t = 0; t < T; t++) { c11 += X1[t] * X1[t]; c22 += X2[t] * X2[t]; c12 += X1[t] * X2[t]; }
-    c11 /= T; c22 /= T; c12 /= T;
-    // eigendecomp of [[c11,c12],[c12,c22]]
-    const tr = c11 + c22, det = c11 * c22 - c12 * c12, disc = Math.sqrt(Math.max(0, (tr / 2) ** 2 - det));
-    const l1 = tr / 2 + disc, l2 = tr / 2 - disc;
-    let e1x = c12, e1y = l1 - c11; let n1 = Math.hypot(e1x, e1y) || 1; e1x /= n1; e1y /= n1;
-    if (Math.abs(c12) < 1e-9) { e1x = 1; e1y = 0; }
-    const e2x = -e1y, e2y = e1x;
-    // whitening V = D^-1/2 E^T : rows
-    const i1 = 1 / Math.sqrt(Math.max(1e-9, l1)), i2 = 1 / Math.sqrt(Math.max(1e-9, l2));
-    const Z1 = new Array(T), Z2 = new Array(T);
-    for (let t = 0; t < T; t++) {
-      Z1[t] = i1 * (e1x * X1[t] + e1y * X2[t]);
-      Z2[t] = i2 * (e2x * X1[t] + e2y * X2[t]);
-    }
-    // one-unit fixed point with tanh
-    let w0 = Math.cos(0.7), w1 = Math.sin(0.7);
-    for (let it = 0; it < 60; it++) {
-      let m0 = 0, m1 = 0, mgp = 0;
-      for (let t = 0; t < T; t++) {
-        const u = w0 * Z1[t] + w1 * Z2[t]; const g = Math.tanh(u), gp = 1 - g * g;
-        m0 += Z1[t] * g; m1 += Z2[t] * g; mgp += gp;
-      }
-      m0 /= T; m1 /= T; mgp /= T;
-      let n0 = m0 - mgp * w0, n1b = m1 - mgp * w1; const nn = Math.hypot(n0, n1b) || 1; n0 /= nn; n1b /= nn;
-      if (Math.abs(n0 * w0 + n1b * w1) > 0.9999) { w0 = n0; w1 = n1b; break; }
-      w0 = n0; w1 = n1b;
-    }
-    const wa = [w0, w1], wb = [-w1, w0];
-    let y1 = new Array(T), y2 = new Array(T);
-    for (let t = 0; t < T; t++) { y1[t] = wa[0] * Z1[t] + wa[1] * Z2[t]; y2[t] = wb[0] * Z1[t] + wb[1] * Z2[t]; }
-    y1 = standardize(y1); y2 = standardize(y2);
-
-    // match recovered to sources (permutation + sign) for display + score
-    const c = [[corr(y1, s1), corr(y1, s2)], [corr(y2, s1), corr(y2, s2)]];
-    const permA = (Math.abs(c[0][0]) + Math.abs(c[1][1])) / 2;
-    const permB = (Math.abs(c[0][1]) + Math.abs(c[1][0])) / 2;
-    let rec1, rec2, score;
-    if (permA >= permB) { rec1 = c[0][0] < 0 ? y1.map(v => -v) : y1; rec2 = c[1][1] < 0 ? y2.map(v => -v) : y2; score = permA; }
-    else { rec1 = c[1][0] < 0 ? y2.map(v => -v) : y2; rec2 = c[0][1] < 0 ? y1.map(v => -v) : y1; score = permB; }
-
-    sim.current = { s1, s2, X1, X2, rec1, rec2, score };
-    offRef.current = 0;
-    setTick(t => t + 1);
-  }
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [mix, kind, seed]);
+  const d = _useMemo(() => prepare(kind, mix, seed), [kind, mix, seed]), curve = _useMemo(() => Array.from({ length: 91 }, (_, a) => unlike(turn(d.z, a))), [d]), best = curve.indexOf(Math.max(...curve)), y = _useMemo(() => turn(d.z, deg), [d, deg]), out = match(y, d.s);
 
   _useEffect(() => {
-    const tick = () => {
-      if (running) offRef.current = (offRef.current + 2) % T;
-      draw();
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-    /* eslint-disable-next-line */
-  }, [running, mix, kind]);
-
-  function drawPair(ctx, A, B, x0, y0, w, h, cA, cB, label) {
-    ctx.fillStyle = "rgba(148,163,184,0.06)"; ctx.fillRect(x0, y0, w, h);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, x0 + 6, y0 + 13);
-    const off = offRef.current, mid = y0 + h / 2, amp = h / 2 - 8;
-    const line = (arr, col) => {
-      ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath();
-      for (let i = 0; i < WIN; i++) { const v = arr[(off + i) % T]; const x = x0 + (i / (WIN - 1)) * w; const y = mid - Math.max(-2.6, Math.min(2.6, v)) / 2.6 * amp; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-      ctx.stroke();
-    };
-    line(A, cA); line(B, cB);
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const st = sim.current; if (!st) return;
-    const padX = 16, w = W - 2 * padX, gap = 14;
-    const ph = (H - 28 - 2 * gap) / 3, top = 24;
-    drawPair(ctx, st.s1, st.s2, padX, top, w, ph, "#34d399", "#22d3ee", "SOURCES  (hidden, what we want back)");
-    drawPair(ctx, st.X1, st.X2, padX, top + ph + gap, w, ph, "#f59e0b", "#f87171", "MIXED  (the two microphones)");
-    drawPair(ctx, st.rec1, st.rec2, padX, top + 2 * (ph + gap), w, ph, "#34d399", "#22d3ee", "RECOVERED by ICA");
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("ICA unmixes the microphones into independent sources (sign/order arbitrary)", padX, H - 6);
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const LW = 440, names = SOURCES[kind].names, rows = [["THE TWO ORIGINALS, UNKNOWN TO THE METHOD", d.s, ["#34d399", "#60a5fa"], names], ["WHAT THE TWO MICROPHONES RECORD", d.x, ["#fbbf24", "#fb923c"], ["left", "right"]], ["AFTER TURNING BY " + deg + "°", out.y, ["#34d399", "#60a5fa"], names]];
+    rows.forEach(([t, sig, col, nm], k) => { const y0 = k * 146; write(t, 0, y0 + 11, k === 2 ? "#e2e8f0" : undefined); sig.forEach((a, j) => { const top = y0 + 20 + j * 56, mid = top + 25; ctx.fillStyle = "rgba(148,163,184,0.06)"; ctx.fillRect(0, top, LW, 50); ctx.strokeStyle = col[j]; ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = 0; i < SHOW; i++) ctx.lineTo(i / (SHOW - 1) * LW, mid - Math.max(-3, Math.min(3, a[i])) * 8); ctx.stroke(); write(nm[j], 5, top + 11, col[j]); }); });
+    const cloud = (y0, title, a, b, cross) => { const S = 122, ox = 492, cx = ox + S / 2, cy = y0 + 10 + S / 2; write(title, ox, y0); ctx.save(); ctx.beginPath(); ctx.rect(ox, y0 + 10, S, S); ctx.clip(); ctx.fillStyle = "rgba(148,163,184,0.06)"; ctx.fillRect(ox, y0 + 10, S, S); ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ox, cy); ctx.lineTo(ox + S, cy); ctx.moveTo(cx, y0 + 10); ctx.lineTo(cx, y0 + 10 + S); ctx.stroke(); ctx.fillStyle = "rgba(192,132,252,0.7)"; for (let i = 0; i < T; i += 2) ctx.fillRect(cx + a[i] * 20 - 1, cy - b[i] * 20 - 1, 2, 2); if (cross) { ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.6; const q = cross * Math.PI / 180; for (const p of [q, q + Math.PI / 2]) { ctx.beginPath(); ctx.moveTo(cx - 80 * Math.cos(p), cy + 80 * Math.sin(p)); ctx.lineTo(cx + 80 * Math.cos(p), cy - 80 * Math.sin(p)); ctx.stroke(); } } ctx.restore(); };
+    cloud(11, "LEFT AGAINST RIGHT MICROPHONE", d.x[0], d.x[1]); cloud(157, "MADE ROUND. AXES TO TURN", d.z[0], d.z[1], deg || 0.01);
+    const lo = Math.min(...curve), hi = Math.max(0.5, ...curve), a = window.drawAxes(ctx, [492, 322, W - 8, H - 26], { x: [0, 90], y: [Math.min(0, lo), hi * 1.08], xTicks: [0, 30, 60, 90], xFmt: (v) => v + "°", yTicks: window.niceTicks(0, hi, 3), xLabel: "angle" }); write("HOW DIFFERENT FROM A BELL CURVE", 462, 308); ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 2; ctx.beginPath(); curve.forEach((v, i) => ctx.lineTo(a.sx(i), a.sy(v))); ctx.stroke(); ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(a.sx(deg), a.sy(curve[deg]), 6, 0, 7); ctx.fill();
   });
 
-  const st = sim.current;
-  const good = st && st.score > 0.9;
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// MIXING STRENGTH" min={0} max={0.95} step={0.05} value={mix} onChange={setMix} tone="violet"
-        help="Off-diagonal of the mixing matrix A=[[1,m],[m,1]]. At 0 the microphones already hold separate sources; raise it to blend them harder. ICA still recovers the sources for any m below 1 (where A becomes singular). Separation quality barely depends on it." />
-      <SegmentedControl label="// SOURCES" value={kind} onChange={setKind}
-        options={[{ value: "tones", label: "Sine+Square" }, { value: "saw", label: "Sine+Saw" }, { value: "gauss", label: "Two Gaussians" }]}
-        help="The two hidden signals. Sine/square/saw are strongly non-Gaussian and separate cleanly. Two Gaussians is the textbook failure case: a mix of Gaussians is Gaussian, so there's no non-Gaussianity for ICA to latch onto and recovery collapses." />
+      <Slider label="// TURN THE AXES" min={0} max={90} step={1} value={deg} onChange={setDeg} help="Try to find the angle at which the two lower curves are clean. After 90 degrees everything repeats." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
-        <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
+        <DemoButton onClick={() => setDeg(best)} primary>FIND THE BEST ANGLE</DemoButton>
+        <DemoButton onClick={() => { setSeed((v) => v + 1); setDeg(0); }} tone="violet">RESET</DemoButton>
       </div>
+      <SegmentedControl label="// SOUNDS" value={kind} onChange={setKind} options={Object.entries(SOURCES).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// HOW STRONGLY THEY MIX" min={0} max={0.95} step={0.05} value={mix} onChange={setMix} tone="violet" help="0: each microphone hears only one sound. Near 1: both hear almost the same." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="RECOVERY (|corr|)" value={st ? st.score.toFixed(2) : "—"} accent={good ? "#34d399" : "#f87171"} />
-        <StatReadout label="STATUS" value={st ? (good ? "SEPARATED" : "FAILED") : "—"} accent={good ? "#34d399" : "#f87171"} />
+        <StatReadout label="MATCH WITH THE ORIGINALS" value={Math.round(out.score * 100) + "%"} accent={out.score > 0.97 ? "#34d399" : "#f87171"} />
+        <StatReadout label="UNLIKE A BELL CURVE" value={curve[deg].toFixed(2)} accent="#c084fc" />
+        <StatReadout label="BEST ANGLE" value={best + "°"} accent="#fbbf24" />
       </div>
-      <Legend items={[
-        { color: "#34d399", label: "source / recovered 1" },
-        { color: "#22d3ee", label: "source / recovered 2" },
-        { color: "#f59e0b", label: "microphones" },
-      ]} />
+      <Legend items={[{ color: "#c084fc", label: "moments of the recording" }, { color: "#fbbf24", label: "the axes" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
+      <DemoP>
+        Two sounds play at the same time, and two microphones each record a different mix.
+        Independent component analysis gets the originals back, although it knows neither the
+        sounds nor how they were mixed.
+      </DemoP>
       <DemoUL>
         <DemoLI>
-          <b>Top row</b>: two independent signals we pretend not to see.
+          First the cloud of measurements is stretched until it is <b>equally wide</b> in all
+          directions. This is called whitening, and PCA can do it.
         </DemoLI>
         <DemoLI>
-          <b>Middle row</b>: each microphone hears a different blend of both, garbled,
-          and neither one is either original. This is all ICA gets.
+          Now only an <b>angle</b> is missing. Turn the axes until each one follows a single
+          sound.
         </DemoLI>
         <DemoLI>
-          <b>Bottom row</b>: what it recovers. Flip a sign or swap the two and they are
-          the sources again.
+          A mix looks more like a <b>bell curve</b> than its parts do. So the right angle is
+          the one at which the results look least like a bell curve.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The trick is statistical. By the Central Limit Theorem a sum of independent
-        things looks more bell-shaped than its parts, so the unmixing directions that
-        make the outputs the <i>least</i> Gaussian are the ones that pull the original
-        signals back apart.
-      </DemoP>
-      <DemoP>
-        Mixing strength barely matters, since ICA nails any invertible mix. What
-        matters is non-Gaussianity. Switch SOURCES to "Two Gaussians" and recovery
-        collapses to noise: a mixture of Gaussians is itself Gaussian, so there is no
-        structure left to exploit and no way to tell the rotation apart. That is ICA's
-        defining rule, that it can separate at most one Gaussian source. It is also why
-        ICA succeeds where PCA cannot. PCA only finds uncorrelated, orthogonal
-        directions, while ICA finds independent ones, a strictly stronger and
-        non-orthogonal condition.
+        If the sounds are bell curves themselves, the round cloud looks the same from every
+        angle, and nobody can find the right one. Two more things always stay unknown: which
+        sound comes first, and whether a curve is upside down.
       </DemoP>
     </>
   );
@@ -232,12 +128,36 @@ function ICADemo() {
   );
 
   return (
-    <DemoLayout title="ICA (Cocktail Party)"
-      subtitle="Two independent signals get blended into two microphones; ICA unmixes them knowing only the blend, by hunting the directions that make the outputs least Gaussian. Crank the mixing and it still separates. Switch to two Gaussian sources and watch it fail by design."
+    <DemoLayout
+      guide={GUIDE} title="ICA (Cocktail Party)"
+      subtitle="Two voices, two microphones, and how to separate them"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["At the top are the originals, in the middle the recordings, at the bottom your result.","The upper right picture plots one microphone against the other. Below, the cloud has been made round.","The curve shows how little the results look like a bell curve at each angle."],
+  tries: [
+    { ask: "Is it enough to make the cloud round?",
+      set: {  }, do: ["RESET"], after: 400, check: ["MATCH WITH THE ORIGINALS < 95"],
+      see: "The lower curves are still a mix. Turn the axes slowly by hand and watch them become clean.",
+      why: "Whitening, or PCA, only removes the correlation. It cannot see the last rotation." },
+    { ask: "Which angle is the right one?",
+      set: {  }, do: ["RESET", "FIND THE BEST ANGLE"], after: 400, check: ["MATCH WITH THE ORIGINALS > 97"],
+      see: "The sine and the square are back. The yellow axes now follow the edges of the cloud.",
+      why: "At this angle both results are as unlike a bell curve as possible. Any mix would look more like one." },
+    { ask: "When does it fail?",
+      set: { "// SOUNDS": "Two kinds of noise" }, do: ["RESET", "FIND THE BEST ANGLE"], after: 400, check: ["UNLIKE A BELL CURVE < 1.2"],
+      see: "The curve is almost flat at a very low level. The best angle is a matter of luck.",
+      why: "Both sources are bell curves. Their round cloud looks the same from every direction, so there is nothing to find." },
+  ],
+  math: [String.raw`x = A s, \qquad \hat{s} = R\, W_{\text{white}}\, x, \qquad R = \arg\max_R \sum_i \big|\operatorname{kurt}(\hat{s}_i)\big|`, "The recordings x are a mix A of the sources s. After whitening, only a rotation R is unknown. Kurtosis measures how far a signal is from a bell curve, which has 0."],
+  trap: "Expecting the original loudness, order or sign. ICA cannot know them, because a louder source with a weaker mix gives the same recording.",
+  say: "PCA finds uncorrelated directions, ICA finds independent ones. ICA needs at most one Gaussian source and at least as many microphones as sources. FastICA is the usual algorithm.",
+};
 
 window.mountDemo(<ICADemo />);

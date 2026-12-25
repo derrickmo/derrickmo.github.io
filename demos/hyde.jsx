@@ -12,184 +12,91 @@
 // amber HyDE point is the centroid of M drafted answers, which lands inside it.
 // Toggle the retrieval source and compare how many of the top-k are relevant.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const CL_COLORS = ["#34d399", "#60a5fa", "#c084fc", "#fb923c"];
-const CENTERS = [[-0.62, 0.55], [0.66, 0.58], [-0.6, -0.55], [0.64, -0.5]];
-const REL = 0, PER_CLUSTER = 6;
-
-const cx = (x) => 40 + ((x + 1.3) / 2.6) * (W - 80);
-const cy = (y) => 44 + ((1.1 - y) / 2.2) * (H - 150);
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+const DOCS = [
+  ["At low temperatures a lead acid battery gives less current to the starter motor", 0], ["How to start cold mornings with a warm breakfast", -1], ["Old yeast makes too little gas, so the dough stays dense", 1],
+  ["What to do if a flat car tire goes unnoticed", -1], ["Blue light from a screen in the evening delays the hormone melatonin", 2], ["Clear nights lead to cold mornings because the ground loses heat", -1],
+  ["Heavy rain leaves flat fields under water", -1], ["Thick engine oil makes the starter motor work harder at low temperatures", 0], ["How to scroll faster on a phone with one hand", -1],
+  ["With a short proofing time the dough cannot rise and the loaf gets dense", 1], ["Babies sleep better after a warm bath", -1], ["Bright light and exciting news keep the brain awake in the evening", 2],
+];
+const ASK = [
+  { label: "Car", q: "Why does my car not start on cold mornings?", good: "The battery is weak at low temperatures, so the starter motor gets too little current.", wrong: "A battery freezes at minus two degrees. The starter motor then gets no current until noon.", off: "Cold mornings come after clear nights, when the ground loses its heat." },
+  { label: "Bread", q: "My bread is flat and heavy. What went wrong?", good: "The dough did not rise. Old yeast makes too little gas and a short proofing time leaves the loaf dense.", wrong: "Yeast is a mineral that makes gas. Too much salt turns the dough dense within a minute.", off: "Heavy rain can leave fields flat and under water." },
+  { label: "Sleep", q: "Why can I not sleep after I scroll on my phone?", good: "The blue light of the screen delays melatonin, and exciting content keeps the brain awake in the evening.", wrong: "A screen sends out radio light that destroys all melatonin for a week in the evening.", off: "To scroll with one hand, move the bar of the phone to the bottom." },
+];
+const search = window.wordSearch(DOCS.map((d) => d[0]));
 
 function HydeDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const docsRef = _useRef([]);
-  const hypsRef = _useRef([]);
+  const mobile = window.useIsMobile ? window.useIsMobile() : false;
+  const [ask, setAsk] = _useState("0");
+  const [draft, setDraft] = _useState("good");
+  const [own, setOwn] = _useState("");
+  const a = ASK[+ask], text = draft === "own" ? own || " " : a[draft], sides = [["THE QUESTION ITSELF", a.q, "#94a3b8"], ["THE INVENTED ANSWER", text, "#fbbf24"]].map(([title, t, col]) => { const s = search(t); return { title, t, col, s, order: window.rankOf(s), words: search.words(t) }; });
+  const place = sides.map((v) => { const p = v.order.findIndex((i) => DOCS[i][1] === +ask) + 1; return v.s[v.order[p - 1]] > 0 ? p : 0; }), hits = sides.map((v) => v.order.slice(0, 2).filter((i) => DOCS[i][1] === +ask && v.s[i] > 0).length);
+  const mark = (t, words, col) => t.split(" ").map((w, i) => { const on = words.has(search.stem(w)); return <React.Fragment key={i}>{i ? " " : ""}{on ? <b style={{ color: col }}>{w}</b> : w}</React.Fragment>; });
 
-  const [asym, setAsym] = _useState(0.9);
-  const [M, setM] = _useState(3);
-  const [noise, setNoise] = _useState(0.3);
-  const [k, setK] = _useState(5);
-  const [method, setMethod] = _useState("hyde");
-  const [, force] = _useState(0);
-
-  function genDocs() {
-    const docs = [];
-    CENTERS.forEach((c, ci) => {
-      for (let i = 0; i < PER_CLUSTER; i++) docs.push({ p: [c[0] + 0.13 * randn(), c[1] + 0.13 * randn()], cl: ci });
-    });
-    docsRef.current = docs;
-  }
-  function genHyps() {
-    const rc = CENTERS[REL], hyps = [];
-    for (let i = 0; i < M; i++) {
-      if (Math.random() < 0.15) {            // occasional hallucination toward a wrong cluster
-        const wc = CENTERS[1 + ((Math.random() * 3) | 0)];
-        hyps.push([wc[0] + noise * 0.3 * randn(), wc[1] + noise * 0.3 * randn()]);
-      } else {
-        hyps.push([rc[0] + noise * 0.38 * randn(), rc[1] + noise * 0.38 * randn()]);
-      }
-    }
-    hypsRef.current = hyps;
-  }
-  function resample() { genDocs(); genHyps(); force(x => x + 1); }
-
-  _useEffect(() => { if (!docsRef.current.length) genDocs(); genHyps(); force(x => x + 1); /* eslint-disable-next-line */ }, [M, noise]);
-
-  // query point: offset from the relevant cluster toward the origin (the "question region")
-  const rc = CENTERS[REL];
-  const dlen = Math.hypot(rc[0], rc[1]) || 1;
-  const qDir = [-rc[0] / dlen, -rc[1] / dlen];
-  const query = [rc[0] + asym * 0.95 * qDir[0], rc[1] + asym * 0.95 * qDir[1]];
-  const hyps = hypsRef.current;
-  const hydeCentroid = hyps.length
-    ? [hyps.reduce((a, h) => a + h[0], 0) / hyps.length, hyps.reduce((a, h) => a + h[1], 0) / hyps.length]
-    : query;
-
-  const docs = docsRef.current;
-  const topKFor = (src) => docs.map((d, i) => ({ i, dd: dist2(d.p, src) })).sort((a, b) => a.dd - b.dd).slice(0, k).map(o => o.i);
-  const topQuery = topKFor(query), topHyde = topKFor(hydeCentroid);
-  const relIn = (idxs) => idxs.filter(i => docs[i].cl === REL).length;
-  const activeTop = method === "hyde" ? topHyde : topQuery;
-  const activeSrc = method === "hyde" ? hydeCentroid : query;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("EMBEDDING SPACE  ·  4 topic clusters · green = relevant to the query", 20, 24);
-
-    const topSet = new Set(activeTop);
-    // connectors from retrieval source to its top-k
-    activeTop.forEach(i => {
-      ctx.strokeStyle = "rgba(226,232,240,0.18)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(cx(activeSrc[0]), cy(activeSrc[1])); ctx.lineTo(cx(docs[i].p[0]), cy(docs[i].p[1])); ctx.stroke();
-    });
-    // docs
-    docs.forEach((d, i) => {
-      const r = topSet.has(i) ? 6 : 4;
-      ctx.fillStyle = CL_COLORS[d.cl];
-      ctx.globalAlpha = d.cl === REL ? 0.95 : 0.5;
-      ctx.beginPath(); ctx.arc(cx(d.p[0]), cy(d.p[1]), r, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      if (topSet.has(i)) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx(d.p[0]), cy(d.p[1]), 8, 0, Math.PI * 2); ctx.stroke(); }
-    });
-    // hypothetical drafts + centroid
-    hyps.forEach(h => { ctx.fillStyle = "rgba(251,191,36,0.5)"; ctx.beginPath(); ctx.arc(cx(h[0]), cy(h[1]), 3, 0, Math.PI * 2); ctx.fill(); });
-    ctx.fillStyle = "#fbbf24"; ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cx(hydeCentroid[0]), cy(hydeCentroid[1]), 7, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillText("HyDE", cx(hydeCentroid[0]) + 10, cy(hydeCentroid[1]) + 4);
-    // query (diamond)
-    const qx = cx(query[0]), qy = cy(query[1]);
-    ctx.fillStyle = "#a855f7";
-    ctx.beginPath(); ctx.moveTo(qx, qy - 7); ctx.lineTo(qx + 7, qy); ctx.lineTo(qx, qy + 7); ctx.lineTo(qx - 7, qy); ctx.closePath(); ctx.fill();
-    ctx.fillText("query", qx + 10, qy + 4);
-
-    // ── bottom: precision@k comparison ──
-    const bY = H - 84;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("RELEVANT IN TOP-" + k + "  (higher = better retrieval)", 20, bY - 6);
-    const bar = (yy, label, hits, color) => {
-      const full = (W - 40 - 150);
-      ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(150, yy, full, 18);
-      ctx.fillStyle = color; ctx.fillRect(150, yy, full * (hits / k), 18);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, 20, yy + 13);
-      ctx.fillStyle = "#e2e8f0"; ctx.fillText(hits + "/" + k, 150 + full * (hits / k) + 6, yy + 13);
-    };
-    bar(bY + 4, "query-only", relIn(topQuery), "rgba(168,85,247,0.8)");
-    bar(bY + 30, "HyDE (" + M + " drafts)", relIn(topHyde), "rgba(251,191,36,0.85)");
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-  });
-
-  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
+  const mono = { fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.04em", color: "var(--muted)" };
+  const stage = (
+    <div style={{ width: "100%", display: "grid", gridTemplateColumns: mobile ? "1fr" : "1fr 1fr", gap: 14, alignItems: "start" }}>
+      {sides.map((v, k) => (
+        <div key={k}>
+          <div style={{ ...mono, color: v.col, marginBottom: 5 }}>SEARCH WITH {v.title}</div>
+          <div style={{ border: `1px solid ${v.col}`, background: `${v.col}14`, borderRadius: 8, padding: "9px 12px", fontSize: 13, lineHeight: 1.45, minHeight: mobile ? 0 : 76 }}>{v.t}</div>
+          <div style={{ ...mono, margin: "10px 0 5px" }}>THE SIX BEST OF {DOCS.length} TEXTS</div>
+          {v.order.slice(0, 6).map((i, p) => { const right = DOCS[i][1] === +ask; return (
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "18px 1fr 34px", gap: 8, alignItems: "center", padding: "6px 8px", marginBottom: 5, borderRadius: 6, border: `1px solid ${right ? "#34d399" : "var(--border)"}`, background: right ? "rgba(52,211,153,0.12)" : "rgba(148,163,184,0.04)", opacity: v.s[i] > 0 ? 1 : 0.4 }}>
+              <span style={mono}>{p + 1}</span>
+              <span style={{ fontSize: 12, lineHeight: 1.4 }}>{mark(DOCS[i][0], v.words, v.col === "#94a3b8" ? "#fff" : v.col)}</span>
+              <span style={{ ...mono, textAlign: "right" }}>{v.s[i].toFixed(2)}</span>
+            </div>
+          ); })}
+        </div>
+      ))}
+    </div>
+  );
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// RETRIEVE BY" tone="violet" value={method} onChange={setMethod}
-        options={[{ value: "query", label: "Query only" }, { value: "hyde", label: "HyDE" }]}
-        help="Which embedding to search with: the raw query, or the centroid of the drafted hypothetical answers. The white rings + lines show the top-k for the active choice; the bottom bars always compare both." />
-      <Slider label="// QUERY-DOC ASYMMETRY" min={0} max={1} step={0.05} value={asym} onChange={setAsym} tone="violet"
-        help="How far the question embeds from the passages that answer it. At 0 the query sits right on the relevant cluster and you barely need HyDE; crank it up and the bare query drifts toward other clusters and query-only retrieval starts grabbing the wrong documents." />
-      <Slider label="// HYPOTHETICAL DRAFTS (M)" min={1} max={6} step={1} value={M} onChange={setM}
-        help="How many hypothetical answers the model drafts and embeds. Averaging several drafts cancels the noise (and the occasional hallucinated draft that lands in the wrong cluster), so the HyDE point sits more reliably inside the relevant region." />
-      <Slider label="// DRAFT NOISE" min={0.05} max={1} step={0.05} value={noise} onChange={setNoise}
-        help="How scattered each drafted answer is around the true topic, a stand-in for model quality and sampling temperature. High noise spreads the drafts out, so you need more of them to pin down the relevant cluster." />
-      <Slider label="// TOP-K" min={1} max={8} step={1} value={k} onChange={setK}
-        help="How many nearest documents are retrieved. Larger k is more forgiving but pulls in more distractors and spends more context downstream." />
-      <DemoButton onClick={resample} primary>RESAMPLE</DemoButton>
+      <SegmentedControl label="// QUESTION ABOUT" value={ask} onChange={setAsk} options={ASK.map((v, i) => ({ value: String(i), label: v.label }))} />
+      <SegmentedControl label="// THE INVENTED ANSWER IS" value={draft} onChange={setDraft} options={[{ value: "good", label: "Good" }, { value: "wrong", label: "Wrong facts" }, { value: "off", label: "Off topic" }, { value: "own", label: "Your own" }]} help="A language model would write it in one call. Here you choose how well that went." />
+      {draft === "own" && <TextField label="// YOUR INVENTED ANSWER" value={own} onChange={setOwn} />}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="QUERY-ONLY" value={relIn(topQuery) + "/" + k} accent="#a855f7" />
-        <StatReadout label="HyDE" value={relIn(topHyde) + "/" + k} accent="#fbbf24" />
+        <StatReadout label="BEST PLACE WITH THE QUESTION" value={place[0] || "not found"} accent={place[0] === 1 ? "#34d399" : "#f87171"} />
+        <StatReadout label="BEST PLACE WITH THE ANSWER" value={place[1] || "not found"} accent={place[1] === 1 ? "#34d399" : "#f87171"} />
+        <StatReadout label="RIGHT IN THE TOP 2, QUESTION" value={hits[0] + " of 2"} />
+        <StatReadout label="RIGHT IN THE TOP 2, ANSWER" value={hits[1] + " of 2"} accent="#fbbf24" />
       </div>
-      <Legend items={[
-        { color: "#34d399", label: "relevant docs" },
-        { color: "#a855f7", label: "query embedding" },
-        { color: "#fbbf24", label: "HyDE drafts + centroid" },
-        { color: "#60a5fa", label: "other-topic docs" },
-      ]} />
+      <Legend items={[{ color: "#34d399", label: "a text that answers the question" }, { color: "#fbbf24", label: "shared words" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Here is the trap in dense retrieval: a <i>question</i> and its <i>answer</i>{" "}
-        do not embed to the same spot. The violet query lands in a "question" region
-        offset from the green passages that actually answer it, so searching by the
-        bare query, the purple bar, drags in neighbors from the wrong clusters as you
-        raise the asymmetry.
+        People ask in everyday words: my car does not start. The text that helps uses other
+        words: battery, current, low temperatures. A search for the question finds texts that{" "}
+        <b>sound like the question</b>, not texts that answer it.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          HyDE sidesteps this by having the model write a hypothetical answer.
+          HyDE lets a language model <b>invent an answer</b> first, and then searches with
+          that.
         </DemoLI>
         <DemoLI>
-          Being phrased like a document, that answer embeds right into the green
-          cluster, the amber point, and you retrieve by <i>that</i>.
+          The invented answer may contain <b>wrong facts</b>. It is only used for the search
+          and then thrown away. What counts is that it uses the right words.
         </DemoLI>
         <DemoLI>
-          It works even when the hypothetical is factually wrong, because retrieval
-          only needs it in the right neighborhood, not correct.
+          If the model misunderstands the <b>topic</b>, the search follows it to the wrong
+          place.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Watch the amber drafts. One occasionally hallucinates into a wrong cluster, but
-        averaging several (raise M) cancels the strays and locks the HyDE point onto
-        the relevant docs, so the HyDE bar stays high exactly where the query-only bar
-        falls apart.
+        This page compares words, so the effect is easy to see. Real systems compare
+        embeddings, which know that a car and a battery belong together. The gap is smaller
+        there, but it does not disappear.
       </DemoP>
     </>
   );
@@ -220,12 +127,36 @@ function HydeDemo() {
   );
 
   return (
-    <DemoLayout title="HyDE: Hypothetical Document Embeddings"
-      subtitle="Questions embed away from their answers. Draft a hypothetical answer, embed that instead, and retrieval lands on the right documents."
+    <DemoLayout
+      guide={GUIDE} title="HyDE: Hypothetical Document Embeddings"
+      subtitle="Search with an invented answer instead of the question"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Both sides search the same twelve texts.","Left the search uses the question, right an answer invented by a language model.","Green texts really answer the question. Bold words are shared with the search."],
+  tries: [
+    { ask: "Why does the question miss its answer?",
+      set: { "// QUESTION ABOUT": "Car", "// THE INVENTED ANSWER IS": "Good" }, do: [], after: 400, check: ["RIGHT IN THE TOP 2, QUESTION = 0 of 2", "RIGHT IN THE TOP 2, ANSWER = 2 of 2"],
+      see: "The question finds a breakfast tip and a flat tire. The invented answer finds both helpful texts.",
+      why: "The question shares words like “cold” and “mornings” with the wrong texts. The answer talks about the battery and the starter motor, like the helpful ones." },
+    { ask: "Must the invented answer be true?",
+      set: { "// QUESTION ABOUT": "Bread", "// THE INVENTED ANSWER IS": "Wrong facts" }, do: [], after: 400, check: ["RIGHT IN THE TOP 2, ANSWER = 2 of 2"],
+      see: "The invented answer is nonsense, and still both helpful texts come first.",
+      why: "It uses the right words: yeast, gas, dough, dense. The wrong facts are never shown to anyone." },
+    { ask: "When does it go wrong?",
+      set: { "// QUESTION ABOUT": "Sleep", "// THE INVENTED ANSWER IS": "Off topic" }, do: [], after: 400, check: ["RIGHT IN THE TOP 2, ANSWER = 0 of 2"],
+      see: "The search now finds tips for scrolling with one hand.",
+      why: "The model misunderstood the question. A search can only be as good as the direction it is given." },
+  ],
+  math: [String.raw`\hat{d} \sim \text{LLM}(q), \qquad \text{score}(d) = \cos\big(f(\hat{d}),\, f(d)\big)`, "A language model writes an answer d̂ to the question q. The search compares its embedding f with those of the real texts d."],
+  trap: "Showing the invented answer to the user. It is only a search key. The final answer must be based on the texts that were found.",
+  say: "HyDE turns a question-to-document search into a document-to-document search. It helps most without tuned retrievers. The price is one extra model call, and risk with topics the model does not know.",
+};
 
 window.mountDemo(<HydeDemo />);

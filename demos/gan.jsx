@@ -3,371 +3,99 @@
 // discriminator (2 -> 16 -> 1 sigmoid). Non-saturating GAN loss, manual
 // backprop with SGD+momentum. Real, watchable, ~6k flops per step.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, SegmentedControl, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, SegmentedControl, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 460, H = 380, SC = 80;
-const cx = W / 2, cy = H / 2 - 30;
-const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
-const ix = (sx) => (sx - cx) / SC, iy = (sy) => (cy - sy) / SC;
-
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-function randMat(r, c, scale) { const m = new Array(r); for (let i = 0; i < r; i++) { m[i] = new Float64Array(c); for (let j = 0; j < c; j++) m[i][j] = randn() * scale; } return m; }
-function zeros(r, c) { const m = new Array(r); for (let i = 0; i < r; i++) m[i] = new Float64Array(c); return m; }
-function copyShape(m) { return zeros(m.length, m[0].length); }
-
-// ── data distribution: a ring (donut) of radius ~1.4 with noise ──
-function sampleReal() {
-  const a = Math.random() * 2 * Math.PI;
-  const r = 1.4 + randn() * 0.12;
-  return [Math.cos(a) * r, Math.sin(a) * r];
+const W = 720, H = 430, SIZE = 392, B = 32, SCALE = 105, GRID = 28;
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, sigmoid = (v) => 1 / (1 + Math.exp(-v));
+const SPOTS = Array.from({ length: 8 }, (_, k) => [1.2 * Math.cos(k * Math.PI / 4), 1.2 * Math.sin(k * Math.PI / 4)]);
+const SHAPES = {
+  ring: { label: "Ring", f: (r) => { const a = 2 * Math.PI * r(); return [1.2 * Math.cos(a) + 0.05 * gauss(r), 1.2 * Math.sin(a) + 0.05 * gauss(r)]; } },
+  eight: { label: "Eight groups", f: (r) => { const c = SPOTS[(r() * 8) | 0]; return [c[0] + 0.06 * gauss(r), c[1] + 0.06 * gauss(r)]; } },
+};
+function newRun(shape, seed) { const r = window.repeatableRandom(seed), o = { leaky: true }; return { r, G: window.tinyNet([2, 24, 24, 2], r, o), D: window.tinyNet([2, 24, 24, 1], r, o), n: 0, hist: [], real: Array.from({ length: 220 }, () => SHAPES[shape].f(r)), z: Array.from({ length: 220 }, () => [gauss(r), gauss(r)]) }; }
+function step(m, f, turns) {
+  const { r, G, D } = m; let ok = 0;
+  for (let i = 0; i < B; i++) { const a = sigmoid(D.run(f(r))[0]); D.back([a - 0.9]); const b = sigmoid(D.run(G.run([gauss(r), gauss(r)]))[0]); D.back([b]); ok += (a > 0.5) + (b < 0.5); } D.step(0.004, 2 * B, 0.5);
+  for (let q = 0; q < turns; q++) { for (let i = 0; i < B; i++) { const x = G.run([gauss(r), gauss(r)]), d = D.run(x); G.back(D.back([sigmoid(d[0]) - 1])); } D.clear(); G.step(0.002, B, 0.5); }
+  m.acc = m.acc === undefined ? ok / B / 2 : 0.98 * m.acc + 0.02 * ok / B / 2; m.n++;
 }
-// ── alt: two moons ──
-function sampleMoons() {
-  if (Math.random() < 0.5) {
-    const a = Math.random() * Math.PI;
-    return [Math.cos(a) * 1.0 - 0.5, Math.sin(a) * 1.0 - 0.25 + randn() * 0.08];
-  } else {
-    const a = Math.PI + Math.random() * Math.PI;
-    return [Math.cos(a) * 1.0 + 0.5, Math.sin(a) * 1.0 + 0.25 + randn() * 0.08];
-  }
-}
-function sampler(kind) { return kind === "moons" ? sampleMoons : sampleReal; }
-
-// ── tiny MLP, by hand. Vectors are length-N typed arrays. ──
-function makeNet(layers, scale = 0.6) {
-  const W = [], b = [];
-  for (let l = 0; l < layers.length - 1; l++) {
-    W.push(randMat(layers[l + 1], layers[l], scale * Math.sqrt(1 / layers[l])));
-    b.push(new Float64Array(layers[l + 1]));
-  }
-  return { W, b, mW: W.map(copyShape), mB: b.map(b => new Float64Array(b.length)), lr: 0.012 };
-}
-function fwd(net, x, activate = "tanh", lastLinear = true) {
-  const acts = [x.slice()];
-  const pre  = [];
-  for (let l = 0; l < net.W.length; l++) {
-    const Wm = net.W[l], bv = net.b[l];
-    const prev = acts[acts.length - 1];
-    const z = new Float64Array(Wm.length);
-    for (let i = 0; i < Wm.length; i++) {
-      let s = bv[i];
-      const row = Wm[i];
-      for (let j = 0; j < row.length; j++) s += row[j] * prev[j];
-      z[i] = s;
-    }
-    pre.push(z);
-    const isLast = l === net.W.length - 1;
-    let a;
-    if (isLast && lastLinear) a = z.slice();
-    else if (activate === "tanh") { a = new Float64Array(z.length); for (let i = 0; i < z.length; i++) a[i] = Math.tanh(z[i]); }
-    else if (activate === "sigmoid_last" && isLast) { a = new Float64Array(z.length); for (let i = 0; i < z.length; i++) a[i] = 1 / (1 + Math.exp(-z[i])); }
-    else { a = new Float64Array(z.length); for (let i = 0; i < z.length; i++) a[i] = Math.tanh(z[i]); }
-    acts.push(a);
-  }
-  return { acts, pre };
-}
-function step(net, gW, gB, momentum = 0.5) {
-  for (let l = 0; l < net.W.length; l++) {
-    const Wm = net.W[l], mWl = net.mW[l], gWl = gW[l];
-    for (let i = 0; i < Wm.length; i++)
-      for (let j = 0; j < Wm[i].length; j++) {
-        mWl[i][j] = momentum * mWl[i][j] - net.lr * gWl[i][j];
-        Wm[i][j] += mWl[i][j];
-      }
-    const bv = net.b[l], mBl = net.mB[l], gBl = gB[l];
-    for (let i = 0; i < bv.length; i++) {
-      mBl[i] = momentum * mBl[i] - net.lr * gBl[i];
-      bv[i] += mBl[i];
-    }
-  }
-}
-// Backprop for a 2-hidden-layer MLP with tanh hidden + (linear or sigmoid) head.
-// Returns (gW[], gB[], dInput). `dHead` is dL/dz at the output layer.
-function bwd(net, fwdOut, dHead, hiddenAct = "tanh") {
-  const { acts, pre } = fwdOut;
-  const L = net.W.length;
-  const gW = net.W.map(m => copyShape(m));
-  const gB = net.b.map(b => new Float64Array(b.length));
-  let dZ = dHead.slice();
-  for (let l = L - 1; l >= 0; l--) {
-    const aPrev = acts[l];
-    for (let i = 0; i < gW[l].length; i++) {
-      gB[l][i] += dZ[i];
-      for (let j = 0; j < gW[l][i].length; j++) gW[l][i][j] += dZ[i] * aPrev[j];
-    }
-    if (l > 0) {
-      const Wm = net.W[l];
-      const dA = new Float64Array(Wm[0].length);
-      for (let j = 0; j < dA.length; j++) {
-        let s = 0;
-        for (let i = 0; i < Wm.length; i++) s += Wm[i][j] * dZ[i];
-        dA[j] = s;
-      }
-      const zPrev = pre[l - 1];
-      const dPrev = new Float64Array(zPrev.length);
-      for (let j = 0; j < dPrev.length; j++) {
-        const th = Math.tanh(zPrev[j]);
-        dPrev[j] = dA[j] * (1 - th * th);
-      }
-      dZ = dPrev;
-    }
-  }
-  return { gW, gB };
-}
+// How many of the eight directions are covered, and how many fakes lie on the shape?
+function measure(m, shape) { const cnt = new Array(8).fill(0); let good = 0; for (const z of m.z) { const x = m.G.run(z), k = Math.round(Math.atan2(x[1], x[0]) / (Math.PI / 4) + 8) % 8, near = shape === "ring" ? Math.abs(Math.hypot(...x) - 1.2) < 0.2 : Math.hypot(x[0] - SPOTS[k][0], x[1] - SPOTS[k][1]) < 0.25; if (near) { good++; cnt[k]++; } } return { found: cnt.filter((c) => c >= 5).length, good: good / m.z.length }; }
 
 function GANDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const Gref = _useRef(makeNet([2, 16, 16, 2]));
-  const Dref = _useRef(makeNet([2, 16, 16, 1]));
-  const lossesRef = _useRef({ g: [], d: [] });
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [shape, setShape] = _useState("ring");
+  const [turns, setTurns] = _useState(1);
   const [running, setRunning] = _useState(false);
-  const [tick, setTick] = _useState(0);
-  const [batch, setBatch] = _useState(48);
-  const [steps, setSteps] = _useState(0);
-  const [dataset, setDataset] = _useState("ring");
-  const realPtsRef = _useRef([]);
-  const fakePtsRef = _useRef([]);
-
-  function reset() {
-    Gref.current = makeNet([2, 16, 16, 2]);
-    Dref.current = makeNet([2, 16, 16, 1]);
-    lossesRef.current = { g: [], d: [] };
-    setSteps(0); realPtsRef.current = []; fakePtsRef.current = [];
-    setTick(t => t + 1);
-  }
-
-  function trainStep() {
-    const G = Gref.current, D = Dref.current, sample = sampler(dataset);
-    let dLoss = 0, gLoss = 0;
-
-    // ── 1) Discriminator step on real + fake ──
-    const fakeXs = [], zs = [];
-    for (let i = 0; i < batch; i++) {
-      const z = new Float64Array([randn(), randn()]);
-      const gOut = fwd(G, z, "tanh", true);
-      const fake = gOut.acts[gOut.acts.length - 1];
-      fakeXs.push(fake); zs.push({ z, gOut });
-    }
-    const realXs = new Array(batch);
-    for (let i = 0; i < batch; i++) realXs[i] = new Float64Array(sample());
-
-    const gW_D = D.W.map(copyShape), gB_D = D.b.map(b => new Float64Array(b.length));
-    for (let i = 0; i < batch; i++) {
-      // real → target 1
-      const oR = fwd(D, realXs[i], "tanh", false);
-      const a = oR.acts[oR.acts.length - 1];
-      const pR = 1 / (1 + Math.exp(-oR.pre[oR.pre.length - 1][0]));
-      a[0] = pR;
-      const dHead = new Float64Array([pR - 1]);
-      const g = bwd(D, oR, dHead);
-      for (let l = 0; l < gW_D.length; l++) {
-        for (let r = 0; r < gW_D[l].length; r++) for (let c = 0; c < gW_D[l][r].length; c++) gW_D[l][r][c] += g.gW[l][r][c] / (2 * batch);
-        for (let r = 0; r < gB_D[l].length; r++) gB_D[l][r] += g.gB[l][r] / (2 * batch);
-      }
-      dLoss += -Math.log(Math.max(pR, 1e-7));
-
-      // fake → target 0
-      const oF = fwd(D, fakeXs[i], "tanh", false);
-      const pF = 1 / (1 + Math.exp(-oF.pre[oF.pre.length - 1][0]));
-      const dHead2 = new Float64Array([pF - 0]);
-      const g2 = bwd(D, oF, dHead2);
-      for (let l = 0; l < gW_D.length; l++) {
-        for (let r = 0; r < gW_D[l].length; r++) for (let c = 0; c < gW_D[l][r].length; c++) gW_D[l][r][c] += g2.gW[l][r][c] / (2 * batch);
-        for (let r = 0; r < gB_D[l].length; r++) gB_D[l][r] += g2.gB[l][r] / (2 * batch);
-      }
-      dLoss += -Math.log(Math.max(1 - pF, 1e-7));
-    }
-    dLoss /= batch;
-    step(D, gW_D, gB_D);
-
-    // ── 2) Generator step: maximise log D(G(z)) — pull fakes toward "real" ──
-    const gW_G = G.W.map(copyShape), gB_G = G.b.map(b => new Float64Array(b.length));
-    for (let i = 0; i < batch; i++) {
-      const z = zs[i].z, gOut = zs[i].gOut;
-      const fake = gOut.acts[gOut.acts.length - 1];
-      const oD = fwd(D, fake, "tanh", false);
-      const pF = 1 / (1 + Math.exp(-oD.pre[oD.pre.length - 1][0]));
-      // dL/dpreD = pF - 1 (non-saturating); push through D to get d/dfake
-      const dHead = new Float64Array([pF - 1]);
-      // Need d(loss) wrt the input of D — compute it here (bwd into G).
-      const L = D.W.length;
-      let dZ = dHead.slice();
-      let dInput = null;
-      for (let l = L - 1; l >= 0; l--) {
-        if (l === 0) {
-          const Wm = D.W[0];
-          const dA = new Float64Array(Wm[0].length);
-          for (let j = 0; j < dA.length; j++) {
-            let s = 0;
-            for (let r = 0; r < Wm.length; r++) s += Wm[r][j] * dZ[r];
-            dA[j] = s;
-          }
-          dInput = dA;
-        } else {
-          const Wm = D.W[l];
-          const dA = new Float64Array(Wm[0].length);
-          for (let j = 0; j < dA.length; j++) {
-            let s = 0;
-            for (let r = 0; r < Wm.length; r++) s += Wm[r][j] * dZ[r];
-            dA[j] = s;
-          }
-          const zPrev = oD.pre[l - 1];
-          const dPrev = new Float64Array(zPrev.length);
-          for (let j = 0; j < dPrev.length; j++) {
-            const th = Math.tanh(zPrev[j]); dPrev[j] = dA[j] * (1 - th * th);
-          }
-          dZ = dPrev;
-        }
-      }
-      // dInput is dL/dfake; push through G (last layer is linear).
-      const gGrad = bwd(G, gOut, dInput);
-      for (let l = 0; l < gW_G.length; l++) {
-        for (let r = 0; r < gW_G[l].length; r++) for (let c = 0; c < gW_G[l][r].length; c++) gW_G[l][r][c] += gGrad.gW[l][r][c] / batch;
-        for (let r = 0; r < gB_G[l].length; r++) gB_G[l][r] += gGrad.gB[l][r] / batch;
-      }
-      gLoss += -Math.log(Math.max(pF, 1e-7));
-    }
-    gLoss /= batch;
-    step(G, gW_G, gB_G);
-
-    lossesRef.current.d.push(dLoss);
-    lossesRef.current.g.push(gLoss);
-    if (lossesRef.current.d.length > 200) { lossesRef.current.d.shift(); lossesRef.current.g.shift(); }
-
-    realPtsRef.current = realXs;
-    fakePtsRef.current = fakeXs;
-    setSteps(s => s + 1);
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
-    // discriminator field
-    const D = Dref.current;
-    const step2 = 8;
-    for (let sx = 0; sx < W; sx += step2) {
-      for (let sy = 0; sy < H - 90; sy += step2) {
-        const p = fwd(D, new Float64Array([ix(sx), iy(sy)]), "tanh", false);
-        const z = p.pre[p.pre.length - 1][0];
-        const pr = 1 / (1 + Math.exp(-z));
-        if (pr > 0.5) ctx.fillStyle = `rgba(96,165,250,${0.05 + 0.18 * (pr - 0.5) * 2})`;
-        else ctx.fillStyle = `rgba(168,85,247,${0.05 + 0.18 * (0.5 - pr) * 2})`;
-        ctx.fillRect(sx, sy, step2, step2);
-      }
-    }
-
-    // axes
-    ctx.strokeStyle = "rgba(148,163,184,0.18)";
-    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, H - 90);
-    ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
-
-    // points
-    for (const p of realPtsRef.current) {
-      ctx.beginPath(); ctx.arc(px(p[0]), py(p[1]), 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = "#60a5fa"; ctx.fill();
-    }
-    for (const p of fakePtsRef.current) {
-      ctx.beginPath(); ctx.arc(px(p[0]), py(p[1]), 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = "#c084fc"; ctx.fill();
-    }
-
-    // loss curves
-    const baseY = H - 70;
-    ctx.strokeStyle = "rgba(148,163,184,0.25)";
-    ctx.beginPath(); ctx.moveTo(20, baseY); ctx.lineTo(W - 20, baseY); ctx.stroke();
-    ctx.fillStyle = "rgba(148,163,184,0.7)";
-    ctx.font = "10px 'JetBrains Mono', monospace";
-    ctx.fillText("loss", 24, baseY - 4);
-    function plot(arr, color) {
-      if (arr.length < 2) return;
-      const max = 2.0; // typical BCE max
-      const N = arr.length;
-      ctx.beginPath();
-      arr.forEach((v, i) => {
-        const x = 20 + ((W - 40) * i) / (N - 1);
-        const y = baseY + 50 - (Math.min(v, max) / max) * 50;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.stroke();
-    }
-    plot(lossesRef.current.d, "#fbbf24");
-    plot(lossesRef.current.g, "#34d399");
-    ctx.fillStyle = "#fbbf24"; ctx.fillText("D", W - 36, baseY + 12);
-    ctx.fillStyle = "#34d399"; ctx.fillText("G", W - 26, baseY + 12);
-  }
+  const [seed, setSeed] = _useState(2);
+  const [, setTick] = _useState(0);
+  const key = shape + seed + "/" + turns; if (!run.current || run.current.key !== key) { run.current = newRun(shape, seed); run.current.key = key; }
+  const m = run.current, now = measure(m, shape), go = (n) => { const m = run.current; for (let i = 0; i < n; i++) { step(m, SHAPES[shape].f, turns); if (m.n % 20 === 0) { const q = measure(m, shape); m.hist.push([q.good, m.acc]); } } };
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-  }, []);
-  _useEffect(() => { draw(); /* eslint-disable-next-line */ }, [tick, steps]);
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [dataset]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); }, P = (p) => [SIZE / 2 + p[0] * SCALE, 20 + SIZE / 2 - p[1] * SCALE];
+    write("REAL POINTS (BLUE), FAKES (YELLOW), AND THE DETECTIVE'S OPINION (SHADING)", 0, 11); ctx.save(); ctx.beginPath(); ctx.rect(0, 20, SIZE, SIZE); ctx.clip();
+    const c = SIZE / GRID, o = document.createElement("canvas"); o.width = o.height = GRID; window.paintPixels(o.getContext("2d"), GRID, GRID, 1, (k) => { const v = sigmoid(m.D.run([((k % GRID + 0.5) * c - SIZE / 2) / SCALE, (SIZE / 2 - (((k / GRID) | 0) + 0.5) * c) / SCALE])[0]); return [Math.round(90 - 65 * v), Math.round(22 + 50 * v), Math.round(50 + 62 * v)]; }); ctx.imageSmoothingEnabled = true; ctx.drawImage(o, 0, 20, SIZE, SIZE);
+    const dots = (ps, col, r) => { ctx.fillStyle = col; for (const p of ps) { const [x, y] = P(p); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); } }; dots(m.real, "rgba(96,165,250,0.85)", 2.8); dots(m.z.map((z) => m.G.run(z)), "#fbbf24", 2.8); ctx.restore();
+    ctx.fillStyle = "rgb(25,72,112)"; ctx.fillRect(414, 22, 14, 12); write("the detective says: real", 434, 32, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = "rgb(90,22,50)"; ctx.fillRect(414, 42, 14, 12); write("the detective says: fake", 434, 52, "#cbd5e1", "10px JetBrains Mono, monospace");
+    const n = Math.max(500, m.n), axes = (y0, y1, t) => { write(t, 414, y0 - 12); return window.drawAxes(ctx, [450, y0, W - 8, y1], { x: [0, n], y: [0, 1], xTicks: window.niceTicks(0, n, 4), xFmt: (v) => v.toLocaleString(), yTicks: [0, 0.5, 1], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "rounds" }); }, line = (a, k, col) => { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); m.hist.forEach((h, i) => ctx.lineTo(a.sx((i + 1) * 20), a.sy(h[k]))); ctx.stroke(); };
+    const a = axes(92, 204, "FAKES THAT LIE ON THE REAL SHAPE"); line(a, 0, "#fbbf24"); const b = axes(270, 382, "HOW OFTEN THE DETECTIVE IS RIGHT"); ctx.strokeStyle = "#34d399"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(450, b.sy(0.5)); ctx.lineTo(W - 8, b.sy(0.5)); ctx.stroke(); ctx.setLineDash([]); write("pure guessing", W - 10, b.sy(0.5) + 11, "#34d399", undefined, "right"); line(b, 1, "#f472b6");
+  });
   _useEffect(() => {
-    if (!running) { cancelAnimationFrame(rafRef.current); return; }
-    const loop = () => { trainStep(); rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, batch, dataset]);
+    if (!running) return;
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const k = Math.min(turns > 4 ? 3 : 12, due(t, 300)); go(k); if (k) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, key]);
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// REAL DISTRIBUTION" value={dataset} onChange={setDataset}
-        options={[{ value: "ring", label: "Ring" }, { value: "moons", label: "Two moons" }]}
-        help="What the discriminator thinks 'real' looks like. The generator's job is to land its samples on top of this shape." />
-      <Slider label="// BATCH SIZE" min={16} max={96} step={8} value={batch} onChange={setBatch}
-        help="Samples per training step. Bigger = lower-variance gradient = smoother training; smaller = noisier but cheaper." />
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <DemoButton onClick={() => { for (let i = 0; i < 5; i++) trainStep(); }}>+5 STEPS</DemoButton>
-        <DemoButton onClick={() => { for (let i = 0; i < 50; i++) trainStep(); }}>+50 STEPS</DemoButton>
-        <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
-        <DemoButton onClick={() => { setRunning(false); reset(); }}>RESET</DemoButton>
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); go(500); setTick((v) => v + 1); }}>500 ROUNDS</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">NEW START</DemoButton>
       </div>
-      <StatReadout label="STEPS" value={steps} />
-      <Legend items={[
-        { color: "#60a5fa", label: "REAL · target distribution" },
-        { color: "#c084fc", label: "FAKE · generator samples" },
-        { color: "#fbbf24", label: "D LOSS" },
-        { color: "#34d399", label: "G LOSS" },
-      ]} />
+      <SegmentedControl label="// REAL SHAPE" value={shape} onChange={(v) => { setRunning(false); setShape(v); }} options={Object.entries(SHAPES).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// FORGER TURNS PER ROUND" min={1} max={12} step={1} value={turns} onChange={setTurns} tone="violet" help="How often the generator learns before the discriminator gets its next turn. Changing it starts over." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="FAKES ON THE SHAPE" value={Math.round(now.good * 100) + "%"} accent="#fbbf24" />
+        <StatReadout label="PARTS OF THE SHAPE COVERED" value={now.found + " of 8"} accent={now.found > 6 ? "#34d399" : "#f87171"} />
+        <StatReadout label="DETECTIVE IS RIGHT" value={m.acc === undefined ? "—" : Math.round(m.acc * 100) + "%"} accent="#f472b6" />
+        <StatReadout label="ROUNDS" value={m.n.toLocaleString()} />
+      </div>
+      <Legend items={[{ color: "#60a5fa", label: "real" }, { color: "#fbbf24", label: "fake" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
-      <DemoP>Two tiny networks, learning by fighting.</DemoP>
+      <DemoP>
+        Two networks learn by playing against each other. The <b>generator</b> is a forger: it
+        turns random numbers into points and never sees the real ones. The{" "}
+        <b>discriminator</b> is a detective: it tries to tell real points from fakes.
+      </DemoP>
       <DemoUL>
         <DemoLI>
-          The <b style={{ color: "#c084fc" }}>generator</b> reads Gaussian noise and
-          tries to spit out points that look like the{" "}
-          <b style={{ color: "#60a5fa" }}>real</b> distribution.
+          The forger learns only from the detective. It moves its points to where the
+          detective says <b>real</b>.
         </DemoLI>
         <DemoLI>
-          The <b>discriminator</b> looks at a point and outputs the probability that
-          it is real.
+          The detective then finds the next difference, and so both get better.
         </DemoLI>
         <DemoLI>
-          The background shading is the current decision field of D. Blue means "I
-          think this is real", violet means "fake".
+          If the fakes are perfect, the detective can only <b>guess</b>, and is right half of
+          the time.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Run it. At first the fakes are scattered noise and D pins them down easily,
-        so the violet region is huge. As G learns to game D, fakes drift toward the
-        ring and the violet patch shrinks, while D fights back by sharpening the
-        boundary. The losses, G in green and D in yellow, bob: both should hover
-        around log 2 &asymp; 0.69 at the equilibrium where D cannot tell them apart.
-        Hit RESET and try the moons: same dynamics, different shape.
+        The balance is delicate. If the forger learns much more often than the detective, it
+        finds one point that the detective accepts right now and puts <b>everything</b> there.
+        This is mode collapse. The detective then marks this point as fake, the forger jumps
+        to the next one, and the variety never comes back.
       </DemoP>
     </>
   );
@@ -398,12 +126,36 @@ function GANDemo() {
   );
 
   return (
-    <DemoLayout title="GAN 2-D"
-      subtitle="Two tiny networks duel in your browser. The generator chases the real distribution, the discriminator polices the boundary."
+    <DemoLayout
+      guide={GUIDE} title="GAN 2-D"
+      subtitle="A forger and a detective learn from each other"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/generative/`}
       tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Blue points are real, yellow points are made by the forger.","The shading shows the detective's opinion: blue means real, red means fake.","The charts show how good the fakes are and how often the detective is right."],
+  tries: [
+    { ask: "Can the forger learn the ring?",
+      set: {  }, do: ["500 ROUNDS", "500 ROUNDS"], after: 500, check: ["FAKES ON THE SHAPE > 75", "PARTS OF THE SHAPE COVERED = 8 of 8"],
+      see: "The yellow points cover the whole ring. The detective is right only a little more than half of the time.",
+      why: "The forger never sees a real point. It only follows the direction in which the detective becomes less suspicious." },
+    { ask: "What if the forger gets too many turns?",
+      set: { "// REAL SHAPE": "Eight groups", "// FORGER TURNS PER ROUND": 10 }, do: ["500 ROUNDS"], after: 800, check: ["PARTS OF THE SHAPE COVERED has of 8", "PARTS OF THE SHAPE COVERED < 4"],
+      see: "All 220 fakes crowd around one of the eight groups. Press Train and watch them jump around.",
+      why: "In ten turns the forger finds the one place the detective likes best and moves everything there." },
+    { ask: "Does it work with equal turns?",
+      set: { "// REAL SHAPE": "Eight groups", "// FORGER TURNS PER ROUND": 1 }, do: ["500 ROUNDS", "500 ROUNDS", "500 ROUNDS"], after: 500, check: ["PARTS OF THE SHAPE COVERED > 5"],
+      see: "Most of the eight groups get their share of fakes. A few points still lie in between.",
+      why: "The detective reacts to every small move of the forger, so no single place stays attractive. Separate groups are still harder than a ring." },
+  ],
+  math: [String.raw`\min_G \max_D \; \mathbb{E}_{x}\big[\log D(x)\big] + \mathbb{E}_{z}\big[\log\big(1 - D(G(z))\big)\big]`, "The detective D wants a high value for real points and a low one for fakes. The forger G wants the opposite for its fakes. In practice G maximizes log D(G(z)), which gives stronger gradients at the start."],
+  trap: "Reading the losses like those of an ordinary network. They need not go down, because each side makes the task of the other one harder. Look at the samples.",
+  say: "With a perfect discriminator the generator minimizes the Jensen-Shannon divergence. Typical problems are mode collapse, vanishing gradients and unstable training. Wasserstein loss, gradient penalties and spectral normalization help.",
+};
 
 window.mountDemo(<GANDemo />);

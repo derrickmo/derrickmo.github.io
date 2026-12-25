@@ -3,207 +3,108 @@
 // reconstruction + KL loss. Shows the data space (reconstructions + generated
 // samples) and the 2-D latent space organizing toward the unit Gaussian prior.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, SegmentedControl, Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const PW = 250, PH = 250, SC = 70;
-const IN = 2, H = 12, L = 2;
-const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
-
-function genData(kind, n = 140) {
-  const pts = [];
-  if (kind === "ring") { for (let i = 0; i < n; i++) { const a = Math.random() * 2 * Math.PI, r = 1.1 + gauss() * 0.07; pts.push([Math.cos(a) * r, Math.sin(a) * r]); } }
-  else if (kind === "clusters") { const c = [[-0.9, 0.7], [0.9, 0.7], [0, -0.9]]; for (let i = 0; i < n; i++) { const k = c[i % 3]; pts.push([k[0] + gauss() * 0.22, k[1] + gauss() * 0.22]); } }
-  else { for (let i = 0; i < n; i++) { const t = Math.random() * 3 * Math.PI; const r = 0.18 * t; pts.push([Math.cos(t) * r * 0.5, Math.sin(t) * r * 0.5]); } } // spiral
-  return pts;
+const W = 720, H = 430, N = 160, B = 32, PW = 226, RATE = 0.005;
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+const SHAPES = {
+  ring: { label: "Ring", f: (r, i) => { const a = 2 * Math.PI * i / N; return [1.2 * Math.cos(a) + 0.05 * gauss(r), 1.2 * Math.sin(a) + 0.05 * gauss(r)]; } },
+  groups: { label: "Three groups", f: (r, i) => { const c = [[-1, 0.75], [1, 0.75], [0, -1]][Math.floor(3 * i / N)]; return [c[0] + 0.16 * gauss(r), c[1] + 0.16 * gauss(r)]; } },
+  spiral: { label: "Spiral", f: (r, i) => { const t = 3.2 * Math.PI * i / N, q = 0.15 + 1.15 * i / N; return [q * Math.cos(t) + 0.03 * gauss(r), q * Math.sin(t) + 0.03 * gauss(r)]; } },
+};
+function newRun(shape, seed) {
+  const r = window.repeatableRandom(seed); return { r, data: Array.from({ length: N }, (_, i) => SHAPES[shape].f(r, i)), enc: window.tinyNet([2, 24, 4], r), dec: window.tinyNet([2, 24, 2], r), n: 0, hist: [], z: Array.from({ length: 220 }, () => [gauss(r), gauss(r)]) };
 }
-
-const zeros = (r, c) => Array.from({ length: r }, () => new Array(c).fill(0));
-const randM = (r, c, s) => Array.from({ length: r }, () => Array.from({ length: c }, () => gauss() * s));
-
-function newModel() {
-  return {
-    W1: randM(H, IN, 0.6), b1: new Array(H).fill(0),
-    Wmu: randM(L, H, 0.5), bmu: new Array(L).fill(0),
-    Wlv: randM(L, H, 0.5), blv: new Array(L).fill(0),
-    W2: randM(H, L, 0.6), b2: new Array(H).fill(0),
-    W3: randM(IN, H, 0.5), b3: new Array(IN).fill(0),
-  };
+const encode = (m, x) => { const h = m.enc.run(x); return { mu: [h[0], h[1]], lv: [2, 3].map((k) => Math.max(-9, Math.min(4, h[k]))) }; };
+function epoch(m, beta) {
+  let rec = 0, kl = 0; const order = m.data.map((_, i) => i); for (let i = N - 1; i > 0; i--) { const j = (m.r() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  for (let b = 0; b < N; b += B) {
+    for (let q = b; q < b + B; q++) {
+      const x = m.data[order[q]], { mu, lv } = encode(m, x), e = [gauss(m.r), gauss(m.r)], sd = lv.map((v) => Math.exp(v / 2)), y = m.dec.run([mu[0] + sd[0] * e[0], mu[1] + sd[1] * e[1]]), dy = [y[0] - x[0], y[1] - x[1]], dz = m.dec.back(dy);
+      rec += (dy[0] ** 2 + dy[1] ** 2) / 2; kl += [0, 1].reduce((s, k) => s - 0.5 * (1 + lv[k] - mu[k] ** 2 - Math.exp(lv[k])), 0);
+      m.enc.back([dz[0] + beta * mu[0], dz[1] + beta * mu[1], ...[0, 1].map((k) => dz[k] * e[k] * sd[k] / 2 + beta * (Math.exp(lv[k]) - 1) / 2)]);
+    } m.enc.step(RATE, B); m.dec.step(RATE, B);
+  } m.n++; m.hist.push([rec / N, kl / N]);
 }
-const mv = (W, x) => W.map(row => row.reduce((s, w, k) => s + w * x[k], 0)); // W[r][c]·x[c] -> r
-const tanh = (a) => a.map(Math.tanh);
-
-function encode(m, x) {
-  const pre1 = mv(m.W1, x).map((v, i) => v + m.b1[i]);
-  const h1 = tanh(pre1);
-  const mu = mv(m.Wmu, h1).map((v, i) => v + m.bmu[i]);
-  const lv = mv(m.Wlv, h1).map((v, i) => v + m.blv[i]);
-  return { h1, mu, lv };
-}
-function decode(m, z) {
-  const pre2 = mv(m.W2, z).map((v, i) => v + m.b2[i]);
-  const h2 = tanh(pre2);
-  const xh = mv(m.W3, h2).map((v, i) => v + m.b3[i]);
-  return { h2, xh };
-}
-
-function trainStep(m, data, beta, lr) {
-  const g = { W1: zeros(H, IN), b1: new Array(H).fill(0), Wmu: zeros(L, H), bmu: new Array(L).fill(0), Wlv: zeros(L, H), blv: new Array(L).fill(0), W2: zeros(H, L), b2: new Array(H).fill(0), W3: zeros(IN, H), b3: new Array(IN).fill(0) };
-  let recon = 0, kl = 0; const n = data.length;
-  for (const x of data) {
-    const { h1, mu, lv } = encode(m, x);
-    const eps = [gauss(), gauss()];
-    const std = lv.map(v => Math.exp(0.5 * v));
-    const z = mu.map((u, i) => u + std[i] * eps[i]);
-    const { h2, xh } = decode(m, z);
-    // losses
-    let rc = 0; for (let i = 0; i < IN; i++) rc += 0.5 * (xh[i] - x[i]) ** 2; recon += rc;
-    let kc = 0; for (let i = 0; i < L; i++) kc += -0.5 * (1 + lv[i] - mu[i] * mu[i] - Math.exp(lv[i])); kl += kc;
-    // --- backward ---
-    const dxh = xh.map((v, i) => v - x[i]);                 // [IN]
-    for (let i = 0; i < IN; i++) { for (let k = 0; k < H; k++) g.W3[i][k] += dxh[i] * h2[k]; g.b3[i] += dxh[i]; }
-    const dh2 = new Array(H).fill(0); for (let k = 0; k < H; k++) for (let i = 0; i < IN; i++) dh2[k] += m.W3[i][k] * dxh[i];
-    const dpre2 = dh2.map((d, k) => d * (1 - h2[k] * h2[k]));
-    for (let k = 0; k < H; k++) { for (let i = 0; i < L; i++) g.W2[k][i] += dpre2[k] * z[i]; g.b2[k] += dpre2[k]; }
-    const dz = new Array(L).fill(0); for (let i = 0; i < L; i++) for (let k = 0; k < H; k++) dz[i] += m.W2[k][i] * dpre2[k];
-    // through reparameterization
-    const dmu = new Array(L), dlv = new Array(L);
-    for (let i = 0; i < L; i++) {
-      dmu[i] = dz[i] + beta * mu[i];
-      const dstd = dz[i] * eps[i];
-      dlv[i] = dstd * 0.5 * std[i] + beta * 0.5 * (Math.exp(lv[i]) - 1);
-    }
-    for (let i = 0; i < L; i++) { for (let k = 0; k < H; k++) { g.Wmu[i][k] += dmu[i] * h1[k]; g.Wlv[i][k] += dlv[i] * h1[k]; } g.bmu[i] += dmu[i]; g.blv[i] += dlv[i]; }
-    const dh1 = new Array(H).fill(0);
-    for (let k = 0; k < H; k++) for (let i = 0; i < L; i++) dh1[k] += m.Wmu[i][k] * dmu[i] + m.Wlv[i][k] * dlv[i];
-    const dpre1 = dh1.map((d, k) => d * (1 - h1[k] * h1[k]));
-    for (let k = 0; k < H; k++) { for (let i = 0; i < IN; i++) g.W1[k][i] += dpre1[k] * x[i]; g.b1[k] += dpre1[k]; }
-  }
-  // SGD update (mean grad)
-  const upd = (W, gW) => { for (let i = 0; i < W.length; i++) for (let j = 0; j < W[i].length; j++) W[i][j] -= lr * gW[i][j] / n; };
-  const updb = (b, gb) => { for (let i = 0; i < b.length; i++) b[i] -= lr * gb[i] / n; };
-  upd(m.W1, g.W1); updb(m.b1, g.b1); upd(m.Wmu, g.Wmu); updb(m.bmu, g.bmu); upd(m.Wlv, g.Wlv); updb(m.blv, g.blv);
-  upd(m.W2, g.W2); updb(m.b2, g.b2); upd(m.W3, g.W3); updb(m.b3, g.b3);
-  return { recon: recon / n, kl: kl / n };
-}
+const nearest = (p, data) => Math.min(...data.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])));
 
 function VAEDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const dataRef = _useRef(genData("ring"));
-  const modelRef = _useRef(newModel());
-  const timerRef = _useRef(null);
-  const betaRef = _useRef(0.5);
-  const epochRef = _useRef(0);
-  const [dataset, setDataset] = _useState("ring");
-  const [beta, setBeta] = _useState(0.5);
+  const canvasRef = _useRef(null), run = _useRef(null);
+  const [shape, setShape] = _useState("ring");
+  const [beta, setBeta] = _useState(0.05);
   const [running, setRunning] = _useState(false);
-  const [stats, setStats] = _useState({ epoch: 0, recon: 0, kl: 0 });
-
-  const px = (x, ox) => ox + PW / 2 + x * SC, py = (y) => PH / 2 - y * SC;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, PW * 2 + 20, PH);
-    const m = modelRef.current, data = dataRef.current;
-
-    const panel = (ox, label) => {
-      ctx.strokeStyle = "rgba(96,165,250,0.12)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(ox, PH / 2); ctx.lineTo(ox + PW, PH / 2); ctx.moveTo(ox + PW / 2, 0); ctx.lineTo(ox + PW / 2, PH); ctx.stroke();
-      ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(label, ox + 4, 14);
-    };
-
-    // LEFT: data space
-    panel(0, "DATA SPACE");
-    for (const x of data) { ctx.fillStyle = "rgba(148,163,184,0.35)"; ctx.beginPath(); ctx.arc(px(x[0], 0), py(x[1]), 2.4, 0, Math.PI * 2); ctx.fill(); }
-    // reconstructions
-    for (const x of data) { const { mu } = encode(m, x); const { xh } = decode(m, mu); ctx.fillStyle = "#60a5fa"; ctx.beginPath(); ctx.arc(px(xh[0], 0), py(xh[1]), 2.2, 0, Math.PI * 2); ctx.fill(); }
-    // generated samples from prior
-    for (let i = 0; i < 80; i++) { const { xh } = decode(m, [gauss(), gauss()]); ctx.fillStyle = "rgba(251,191,36,0.7)"; ctx.beginPath(); ctx.arc(px(xh[0], 0), py(xh[1]), 1.8, 0, Math.PI * 2); ctx.fill(); }
-
-    // RIGHT: latent space
-    const ox = PW + 20;
-    panel(ox, "LATENT SPACE  z");
-    for (const r of [1, 2]) { ctx.strokeStyle = "rgba(192,132,252,0.3)"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(ox + PW / 2, PH / 2, r * SC, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
-    data.forEach((x, idx) => { const { mu } = encode(m, x); const hue = (idx / data.length) * 300; ctx.fillStyle = `hsl(${hue},70%,65%)`; ctx.beginPath(); ctx.arc(px(mu[0], ox), py(mu[1]), 2.6, 0, Math.PI * 2); ctx.fill(); });
-  }
-
-  function step() {
-    const r = trainStep(modelRef.current, dataRef.current, betaRef.current, 0.03);
-    epochRef.current += 1;
-    setStats({ epoch: epochRef.current, recon: r.recon, kl: r.kl });
-    draw();
-  }
-  function stop() { if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; } setRunning(false); }
-  function run() { if (timerRef.current) { stop(); return; } setRunning(true); timerRef.current = setInterval(() => { for (let i = 0; i < 3; i++) step(); }, 60); }
-  function reset() { stop(); modelRef.current = newModel(); epochRef.current = 0; setStats({ epoch: 0, recon: 0, kl: 0 }); draw(); }
+  const [pick, setPick] = _useState([0, 0]);
+  const [seed, setSeed] = _useState(1);
+  const [, setTick] = _useState(0);
+  const key = shape + seed + "/" + beta; if (!run.current || run.current.key !== key) { run.current = newRun(shape, seed); run.current.key = key; }
+  const m = run.current, codes = m.data.map((x) => encode(m, x)), back = codes.map((c) => m.dec.run(c.mu)), made = m.z.map((z) => m.dec.run(z)), last = m.hist[m.hist.length - 1], far = made.reduce((s, p) => s + nearest(p, m.data), 0) / made.length, err = back.reduce((s, p, i) => s + Math.hypot(p[0] - m.data[i][0], p[1] - m.data[i][1]), 0) / N;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, PW * 2 + 20, PH);
-    draw();
-    return () => stop();
-  }, []);
-  _useEffect(() => { stop(); dataRef.current = genData(dataset); reset(); /* eslint-disable-next-line */ }, [dataset]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const OX = [0, (W - PW) / 2, W - PW], hue = (i) => `hsl(${360 * i / N},75%,62%)`, clip = (k, f) => { ctx.save(); ctx.beginPath(); ctx.rect(OX[k], 20, PW, PW); ctx.clip(); ctx.fillStyle = "rgba(148,163,184,0.06)"; ctx.fillRect(OX[k], 20, PW, PW); f(); ctx.restore(); }, P = (k, p, s = 60) => [OX[k] + PW / 2 + p[0] * s, 20 + PW / 2 - p[1] * s], dot = ([x, y], c, r) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+    write("DATA AND WHAT COMES BACK", OX[0], 11); write("THE CODES IN BETWEEN", OX[1], 11); write("NEW POINTS FROM RANDOM CODES", OX[2], 11);
+    clip(0, () => { m.data.forEach((p) => dot(P(0, p), "rgba(148,163,184,0.45)", 3)); if (m.n) back.forEach((p, i) => { ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...P(0, m.data[i])); ctx.lineTo(...P(0, p)); ctx.stroke(); dot(P(0, p), hue(i), 2.2); }); });
+    clip(1, () => { const S = 34; for (const q of [1, 2]) { ctx.strokeStyle = "rgba(226,232,240,0.45)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(...P(1, [0, 0]), q * S, 0, 7); ctx.stroke(); ctx.setLineDash([]); } codes.forEach((c, i) => { const [x, y] = P(1, c.mu, S); ctx.fillStyle = hue(i); ctx.globalAlpha = 0.16; ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, S * Math.exp(c.lv[0] / 2)), Math.max(1, S * Math.exp(c.lv[1] / 2)), 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1; dot([x, y], hue(i), 2); }); const [px, py] = P(1, pick, S); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(px - 7, py); ctx.lineTo(px + 7, py); ctx.moveTo(px, py - 7); ctx.lineTo(px, py + 7); ctx.stroke(); });
+    clip(2, () => { m.data.forEach((p) => dot(P(2, p), "rgba(148,163,184,0.45)", 3)); if (m.n) made.forEach((p) => dot(P(2, p), "#fbbf24", 2.2)); const y = m.dec.run(pick), [x, q] = P(2, y); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(x - 7, q); ctx.lineTo(x + 7, q); ctx.moveTo(x, q - 7); ctx.lineTo(x, q + 7); ctx.stroke(); });
+    write("dashed: random codes. Click to pick", OX[1] + PW / 2, 20 + PW + 13, "#94a3b8", undefined, "center"); write("white cross: made from your code", OX[2] + PW / 2, 20 + PW + 13, "#94a3b8", undefined, "center");
+    const n = Math.max(100, m.n), kmax = Math.max(4, ...m.hist.map((h) => h[1])), a = window.drawAxes(ctx, [36, 298, 344, H - 26], { x: [0, n], y: [0, 0.75], xTicks: window.niceTicks(0, n, 4), yTicks: [0, 0.25, 0.5, 0.75], xLabel: "passes" }), b = window.drawAxes(ctx, [412, 298, W - 8, H - 26], { x: [0, n], y: [0, kmax], xTicks: window.niceTicks(0, n, 4), yTicks: window.niceTicks(0, kmax, 3), xLabel: "passes" }); write("REBUILD ERROR", 0, 286); write("KL: HOW MUCH THE CODES SAY ABOUT EACH POINT", 384, 286); [[a, 0, "#60a5fa"], [b, 1, "#c084fc"]].forEach(([q, k, c]) => { ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); m.hist.forEach((h, i) => ctx.lineTo(q.sx(i + 1), q.sy(Math.min(k ? kmax : 0.75, h[k])))); ctx.stroke(); });
+  });
+  _useEffect(() => {
+    if (!running) return;
+    let raf; const due = window.makePacer();
+    const loop = (t) => { const k = due(t, 40); for (let i = 0; i < k; i++) epoch(run.current, beta); if (k) setTick((v) => v + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running, key]);
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H), ox = (W - PW) / 2; if (x > ox && x < ox + PW && y > 20 && y < 20 + PW) setPick([(x - ox - PW / 2) / 34, (20 + PW / 2 - y) / 34]); };
 
-  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
+  const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "crosshair" }} />;
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// DATASET" value={dataset} onChange={setDataset}
-        options={[{ value: "ring", label: "Ring" }, { value: "clusters", label: "Clusters" }, { value: "spiral", label: "Spiral" }]}
-        help="The data distribution to learn. Ring, clusters, and spiral each test how well a 2-D latent space can organize and regenerate the shape." />
-      <Slider label="// β (KL weight)" min={0} max={3} step={0.1} value={beta} onChange={v => { setBeta(v); betaRef.current = v; }} tone="violet"
-        help="How hard the KL term pulls encodings toward the Gaussian prior. Too low fragments the latent space (sharp reconstructions, poor samples); too high collapses it (clean prior, blurry output)." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => { stop(); step(); }} primary>STEP</DemoButton>
-        <DemoButton onClick={run} tone="violet">{running ? "PAUSE" : "TRAIN"}</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); for (let i = 0; i < 300; i++) epoch(m, beta); setTick((v) => v + 1); }}>300 PASSES</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-        <StatReadout label="EPOCH" value={stats.epoch} />
-        <StatReadout label="RECON" value={stats.recon.toFixed(3)} accent="#60a5fa" />
-        <StatReadout label="KL" value={stats.kl.toFixed(3)} accent="var(--violet-lt)" />
+      <SegmentedControl label="// SHAPE OF THE DATA" value={shape} onChange={(v) => { setRunning(false); setShape(v); }} options={Object.entries(SHAPES).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// ORDER IN THE CODES β" min={0} max={1} step={0.01} value={beta} onChange={setBeta} tone="violet" help="How strongly the codes are pushed into the dashed circles. 0 is an ordinary autoencoder. Changing it starts over." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="REBUILT POINTS ARE OFF BY" value={err.toFixed(2)} accent="#60a5fa" />
+        <StatReadout label="NEW POINTS ARE OFF BY" value={far.toFixed(2)} accent={far < 0.2 ? "#34d399" : "#fbbf24"} />
+        <StatReadout label="KL" value={last ? last[1].toFixed(2) : "—"} accent="#c084fc" />
+        <StatReadout label="PASSES" value={m.n} />
       </div>
-      <Legend items={[{ color: "#94a3b8", label: "DATA" }, { color: "#60a5fa", label: "RECONSTRUCTION" }, { color: "#fbbf24", label: "GENERATED" }]} />
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Right: each point's latent mean μ; dashed rings = the unit-Gaussian prior.</div>
+      <Legend items={[{ color: "#94a3b8", label: "data" }, { color: "#fbbf24", label: "new points" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        An autoencoder squeezes data through a bottleneck and rebuilds it. A{" "}
-        <b>variational</b> autoencoder adds two twists that make it <i>generative</i>.
+        One network turns each point into a short <b>code</b>, a second one turns the code back
+        into a point. That alone only copies. To <b>create</b> something new, you want to pick
+        a random code and get a sensible point.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The encoder does not output a point. It outputs a <b>distribution</b>, a
-          mean μ and a variance, per input, and we sample the latent <b>z</b> from it
-          via the <b>reparameterization trick</b> (z = μ + σ·ε), which keeps the
-          randomness differentiable so we can still backprop.
+          A variational autoencoder stores no single code but a small <b>cloud</b> of codes
+          for each point. All codes in the cloud have to lead back to that point.
         </DemoLI>
         <DemoLI>
-          A <b>KL</b> term pulls every encoding toward a unit Gaussian, the dashed
-          rings in the latent panel, so the latent space stays packed and continuous
-          instead of scattering. That is exactly what lets you sample from it.
+          A second term, the <b>KL</b>, pulls all clouds into the dashed circles, without
+          large gaps.
         </DemoLI>
         <DemoLI>
-          Hit <b>Train</b> and watch the{" "}
-          <span style={{ color: "#60a5fa" }}>reconstructions</span> snap onto the data
-          while the <span style={{ color: "#fbbf24" }}>generated samples</span>,
-          decoded from pure noise, start to look like real data.
+          Then a random code from the circles almost always hits a cloud, and the result
+          looks like the data.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The <b>β</b> slider sets the KL pressure. Too low and the latent space
-        fragments, giving great reconstructions and poor samples. Too high and
-        everything collapses toward the origin, giving a clean prior and blurry
-        reconstructions. Finding that balance is the whole art of training a VAE, and
-        this is real backprop running as you watch.
+        The two goals pull in different directions. With β = 0 the copies are perfect, but
+        random codes land in gaps. With a large β all clouds become the same, and the code no
+        longer says anything about the point.
       </DemoP>
     </>
   );
@@ -241,12 +142,36 @@ function VAEDemo() {
   );
 
   return (
-    <DemoLayout title="Variational Autoencoder"
-      subtitle="Encode to a distribution, sample with the reparameterization trick, and let KL shape a latent space you can generate from."
+    <DemoLayout
+      guide={GUIDE} title="Variational Autoencoder"
+      subtitle="An autoencoder that can also invent new points"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/generative/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Left: the data in gray and what comes back after encoding and decoding, in color.","Middle: the codes. Each point owns a small cloud, in the same color as on the left.","Right: new points, made from random codes."],
+  tries: [
+    { ask: "Can it make new points that look real?",
+      set: { "// ORDER IN THE CODES β": 0.05 }, do: ["RESET", "300 PASSES"], after: 500, check: ["NEW POINTS ARE OFF BY < 0.25", "REBUILT POINTS ARE OFF BY < 0.2"],
+      see: "Most yellow points lie on the ring. Click into the middle picture and watch the white cross on the right.",
+      why: "The clouds fill the dashed circles almost without gaps. A random code nearly always hits one of them." },
+    { ask: "What if the codes have no order?",
+      set: { "// ORDER IN THE CODES β": 0 }, do: ["RESET", "300 PASSES"], after: 500, check: ["REBUILT POINTS ARE OFF BY < 0.12", "NEW POINTS ARE OFF BY > 0.3"],
+      see: "The copies are nearly perfect. But the codes lie far outside the circles, and the new points fill the empty middle.",
+      why: "Nothing tells the network where to put the codes. Random codes land where it has never been trained." },
+    { ask: "And with too much order?",
+      set: { "// ORDER IN THE CODES β": 1 }, do: ["RESET", "300 PASSES"], after: 500, check: ["KL < 0.3", "NEW POINTS ARE OFF BY > 0.6"],
+      see: "All clouds lie on top of each other. Everything comes back as the same point in the middle.",
+      why: "The KL term is now so strong that the cheapest solution is to say nothing at all. This is called posterior collapse." },
+  ],
+  math: [String.raw`L = \underbrace{\tfrac{1}{2}\lVert x - \hat{x} \rVert^2}_{\text{copy well}} + \beta\, \underbrace{\mathrm{KL}\big(\mathcal{N}(\mu, \sigma^2)\,\Vert\, \mathcal{N}(0, 1)\big)}_{\text{keep the codes in order}}, \qquad z = \mu + \sigma \varepsilon`, "The code z is drawn from the cloud of the point. Written as μ + σε, the random part ε stays outside, and gradients can flow through μ and σ."],
+  trap: "Judging a VAE only by how well it copies. The setting with the best copies makes the worst new points here.",
+  say: "The loss is the negative evidence lower bound. The reparameterization trick moves the randomness out of the path of the gradient. β-VAE trades sharp copies for a more orderly latent space.",
+};
 
 window.mountDemo(<VAEDemo />);

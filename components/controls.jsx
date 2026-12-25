@@ -461,3 +461,39 @@ function ControlGroup({ children }) {
 Object.assign(window, {
   Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup, TextField,
 });
+
+// ─── A small neural network ───────────────────────────────────
+// For demos that train a real network in the page. Hidden layers use tanh (or leaky ReLU),
+// the last layer is linear.
+//   const net = window.tinyNet([2, 16, 1], rand);
+//   const out = net.run(x);            one input, returns the output
+//   const dIn = net.back(dOut);        adds the gradients of the last run, returns d loss / d input
+//   net.step(0.01, n);                 one Adam step with the gradients divided by n
+window.tinyNet = function tinyNet(sizes, rand = Math.random, { leaky = false, scale = 1 } = {}) {
+  const g = () => { let u = 0; while (!u) u = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand()); }, z = (n) => new Float64Array(n);
+  const L = sizes.slice(1).map((n, l) => { const m = sizes[l]; return { n, m, w: z(n * m).map(() => g() * scale * Math.sqrt((leaky ? 2 : 1) / m)), b: z(n), gw: z(n * m), gb: z(n), mw: z(n * m), vw: z(n * m), mb: z(n), vb: z(n) }; });
+  let acts = [], t = 0; const last = L.length - 1;
+  return {
+    layers: L,
+    run(x) { acts = [x]; L.forEach((l, k) => { const a = acts[k], o = z(l.n); for (let i = 0; i < l.n; i++) { let s = l.b[i]; for (let j = 0; j < l.m; j++) s += l.w[i * l.m + j] * a[j]; o[i] = k === last ? s : leaky ? (s > 0 ? s : 0.1 * s) : Math.tanh(s); } acts.push(o); }); return acts[acts.length - 1]; },
+    back(d) { for (let k = last; k >= 0; k--) { const l = L[k], a = acts[k], o = acts[k + 1], e = z(l.m); for (let i = 0; i < l.n; i++) { const q = d[i] * (k === last ? 1 : leaky ? (o[i] > 0 ? 1 : 0.1) : 1 - o[i] * o[i]); l.gb[i] += q; for (let j = 0; j < l.m; j++) { l.gw[i * l.m + j] += q * a[j]; e[j] += q * l.w[i * l.m + j]; } } d = e; } return d; },
+    step(lr, n = 1, b1 = 0.9, b2 = 0.999) { t++; const c1 = 1 - b1 ** t, c2 = 1 - b2 ** t, up = (p, gr, m, v) => { for (let i = 0; i < p.length; i++) { const q = gr[i] / n; m[i] = b1 * m[i] + (1 - b1) * q; v[i] = b2 * v[i] + (1 - b2) * q * q; p[i] -= lr * m[i] / c1 / (Math.sqrt(v[i] / c2) + 1e-8); gr[i] = 0; } }; for (const l of L) { up(l.w, l.gw, l.mw, l.vw); up(l.b, l.gb, l.mb, l.vb); } },
+    clear() { for (const l of L) { l.gw.fill(0); l.gb.fill(0); } },
+  };
+};
+
+// ─── Word search ──────────────────────────────────────────────
+// TF-IDF with cosine similarity, small and exact. For the retrieval demos.
+//   const search = window.wordSearch(["first text", "second text"]);
+//   const scores = search("a question");        one number from 0 to 1 per text
+//   search.words("a question")                  the words that count, as a Set
+const STOP_WORDS = new Set("a an and are as at be by do does for from how i if in into is it its my no not of on or so that the their them they this to was we what when why will with you your can".split(" "));
+const stemWord = (w) => { w = w.toLowerCase().replace(/[^a-z0-9]/g, ""); return w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w; };
+window.wordSearch = function wordSearch(texts) {
+  const count = (t) => { const m = new Map(); for (const w of t.split(/\s+/)) { const s = stemWord(w); if (s.length > 1 && !STOP_WORDS.has(s)) m.set(s, (m.get(s) || 0) + 1); } return m; };
+  const T = texts.map(count), df = new Map(); T.forEach((m) => m.forEach((_, t) => df.set(t, (df.get(t) || 0) + 1)));
+  const idf = (t) => Math.log(1 + texts.length / (df.get(t) || 1)), size = (m) => Math.sqrt([...m].reduce((s, [t, c]) => s + (c * idf(t)) ** 2, 0)) || 1, N = T.map(size);
+  const search = (q) => { const m = count(q), n = size(m); return T.map((d, i) => [...m].reduce((s, [t, c]) => s + (d.has(t) ? c * d.get(t) * idf(t) ** 2 : 0), 0) / n / N[i]); };
+  search.words = (t) => new Set(count(t).keys()); search.stem = stemWord; return search;
+};
+window.rankOf = (scores) => scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a] || a - b);
