@@ -51,6 +51,10 @@ if (!existsSync(R(`demos/${slug}.jsx`))) {
   console.error(`! write demos/${slug}.jsx first — this script wires, it does not author`); process.exit(1);
 }
 
+if (!/^const GUIDE = \{/m.test(readFileSync(R(`demos/${slug}.jsx`), "utf8"))) {
+  console.error(`! demos/${slug}.jsx has no GUIDE (three experiments with checks, see CLAUDE.md or demos/kmeans.jsx)`); process.exit(1);
+}
+
 const done = [], skipped = [];
 
 // 1. the page, cloned from a sibling
@@ -125,3 +129,4 @@ else {
 
 console.log(`${slug}: wired [${done.join(", ") || "nothing new"}]${skipped.length ? `  already had [${skipped.join(", ")}]` : ""}`);
 console.log("  next: node scripts/gen-tag-slices.mjs && npm run build && node scripts/gen-sitemap.mjs && npm run build");
+console.log(`  then: npm run sweep -- --guides --only visualize/${slug}/   and   npm run thumbs -- ${slug}`);
