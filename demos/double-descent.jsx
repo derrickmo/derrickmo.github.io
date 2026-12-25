@@ -115,11 +115,12 @@ function DoubleDescentDemo() {
     const AX = (ratio) => aPad + (ratio / rMax) * (W - aPad - 20);
     const AY = (e) => aTop + (1 - Math.min(e, maxTest) / maxTest) * aH;
 
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("ERROR vs CAPACITY (P/N)  ·  median of 15 training sets", aPad, 22);
+    window.drawAxes(ctx, [aPad, aTop, W - 20, aTop + aH], { x: [0, rMax], y: [0, maxTest], xTicks: [1, 2, 3, 4], xLabel: "parameters per training point (P/N)", yLabel: "squared error, median of 15 training sets" });
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     // interpolation threshold
     ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(AX(1), aTop); ctx.lineTo(AX(1), aTop + aH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#fbbf24"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("interpolation P/N=1", AX(1) - 24, aTop - 4);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("one parameter per point", AX(1) + 8, aTop + 10);
 
     const plotCurve = (key, color, wdt) => {
       ctx.strokeStyle = color; ctx.lineWidth = wdt; ctx.beginPath();
@@ -133,12 +134,9 @@ function DoubleDescentDemo() {
     ctx.beginPath(); ctx.moveTo(AX(ratioSel), aTop); ctx.lineTo(AX(ratioSel), aTop + aH); ctx.stroke();
     ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace";
     ctx.font = "11px JetBrains Mono, monospace";
-    // axis labels
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
-    [0.5, 1, 2, 3, 4].forEach(t => { if (t <= rMax) { ctx.fillText(t.toFixed(1), AX(t) - 6, aTop + aH + 12); } });
 
     // ---- Panel B: the fit at the selected capacity ----
-    const bTop = aTop + aH + 40, bH = H - bTop - 24, bPad = 44;
+    const bTop = aTop + aH + 56, bH = H - bTop - 24, bPad = 44;
     const P = Math.max(2, Math.min(st.Pmax, Math.round(ratioSel * st.N)));
     const w = st.fit(P);
     const ys = st.Xte.map(x => st.pred(x, w));
@@ -258,12 +256,36 @@ function DoubleDescentDemo() {
   );
 
   return (
-    <DemoLayout title="Double Descent"
-      subtitle="Test error dips, spikes at the interpolation threshold, then dips again as capacity grows past it. Sweep capacity and watch the fit go wild at P/N=1, then turn up noise and ridge to see what drives and what cures the peak."
+    <DemoLayout
+      guide={GUIDE} title="Double Descent"
+      subtitle="Grow a model past the point where it fits the training data perfectly. Test error spikes, then comes back down."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: test error (violet) and training error (green) as the model grows. The dashed line marks one parameter per training point. Bottom: the actual fit at the size you picked. Blue dots are the training points and the dashed curve is the truth.",
+  tries: [
+    { ask: "Past the peak, make the model four times larger than the data. Better or worse?",
+      set: { "// CAPACITY P/N": 4 }, do: [], after: 500, check: ["TRAIN ERR @P/N < 0.01", "TEST ERR @P/N < 0.1"],
+      see: "Better than at the peak. It still passes through every point, but the curve between them is much calmer.",
+      why: "With spare parameters there are endless ways to hit every point. Least squares picks the one with the smallest weights, and that one is smooth." },
+    { ask: "Remove the label noise. Is there still a peak?",
+      set: { "// CAPACITY P/N": 1, "// LABEL NOISE": 0 }, do: [], after: 500, check: ["TEST ERR @P/N < 0.01"],
+      see: "It is gone. The only large error left is on the far left, where the model is too small.",
+      why: "The spike is the cost of forcing a model through noise when it has only one way to do it. With clean labels there is nothing harmful to memorize." },
+    { ask: "Bring the noise back and add a little ridge. What happens to the peak?",
+      set: { "// CAPACITY P/N": 1, "// RIDGE λ": 0.1 }, do: [], after: 500, check: ["PEAK TEST ERROR < 0.15"],
+      see: "It flattens into a gentle curve. Training error is no longer zero.",
+      why: "Ridge gives the model permission to miss the noisy points. Double descent is what you see when nothing is regularized." },
+  ],
+  math: [String.raw`\hat w=\Phi^\top(\Phi\Phi^\top)^{-1}y`, "Past the threshold, this is the interpolating solution with the smallest weights. That preference is what makes the second descent possible."],
+  trap: "Quoting double descent as proof that bigger is always better. In this figure the lowest test error of all belongs to a small model on the left.",
+  say: "Test error peaks where the model is just barely able to fit the training data, then falls again as it grows, because the minimum-norm solution gets smoother. The peak comes from label noise and mostly vanishes with regularization or early stopping.",
+};
 
 window.mountDemo(<DoubleDescentDemo />);

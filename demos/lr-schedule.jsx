@@ -51,12 +51,11 @@ function LRScheduleDemo() {
     // ── top panel: LR vs step ──────────────────────────────────
     const px0 = 44, px1 = 500, ty0 = 24, ty1 = 196;
     const sx = (t) => px0 + t / T * (px1 - px0);
-    const lyMax = 1.05;
+    const lyMax = Math.max(1, peak * 1.12);
     const ly = (v) => ty1 - Math.min(v, lyMax) / lyMax * (ty1 - ty0);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(px0, ty1); ctx.lineTo(px1, ty1); ctx.moveTo(px0, ty0); ctx.lineTo(px0, ty1); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
-    ctx.fillText("learning rate", px0, ty0 - 8);
+    window.drawAxes(ctx, [px0, ty0, px1, ty1], { x: [0, T], y: [0, lyMax], yLabel: "learning rate" });
+    if (lyMax > 2) { const Y = ly(2); ctx.strokeStyle = "rgba(248,113,113,0.6)"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(px0, Y); ctx.lineTo(px1, Y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#f87171"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "right"; ctx.fillText("unstable above 2", px1, Y - 4); }
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left";
     // ghosts
     for (const key of Object.keys(SCHEDULES)) {
       if (key === sched) continue;
@@ -75,12 +74,10 @@ function LRScheduleDemo() {
     ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2.4; ctx.stroke();
 
     // ── bottom panel: loss vs step (log) ───────────────────────
-    const by0 = 248, by1 = 416;
+    const by0 = 248, by1 = 404;
     const loss = simulate(fn, warmup, peak, mn);
-    const lgy = (v) => { const lg = Math.log10(v); return by1 - (lg + 3) / 6 * (by1 - by0); }; // 1e-3..1e3
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.beginPath(); ctx.moveTo(px0, by1); ctx.lineTo(px1, by1); ctx.moveTo(px0, by0); ctx.lineTo(px0, by1); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.fillText("loss (log scale)", px0, by0 - 8);
-    for (let p = -3; p <= 3; p += 1) { const Y = lgy(Math.pow(10, p)); ctx.strokeStyle = "rgba(96,165,250,0.07)"; ctx.beginPath(); ctx.moveTo(px0, Y); ctx.lineTo(px1, Y); ctx.stroke(); }
+    const lgy = (v) => { const lg = Math.log10(v); return by1 - (lg + 4) / 7 * (by1 - by0); }; // 1e-4..1e3
+    window.drawAxes(ctx, [px0, by0, px1, by1], { x: [0, T], y: [-4, 3], yTicks: [-4, -2, 0, 2], yFmt: (p) => "1e" + p, yLabel: "loss (log scale)", xLabel: "training step" });
     ctx.beginPath();
     for (let t = 0; t < T; t++) { const X = sx(t), Y = lgy(loss[t]); t === 0 ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); }
     ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 2; ctx.stroke();
@@ -171,12 +168,36 @@ function LRScheduleDemo() {
   );
 
   return (
-    <DemoLayout title="Learning-Rate Schedules"
+    <DemoLayout
+      guide={GUIDE} title="Learning-Rate Schedules"
       subtitle="Warmup, decay, and why the same optimizer converges or diverges depending on the curve you feed it."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/training-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the learning rate at each training step, with the other schedules as faint lines. Bottom: the loss from running noisy SGD with that exact schedule, on a log scale where each gridline is 100 times lower than the one above.",
+  tries: [
+    { ask: "Keep the learning rate constant at 0.6. Does the loss keep falling?",
+      set: { "// SCHEDULE": "Constant", "// PEAK LR": 0.6 }, after: 500,
+      see: "It drops fast and then rattles around the same level until the end, never settling.",
+      why: "Each step follows a noisy gradient. With a constant rate the noise is injected at full strength forever, so the loss has a floor that depends on the rate." },
+    { ask: "Now decay to zero with the same peak. How much lower does it end?",
+      set: { "// SCHEDULE": "Cosine+warmup", "// PEAK LR": 0.6 }, after: 500, check: ["FINAL LR = 0", "FINAL LOSS < 0.01"],
+      see: "The same start, then a clear drop over the last third as the rate falls.",
+      why: "Smaller steps average over more gradients, so the noise cancels and the weights settle into the minimum. Most of the final improvement in a training run comes from this last stretch." },
+    { ask: "Set a constant rate of 2.2. What does the loss do?",
+      set: { "// SCHEDULE": "Constant", "// PEAK LR": 2.2 }, after: 500, check: ["FINAL LOSS > 100"],
+      see: "It climbs to the top of the chart and stays there. The run has diverged.",
+      why: "The curvature here is 1, so anything above 2 / 1 makes each step overshoot by more than it corrects. The red line in the top panel marks that limit." },
+  ],
+  math: [String.raw`\eta_t=\eta_{\max}\,\tfrac12\Big(1+\cos\frac{\pi\,(t-t_w)}{T-t_w}\Big),\quad t\ge t_w`, "Cosine decay after a linear warmup of t_w steps. T is the total number of steps, so you must know the training length in advance."],
+  trap: "Tuning the peak rate with one schedule and then changing the number of steps. The schedule is a function of total steps, so a longer run is a different schedule, not the same one with more training.",
+  say: "Warm up so the first noisy gradients and unsettled Adam statistics do not wreck a fresh model, run hot in the middle to cover distance, then decay so the noise dies out and the weights settle. Linear warmup with cosine decay is the usual default for transformers.",
+};
 
 window.mountDemo(<LRScheduleDemo />);

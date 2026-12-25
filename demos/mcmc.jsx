@@ -16,9 +16,10 @@ const {
   Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 460;
+const W = 540, H = 520;
 const XMIN = -3.2, XMAX = 3.2, YMIN = -2.6, YMAX = 2.6;
-const GW = 110, GH = 92;          // heatmap resolution
+const BURN_IN = 200;
+const MAPH = 330, SHOWN = 800;     // map height, and how many steps the trace plot shows
 
 // unnormalized log-target densities
 function logTarget(target, x, y) {
@@ -33,6 +34,22 @@ function logTarget(target, x, y) {
   return Math.log(pp + 1e-300);
 }
 
+// How many independent draws the kept samples are worth: divide by the autocorrelation time, the
+// sum of the correlations at every lag until they fade into noise (Geyer's initial sequence).
+const essMemo = { key: null, value: "—" };
+function essOf(st) {
+  if (!st || st.total < BURN_IN + 200) return "—";
+  const key = st.seedKey + ":" + Math.floor(st.total / 160); if (essMemo.key === key) return essMemo.value;
+  const s = st.samples.filter((p) => p[2] > BURN_IN), n = s.length; let worst = n;
+  for (const d of [0, 1]) {
+    const m = s.reduce((a, p) => a + p[d], 0) / n, z = s.map((p) => p[d] - m), cov = (k) => { let t = 0; for (let i = k; i < n; i++) t += z[i] * z[i - k]; return t / n; };
+    const c0 = cov(0) || 1; let tau = -1;
+    for (let k = 0; k < n / 2; k += 2) { const pair = (cov(k) + cov(k + 1)) / c0; if (pair < 0.02) break; tau += 2 * pair; }
+    worst = Math.min(worst, n / Math.max(1, tau));
+  }
+  essMemo.key = key; return (essMemo.value = Math.max(1, Math.round(worst)));
+}
+
 function MCMCDemo() {
   const canvasRef = _useRef(null);
   const heatRef = _useRef(null);
@@ -45,44 +62,31 @@ function MCMCDemo() {
   const [seed, setSeed] = _useState(1);
   const [, setTick] = _useState(0);
   const sim = _useRef(null);
-  const BURN = 200;
+  const BURN = BURN_IN;
 
   function rng(s0) { let s = s0 >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
   function randn(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
   function buildHeat() {
-    let off = heatRef.current;
-    if (!off) { off = document.createElement("canvas"); off.width = GW; off.height = GH; heatRef.current = off; }
-    const hc = off.getContext("2d");
-    const img = hc.createImageData(GW, GH);
-    let mx = -Infinity;
-    const vals = new Float64Array(GW * GH);
-    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-      const x = XMIN + (i / (GW - 1)) * (XMAX - XMIN);
-      const y = YMAX - (j / (GH - 1)) * (YMAX - YMIN);
-      const lp = logTarget(target, x, y); vals[j * GW + i] = lp; if (lp > mx) mx = lp;
-    }
-    for (let k = 0; k < GW * GH; k++) {
-      const p = Math.exp(vals[k] - mx);   // 0..1
-      const t = Math.pow(p, 0.5);
-      // near-black -> violet
-      img.data[k * 4] = Math.round(20 + 148 * t);
-      img.data[k * 4 + 1] = Math.round(12 + 60 * t);
-      img.data[k * 4 + 2] = Math.round(28 + 219 * t);
-      img.data[k * 4 + 3] = 255;
-    }
-    hc.putImageData(img, 0, 0);
+    const s = dprRef.current, off = document.createElement("canvas"), w = W - 28, h = MAPH;
+    off.width = Math.round(w * s); off.height = Math.round(h * s);
+    const hc = off.getContext("2d"); hc.setTransform(s, 0, 0, s, 0, 0);
+    const lp = (px, py) => logTarget(target, XMIN + px / w * (XMAX - XMIN), YMAX - py / h * (YMAX - YMIN));
+    let mx = -Infinity; for (let y = 0; y <= h; y += 6) for (let x = 0; x <= w; x += 6) mx = Math.max(mx, lp(x, y));
+    window.paintSurface(hc, 0, 0, w, h, (px, py) => Math.sqrt(Math.min(1, Math.exp(lp(px, py) - mx))), { lines: 7 });
+    heatRef.current = off;
   }
 
   function reset() {
     const r = rng(seed * 1900937 + 17);
     // start at a random-ish point
     const x = (r() * 2 - 1) * 1.5, y = (r() * 2 - 1) * 1.2;
-    sim.current = { r, x, y, lp: logTarget(target, x, y), samples: [], trail: [], accepts: 0, total: 0 };
+    sim.current = { r, x, y, lp: logTarget(target, x, y), samples: [], trail: [], accepts: 0, total: 0, seedKey: target + seed + ":" + Math.random() };
     buildHeat();
     setTick(t => t + 1);
   }
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [target, seed]);
+  // A new step size starts a new chain, so the readouts always describe one setting.
+  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [target, seed, sigma]);
 
   function steps(n) {
     const st = sim.current; if (!st) return;
@@ -102,14 +106,14 @@ function MCMCDemo() {
   _useEffect(() => {
     let last = performance.now();
     const tick = (now) => {
-      if (running && now - last > 32) { last = now; steps(4); setTick(t => t + 1); }
+      if (running && now - last > 32) { last = now; steps(8); setTick(t => t + 1); }
       draw();
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
     /* eslint-disable-next-line */
-  }, [running, sigma, target, showBurn]);
+  }, [running, sigma, target, showBurn, seed]);
 
   function draw() {
     const cv = canvasRef.current; if (!cv) return;
@@ -119,7 +123,7 @@ function MCMCDemo() {
     const st = sim.current; if (!st) return;
 
     const padL = 14, padR = 14, padT = 30, padB = 16;
-    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const plotW = W - padL - padR, plotH = MAPH;
     const PX = (x) => padL + ((x - XMIN) / (XMAX - XMIN)) * plotW;
     const PY = (y) => padT + ((YMAX - y) / (YMAX - YMIN)) * plotH;
 
@@ -129,7 +133,7 @@ function MCMCDemo() {
       ctx.drawImage(heatRef.current, padL, padT, plotW, plotH);
     }
     ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("TARGET DENSITY (heatmap)  +  Metropolis chain samples", padL, 20);
+    ctx.fillText("TARGET DENSITY, BRIGHT = MORE LIKELY", padL, 20);
 
     // accumulated samples (cloud)
     for (let i = 0; i < st.samples.length; i++) {
@@ -146,6 +150,13 @@ function MCMCDemo() {
     // current point
     ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(PX(st.x), PY(st.y), 4.5, 0, 7); ctx.fill();
     ctx.strokeStyle = "#0b0f1a"; ctx.lineWidth = 1.2; ctx.stroke();
+
+    // trace plot: the first thing to look at when judging a chain
+    const tail = st.samples.slice(-SHOWN), from = Math.max(0, st.total - SHOWN);
+    const { sx, sy } = window.drawAxes(ctx, [padL + 24, padT + plotH + 34, W - padR, H - 32], { x: [from, from + SHOWN], y: [XMIN, XMAX], yTicks: [-2, 0, 2], xTicks: [from, from + SHOWN / 2, from + SHOWN], xLabel: "step", yLabel: "horizontal position at each step (trace plot)" });
+    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.2; ctx.beginPath();
+    tail.forEach((p, i) => { i ? ctx.lineTo(sx(p[2]), sy(p[0])) : ctx.moveTo(sx(p[2]), sy(p[0])); }); ctx.stroke();
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   }
 
   _useEffect(() => {
@@ -174,6 +185,7 @@ function MCMCDemo() {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="ACCEPTANCE RATE" value={st ? Math.round(accRate * 100) + "%" : "—"} accent="#a855f7" />
         <StatReadout label="KEPT SAMPLES" value={kept} accent="#34d399" />
+        <StatReadout label="WORTH INDEPENDENT" value={essOf(st)} accent="#fbbf24" />
       </div>
       <Legend items={[
         { color: "#a855f7", label: "target density" },
@@ -243,12 +255,36 @@ function MCMCDemo() {
   );
 
   return (
-    <DemoLayout title="MCMC (Metropolis-Hastings)"
-      subtitle="Sample a distribution you can only evaluate up to a constant by building a random walk that visits it in proportion to its density. Tune the proposal step to feel the mixing-vs-acceptance tradeoff, and switch targets to see where random-walk MCMC struggles."
+    <DemoLayout
+      guide={GUIDE} title="MCMC (Metropolis-Hastings)"
+      subtitle="Sample a distribution you cannot normalize by walking around in it. Tune the step size and watch the chain mix, crawl or get stuck."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the distribution to sample, seen from above, brighter where it is more likely. The green dot is the chain and white dots are the samples it keeps. Bottom: the trace plot, the horizontal position at every step. A healthy trace looks like dense noise across the full height.",
+  tries: [
+    { ask: "Use tiny steps of 0.05. Acceptance goes up. Is that good?",
+      set: { "// PROPOSAL STEP  sigma": 0.05 }, do: ["RESTART", "RESUME"], after: 4500, check: ["ACCEPTANCE RATE > 85%"],
+      see: "No. Over 90% of steps are accepted, yet the chain wanders slowly inside one blob and never sees the other. The trace drifts like a snake.",
+      why: "Nearly every tiny step is accepted because it changes almost nothing. Neighboring samples are near copies, so thousands of them are worth only a handful." },
+    { ask: "Now 1.2. More rejections. Is that bad?",
+      set: { "// PROPOSAL STEP  sigma": 1.2 }, do: ["RESTART", "RESUME"], after: 4500, check: ["ACCEPTANCE RATE < 50%"],
+      see: "It is much better. Most proposals are refused, but the chain keeps jumping between the two blobs, and the same number of steps is worth many more independent samples.",
+      why: "A rejected proposal costs one step. An accepted long jump buys a nearly independent sample. In a few dimensions, accepting a quarter to a half of the proposals usually works best." },
+    { ask: "Try the curved ridge with the same large step.",
+      set: { "// TARGET": "Banana", "// PROPOSAL STEP  sigma": 1.2 }, do: ["RESTART", "RESUME"], after: 4500, check: ["ACCEPTANCE RATE < 45%"],
+      see: "It works, but slowly. The trace shows flat stretches, where the chain sits still because every proposal falls off the ridge.",
+      why: "The ridge is long in one direction and thin in the other, so no single step size fits both. Hamiltonian Monte Carlo uses the gradient to follow the curve." },
+  ],
+  math: [String.raw`\text{accept with probability }\min\!\Big(1,\ \frac{p(x')}{p(x)}\Big)`, "Only a ratio appears, so the normalizing constant cancels. That is why MCMC works on posteriors you cannot normalize."],
+  trap: "Judging a chain by its acceptance rate, or trusting a single chain that looks settled. A chain stuck in one blob looks perfectly healthy. Run several from different starts and compare them.",
+  say: "MCMC draws dependent samples whose long-run frequencies match the target. I run several chains, discard the warm-up, then check the trace plots, R-hat close to 1 and the effective sample size before I trust any estimate.",
+};
 
 window.mountDemo(<MCMCDemo />);

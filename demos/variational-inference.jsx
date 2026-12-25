@@ -45,17 +45,6 @@ const TARGETS = {
   },
 };
 
-const RAMP = [
-  { t: 0, c: [8, 14, 30] }, { t: 0.4, c: [30, 58, 138] },
-  { t: 0.72, c: [59, 130, 246] }, { t: 1, c: [168, 85, 247] },
-];
-function rampColor(t) {
-  t = Math.max(0, Math.min(1, t));
-  for (let i = 1; i < RAMP.length; i++) {
-    if (t <= RAMP[i].t) { const a = RAMP[i - 1], b = RAMP[i], f = (t - a.t) / (b.t - a.t); const m = j => Math.round(a.c[j] + (b.c[j] - a.c[j]) * f); return `rgb(${m(0)},${m(1)},${m(2)})`; }
-  }
-  return "rgb(168,85,247)";
-}
 function eigSym(a, b, c) {
   const tr = a + c, disc = Math.sqrt(((a - c) / 2) ** 2 + b * b);
   const l1 = tr / 2 + disc, l2 = tr / 2 - disc;
@@ -95,12 +84,11 @@ function VariationalInferenceDemo() {
   function buildBg() {
     const T = TARGETS[target], d = T.domain;
     let lo = Infinity, hi = -Infinity;
-    const grid = [];
-    for (let py = 0; py < H; py += 5) { const row = []; for (let px = 0; px < W; px += 5) { const x = d.xmin + (px / W) * (d.xmax - d.xmin), y = d.ymin + (1 - py / H) * (d.ymax - d.ymin); const v = T.logp(x, y); row.push(v); lo = Math.min(lo, v); hi = Math.max(hi, v); } grid.push(row); }
+    for (let py = 0; py < H; py += 5) { for (let px = 0; px < W; px += 5) { const x = d.xmin + (px / W) * (d.xmax - d.xmin), y = d.ymin + (1 - py / H) * (d.ymax - d.ymin); const v = T.logp(x, y); lo = Math.min(lo, v); hi = Math.max(hi, v); } }
     const dpr = dprRef.current, bg = document.createElement("canvas"); bg.width = W * dpr; bg.height = H * dpr;
     const ctx = bg.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const span = hi - lo || 1; let ri = 0;
-    for (let py = 0; py < H; py += 5) { let ci = 0; for (let px = 0; px < W; px += 5) { ctx.fillStyle = rampColor((grid[ri][ci] - lo) / span); ctx.fillRect(px, py, 5, 5); ci++; } ri++; }
+    const span = hi - lo || 1;
+    window.paintSurface(ctx, 0, 0, W, H, (px, py) => (T.logp(d.xmin + (px / W) * (d.xmax - d.xmin), d.ymin + (1 - py / H) * (d.ymax - d.ymin)) - lo) / span);
     bgRef.current = bg;
   }
 
@@ -228,7 +216,7 @@ function VariationalInferenceDemo() {
       <StatReadout label="STATUS" value={status} accent={status === "CONVERGED" ? "#34d399" : "var(--blue-lt)"} />
       <Legend items={[
         { color: Q_COL, label: "q (approximation)" },
-        { color: "#a855f7", label: "TARGET HIGH-DENSITY" },
+        { color: window.SURFACE.high, label: "TARGET HIGH-DENSITY" },
         { color: "#fbbf24", label: "ELBO" },
       ]} />
     </ControlGroup>

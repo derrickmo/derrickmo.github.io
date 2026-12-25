@@ -5,7 +5,7 @@
 const { useRef: __useRef, useEffect: __useEffect } = React;
 const {
   HudBrackets, GridOverlay, GlowBlob,
-  Section, Container, TopNav, Footer, MonoLabel, useIsMobile,
+  Section, Container, TopNav, Footer, MonoLabel,
   Connections,
 } = window;
 
@@ -221,12 +221,306 @@ function __useFigureZoom(stageRef) {
   const toggle = () => setZoom((z) => { try { localStorage.setItem(KEY, z ? "0" : "1"); } catch (e) {} return !z; });
   return { small, zoomed: small && zoom, toggle };
 }
-const __ZOOM_CSS = "[data-dm-stage][data-dm-zoomed] canvas{width:var(--dm-w)!important;max-width:none!important;"
-  + "touch-action:pan-x pan-y!important}[data-dm-stage][data-dm-zoomed]>*{flex:0 0 auto}";
+// The page around a demo. Media queries rather than useIsMobile(), so a phone never paints the
+// desktop arrangement first, and so the canvas keeps the same place in the tree at every width.
+//
+// Wide screens: figure on the left with its readouts, legend and reading note under it; controls
+// and the TRY THIS card on the right, so one screen holds the whole loop of change, look, explain.
+// Phones: one column, with the figure and its readouts pinned under the nav while the controls
+// scroll. Without the pin the figure was off the screen by the time a slider was under your thumb.
+const __DEMO_CSS = "[data-dm-stage][data-dm-zoomed] canvas{width:var(--dm-w)!important;max-width:none!important;"
+  + "touch-action:pan-x pan-y!important}[data-dm-stage][data-dm-zoomed]>*{flex:0 0 auto}"
+  + "[data-dm-demo]{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px 24px;align-items:start;margin-top:22px}"
+  + "[data-dm-left],[data-dm-right]{display:flex;flex-direction:column;gap:14px;min-width:0}"
+  + "[data-dm-left]{position:sticky;top:84px}"
+  + "[data-dm-stage]{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:8px;background:#070b1a;"
+  + "padding:16px;color-scheme:dark;display:flex;align-items:center;justify-content:center;min-height:300px}"
+  + "[data-dm-stage][data-dm-zoomed]{overflow-x:auto;justify-content:flex-start}"
+  + "[data-dm-readouts]{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:10px}"
+  + "[data-dm-readouts] [data-dm-stat]{padding:10px 12px!important;min-width:0}"
+  + "[data-dm-readouts] [data-dm-stat]>span{overflow-wrap:anywhere}"
+  + "[data-dm-readouts] [data-dm-stat]>span:last-child{font-size:19px!important;line-height:1.1!important}"
+  + "@media (max-width:760px){"
+  + "[data-dm-demo]{display:flex;flex-direction:column;align-items:stretch;gap:14px;margin-top:16px}"
+  + "[data-dm-left],[data-dm-right]{display:contents}"
+  + "[data-dm-stage]{padding:10px;min-height:0}"
+  + "[data-dm-figure][data-dm-pin]{position:sticky;top:58px;z-index:20;background:var(--bg-deep);margin:0 -20px;padding:8px 20px 10px;box-shadow:0 12px 18px -10px rgba(2,6,23,0.9)}"
+  // One row that scrolls sideways: a second row of tiles would push the controls off the screen.
+  + "[data-dm-readouts]{display:flex;overflow-x:auto;gap:6px;margin-top:8px;scrollbar-width:thin}"
+  + "[data-dm-readouts] [data-dm-stat]{flex:1 0 auto;max-width:200px;padding:7px 10px!important}"
+  + "[data-dm-readouts] [data-dm-stat]>span:last-child{font-size:15px!important}"
+  + "[data-dm-legend]{order:2}[data-dm-panel]{order:3}[data-dm-try]{order:4}[data-dm-read]{order:5}}";
 
-function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concepts, relatedConcepts, lessonHref, repoHref, tone = "blue", backHref, backLabel = "VISUALIZE" }) {
+// Pin the figure on a phone only while it leaves room to work in: a tall figure pinned to the
+// top would cover the controls it is meant to stay next to.
+function __usePin(ref) {
+  const [pin, setPin] = _useState(false);
+  _useEffect(() => {
+    const el = ref.current; if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setPin(window.innerWidth <= 760 && el.offsetHeight <= window.innerHeight * 0.52);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el); window.addEventListener("resize", measure);
+    return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  return pin;
+}
+
+// Demos hand over one column of controls with their readouts and legend at the bottom of it, the
+// furthest point on the page from the figure they describe. This pulls the readouts, the legend
+// and any plain note out of that column so the layout can put them under the figure. It goes by
+// what an element IS, so no demo needs to change; anything it does not recognise stays put.
+function __splitControls(controls) {
+  const stats = [], legends = [], notes = [], C = React.Children;
+  const inline = { b: 1, i: 1, em: 1, strong: 1, code: 1, span: 1, br: 1, sub: 1, sup: 1 };
+  const textOnly = (n) => typeof n === "string" || typeof n === "number"
+    || (React.isValidElement(n) && (n.type === "span" || n.type in inline) && !n.props.onClick && C.toArray(n.props.children).every(textOnly));
+  const group = (n) => React.isValidElement(n) && (n.type === "div" || n.type === React.Fragment);
+  const moves = (n) => n.type === window.StatReadout || n.type === window.Legend
+    || (group(n) && C.count(n.props.children) > 0 && C.toArray(n.props.children).length > 0 && C.toArray(n.props.children).every((k) => React.isValidElement(k) && moves(k)));
+  const take = (n, key) => {
+    const c = React.cloneElement(n, { key });
+    if (n.type === window.StatReadout) stats.push(c);
+    else if (n.type === window.Legend) legends.push(c);
+    else C.toArray(n.props.children).forEach((k, i) => take(k, key + "/" + (k.key || i)));
+  };
+  const walk = (kids, at) => C.toArray(kids).filter((n) => {
+    if (!React.isValidElement(n)) return true;
+    const key = at + (n.key || "");
+    if (moves(n)) { take(n, key); return false; }
+    if ((n.type === "div" || n.type === "p") && C.toArray(n.props.children).length && C.toArray(n.props.children).every(textOnly)) { notes.push(React.cloneElement(n, { key })); return false; }
+    return true;
+  });
+  const wrap = (n) => {
+    if (!React.isValidElement(n)) return n;
+    if (n.type === React.Fragment || n.type === window.ControlGroup) {
+      const kids = C.toArray(n.props.children).map((k) => (React.isValidElement(k) && (k.type === window.ControlGroup || k.type === React.Fragment) ? React.cloneElement(wrap(k), { key: k.key }) : k));
+      return React.createElement(n.type, null, walk(kids, n.type === React.Fragment ? "f" : "c"));
+    }
+    return n;
+  };
+  return { panel: wrap(controls), stats, legends, notes };
+}
+
+// ─── Setting a demo to a given state ──────────────────────────
+const __norm = (s) => String(s || "").replace(/^[\s/]+/, "").replace(/\s+/g, " ").trim().toLowerCase();
+const __slugOf = (s) => __norm(s).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const __pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const __settings = () => [...(window.__dmControls || new Map()).values()].filter((c) => c.kind !== "button" && c.label);
+const __button = (label) => [...(window.__dmControls || new Map()).values()].find((c) => c.kind === "button" && __norm(c.label) === __norm(label));
+const __STOP = /^\W*(pause|stop)\b/i;
+let __runId = 0;   // starting a second set-up abandons the first one part way
+
+function __setOne(label, value) {
+  const c = __settings().find((x) => __norm(x.label) === __norm(label) || __slugOf(x.label) === label);
+  if (!c) return false;
+  let v = value;
+  if (c.kind === "choice") {
+    const o = c.options.find((x) => x.value === value || String(x.value) === String(value) || __norm(x.label) === __norm(value));
+    if (!o) return false;
+    v = o.value;
+  } else if (c.kind === "slider") {
+    v = Math.min(c.max, Math.max(c.min, Number(value)));
+    if (!isFinite(v)) return false;
+  } else if (c.kind === "toggle") v = value === true || value === "1" || value === 1;
+  if (c.value !== v) c.set(v);
+  return true;
+}
+
+// set: { "CONTROL LABEL": value }.  steps: a string presses the button with that label, a number
+// waits that many ms, [x, y] clicks the figure at that fraction of its width and height.
+// Returns the names it could not find, which the sweep's --guides pass treats as a failure.
+async function __applySetup({ set = {}, steps = [] }, root, fresh = true) {
+  const id = ++__runId, missing = [];
+  const stop = [...(window.__dmControls || new Map()).values()].find((c) => c.kind === "button" && !c.disabled && __STOP.test(c.label));
+  if (stop && fresh) { stop.press(); await __pause(60); }
+  // Everything back to its starting value first, then the settings asked for, in that order: in some
+  // demos one setting picks a sensible default for another (a surface and its learning rate).
+  // One at a time with a render between, because each setter closes over the state it was made with
+  // and some demos rebuild their data when a setting changes.
+  const jobs = (fresh ? __settings().map((c) => [c.label, c.start, false]) : []).concat(Object.entries(set).map(([k, v]) => [k, v, true]));
+  for (const [label, v, asked] of jobs) {
+    const c = __settings().find((x) => __norm(x.label) === __norm(label));
+    if (c && c.value === v) continue;
+    if (__setOne(label, v)) await __pause(30); else if (asked) missing.push(label);
+    if (id !== __runId) return missing;
+  }
+  for (const s of steps) {
+    if (typeof s === "number") await __pause(s);
+    else if (Array.isArray(s)) {
+      const cv = root && root.querySelectorAll("canvas")[s[2] || 0];
+      if (!cv) { missing.push("canvas"); continue; }
+      const r = cv.getBoundingClientRect();
+      const o = { bubbles: true, cancelable: true, clientX: r.left + s[0] * r.width, clientY: r.top + s[1] * r.height, pointerType: "mouse", isPrimary: true, button: 0, buttons: 1, pointerId: 1 };
+      cv.dispatchEvent(new PointerEvent("pointerdown", o)); cv.dispatchEvent(new MouseEvent("mousedown", o));
+      cv.dispatchEvent(new PointerEvent("pointerup", { ...o, buttons: 0 })); cv.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
+      cv.dispatchEvent(new MouseEvent("click", { ...o, buttons: 0 }));
+      await __pause(40);
+    } else {
+      let b = null;
+      for (let t = 0; t < 30 && !(b && !b.disabled); t++) { b = __button(s); if (!b || b.disabled) await __pause(60); if (id !== __runId) return missing; }
+      if (!b || b.disabled) missing.push(s); else { b.press(); await __pause(40); }
+    }
+    if (id !== __runId) return missing;
+  }
+  return missing;
+}
+// Does an experiment do what its answer says? A check is "READOUT LABEL op value", where op is
+// one of < > <= >= = has, compared with the first number in the readout (has compares text).
+// Only the sweep's --guides pass calls this; it is what keeps the prose honest when a demo changes.
+window.__dmCheck = (check, stats) => {
+  for (const c of [].concat(check || [])) {
+    const m = /^(.+?) (<=|>=|<|>|=|has) (.+)$/.exec(c); if (!m) return { ok: false, why: "cannot read check: " + c };
+    const row = stats.find((s) => __norm(s.slice(0, s.indexOf(": "))) === __norm(m[1]));
+    if (!row) return { ok: false, why: "no readout " + m[1] };
+    const text = row.slice(row.indexOf(": ") + 2), num = parseFloat((text.replace(/,/g, "").match(/-?\d*\.?\d+(e[-+]?\d+)?/i) || [])[0]), v = parseFloat(m[3]);
+    const ok = m[2] === "has" ? text.toLowerCase().includes(m[3].toLowerCase()) : m[2] === "<" ? num < v : m[2] === ">" ? num > v : m[2] === "<=" ? num <= v : m[2] === ">=" ? num >= v : num === v;
+    if (!ok) return { ok: false, why: c + " but it reads " + text };
+  }
+  return { ok: true };
+};
+window.__dmApplySetup = (item) => __applySetup(item, document.querySelector("[data-dm-stage]"));
+
+// #set=clusters-k:6,initialization:random  -  only what differs from the starting settings.
+const __changed = () => __settings().filter((c) => c.value !== c.start && c.kind !== "text");
+function __linkToHere() {
+  const q = __changed().map((c) => __slugOf(c.label) + ":" + encodeURIComponent(c.kind === "toggle" ? (c.value ? 1 : 0) : String(c.value))).join(",");
+  return location.origin + location.pathname + (q ? "#set=" + q : "");
+}
+function __applyHash() {
+  const m = /^#set=(.+)$/.exec(location.hash); if (!m) return;
+  const set = {};
+  for (const part of m[1].split(",")) { const i = part.indexOf(":"); if (i > 0) { const c = __settings().find((x) => __slugOf(x.label) === part.slice(0, i)); if (c) set[c.label] = decodeURIComponent(part.slice(i + 1)); } }
+  __applySetup({ set }, null, false);
+}
+
+const __smallBtn = { padding: "8px 10px", borderRadius: 4, border: "1px solid var(--border)", background: "transparent", color: "var(--muted)", cursor: "pointer", flex: "1 1 auto", fontSize: 10 };
+function __PanelTools({ fig }) {
+  const [note, setNote] = _useState("");
+  const say = (s) => { setNote(s); setTimeout(() => setNote(""), 1800); };
+  const copy = () => {
+    const url = __linkToHere();
+    const done = () => say("LINK COPIED"), fail = () => say("COPY FAILED");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fail); else fail();
+  };
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+      {fig.small && (
+        <button type="button" data-dm-help="" onClick={fig.toggle} aria-pressed={fig.zoomed} className="t-mono-s" style={{ ...__smallBtn, flex: "1 1 100%" }}
+          title="Show the figure at its full size and scroll it sideways">{fig.zoomed ? "FIT FIGURE TO SCREEN" : "ENLARGE FIGURE"}</button>
+      )}
+      <button type="button" data-dm-help="" className="t-mono-s" style={__smallBtn} onClick={() => { __applySetup({}, null); say("SETTINGS RESET"); }}
+        title="Put every control back to the value it had when the page opened">RESET SETTINGS</button>
+      <button type="button" data-dm-help="" className="t-mono-s" style={__smallBtn} onClick={copy}
+        title="Copy a link that opens this demo with these settings">{note || "COPY LINK"}</button>
+      <span className="sr-only" role="status">{note}</span>
+    </div>
+  );
+}
+
+// ─── Try this ─────────────────────────────────────────────────
+// Two or three experiments per demo. The question comes first and the answer stays closed until
+// it is asked for: a reader who commits to a prediction learns from being wrong, and one who is
+// told the result just nods. SET IT UP does the clicking, so the reader watches the figure
+// instead of hunting for a slider. The settings are printed too, to be done by hand.
+function __TryThis({ tries, accent, stageRef }) {
+  const [i, setI] = _useState(0);
+  const [open, setOpen] = _useState(false);
+  const [ran, setRan] = _useState(false);
+  const t = tries[i];
+  const go = (k) => { setI(k); setOpen(false); setRan(false); };
+  const show = (v) => (v === true ? "on" : v === false ? "off" : String(v));
+  const setup = Object.entries(t.set || {}).map(([k, v]) => k.replace(/^[\s/]+/, "") + ": " + show(v))
+    .concat((t.do || []).filter((s) => typeof s !== "number").map((s) => (Array.isArray(s) ? "click the figure" : "press " + s)))
+    .filter((s, k, a) => a.indexOf(s) === k).join(" · ");
+  const run = () => {
+    setRan(true);
+    const st = stageRef.current;
+    if (st) {
+      const r = st.getBoundingClientRect(), pinned = st.closest("[data-dm-pin]");
+      if (!pinned && (r.top < 60 || r.bottom > window.innerHeight + r.height * 0.45)) window.scrollTo({ top: window.scrollY + r.top - 90, behavior: "smooth" });
+    }
+    __applySetup({ set: t.set, steps: t.do }, st);
+  };
+  const btn = (primary) => ({ padding: "10px 12px", borderRadius: 4, cursor: "pointer", flex: "1 1 auto",
+    border: `1px solid ${primary ? accent : "var(--border)"}`, background: primary ? "rgba(59,130,246,0.16)" : "transparent", color: primary ? "var(--white)" : "var(--muted)" });
+  return (
+    <div data-dm-try="" role="region" aria-label="Guided experiments" style={{ border: `1px solid ${accent}`, borderRadius: 8, background: "rgba(13, 24, 52, 0.4)", padding: "16px 18px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <MonoLabel color={accent}>// TRY THIS</MonoLabel>
+        <div role="group" aria-label="Choose an experiment" style={{ display: "flex", gap: 6 }}>
+          {tries.map((_, k) => (
+            <button key={k} type="button" aria-pressed={k === i} aria-label={`Experiment ${k + 1}`} onClick={() => go(k)} className="t-mono-s"
+              style={{ width: 28, height: 28, borderRadius: 4, cursor: "pointer", border: `1px solid ${k === i ? accent : "var(--border)"}`, background: k === i ? "rgba(59,130,246,0.16)" : "transparent", color: k === i ? "var(--white)" : "var(--muted)" }}>{k + 1}</button>
+          ))}
+        </div>
+      </div>
+      <p className="t-body" style={{ margin: "12px 0 0", color: "var(--white)", fontSize: 15, lineHeight: 1.5 }}>{t.ask}</p>
+      {setup && <p style={{ margin: "8px 0 0", color: "var(--muted)", fontFamily: "var(--f-mono)", fontSize: 11, lineHeight: 1.6 }}>{setup}</p>}
+      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <button type="button" data-dm-setup="" className="t-mono-s" onClick={run} style={btn(!ran)}>{ran ? "RUN IT AGAIN" : "SET IT UP"}</button>
+        <button type="button" className="t-mono-s" aria-expanded={open} onClick={() => setOpen((v) => !v)} style={btn(ran && !open)}>{open ? "HIDE ANSWER" : "SHOW ANSWER"}</button>
+      </div>
+      {open && (
+        <div className="t-body" style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)", fontSize: 14, lineHeight: 1.55, color: "var(--white)" }}>
+          <p style={{ margin: 0 }}>{t.see}</p>
+          <p style={{ margin: "8px 0 0", color: "var(--muted)" }}>{t.why}</p>
+        </div>
+      )}
+      <span className="sr-only" role="status">{ran ? "Set up. Watch the figure and its readouts." : ""}</span>
+    </div>
+  );
+}
+
+// ─── The short version ────────────────────────────────────────
+// Formula, the mistake people make, and the answer to give out loud.
+function __GuideNotes({ guide, accent }) {
+  const card = (title, body, color) => (
+    <div style={{ borderLeft: `2px solid ${color}`, padding: "2px 0 2px 16px" }}>
+      <MonoLabel color={color}>{title}</MonoLabel>
+      <div className="t-body" style={{ marginTop: 8, color: "var(--white)", opacity: 0.88, fontSize: 15, lineHeight: 1.6 }}>{body}</div>
+    </div>
+  );
+  return (
+    <div style={{ marginTop: 30, paddingTop: 26, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 22 }}>
+      {guide.math && (
+        <div>
+          <MonoLabel color={accent}>// THE FORMULA</MonoLabel>
+          <div style={{ overflowX: "auto", overflowY: "hidden", padding: "2px 0" }}>{window.TeX && React.createElement(window.TeX, { display: true }, guide.math[0])}</div>
+          <p className="t-body" style={{ margin: 0, color: "var(--muted)", fontSize: 15, lineHeight: 1.6 }}>{guide.math[1]}</p>
+        </div>
+      )}
+      {guide.trap && card("// COMMON MISTAKE", guide.trap, "#fbbf24")}
+      {guide.say && card("// SAY IT IN AN INTERVIEW", guide.say, "#34d399")}
+    </div>
+  );
+}
+
+// The demos on either side of this one in its hub category.
+function __Neighbours({ slug, accent }) {
+  const reg = window.PLAY_DEMOS || {}, cats = reg.categories || [];
+  const cat = cats.find((c) => (c.slugs || []).includes(slug));
+  if (!cat || cat.slugs.length < 2) return null;
+  const k = cat.slugs.indexOf(slug), n = cat.slugs.length, find = (s) => (reg.demos || []).find((d) => d.slug === s);
+  const prev = find(cat.slugs[(k + n - 1) % n]), next = find(cat.slugs[(k + 1) % n]);
+  const link = (d, label, right) => d && (
+    <a href={`${_BASE}visualize/${d.slug}/`} style={{ flex: "1 1 220px", minWidth: 0, textDecoration: "none", border: "1px solid var(--border)", borderRadius: 6, padding: "14px 16px", textAlign: right ? "right" : "left", background: "rgba(13,24,52,0.4)" }}>
+      <span className="t-mono-s" style={{ color: accent, fontSize: 10 }}>{label}</span>
+      <span className="t-body" style={{ display: "block", marginTop: 5, color: "var(--white)", fontSize: 16 }}>{d.title}</span>
+    </a>
+  );
+  return (
+    <nav aria-label="More demos in this category" style={{ marginTop: 30, paddingTop: 26, borderTop: "1px solid var(--border)" }}>
+      <MonoLabel color={accent}>// MORE IN {String(cat.name || "").toUpperCase()}</MonoLabel>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 14 }}>
+        {n > 2 && link(prev, "← PREVIOUS", false)}
+        {link(next, "NEXT →", true)}
+      </div>
+    </nav>
+  );
+}
+
+function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concepts, relatedConcepts, lessonHref, repoHref, guide, tone = "blue", backHref, backLabel = "VISUALIZE" }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
-  const mobile = useIsMobile();
   const _backHref = backHref || `${_BASE}visualize/`;
   // Auto-derive concept ids from the page slug if the caller didn't pass any.
   // Demos set window.__DM_DEMO_SLUG so the side-table can find their entry.
@@ -262,6 +556,11 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
   __useEffect(() => { __labelCanvases(_stageRef.current, title); });
   __useEffect(() => { __wireCanvasKeys(_stageRef.current, stage); });
   const _fig = __useFigureZoom(_stageRef);
+  const _figRef = __useRef(null);
+  const _pin = __usePin(_figRef);
+  const _split = __splitControls(controls);
+  window.__dmGuide = guide || null;
+  __useEffect(() => { const id = setTimeout(__applyHash, 60); return () => clearTimeout(id); }, []);
 
   // A11Y-0001 part 2 -- narrate the demo's live state.
   //
@@ -292,13 +591,13 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
     <>
       <TopNav />
       <main id="main" tabIndex={-1}>
-      <Section id="top" padded={false} style={{ paddingTop: 132, paddingBottom: 48, position: "relative", overflow: "hidden" }}>
+      <Section id="top" padded={false} style={{ paddingTop: 98, paddingBottom: 48, position: "relative", overflow: "clip" }}>
         <GridOverlay mode="dark" spacing={80} opacity={0.35} />
         <GlowBlob color={tone} size={460} x={"80%"} y={"-10%"} opacity={0.18} />
         <HudBrackets mode="dark" inset={28} size={28} />
         <Container>
           {/* breadcrumb */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
             <a href={_backHref} className="t-mono-s" style={{ color: "var(--muted)", textDecoration: "none" }}>← {backLabel}</a>
             <span className="t-mono-s" style={{ color: "var(--dim)" }}>/</span>
             <MonoLabel color={accent}>{_topic}</MonoLabel>
@@ -306,42 +605,46 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
 
           <h1 style={{
             fontFamily: "var(--f-display)", fontWeight: 700,
-            fontSize: "clamp(36px, 4.5vw, 60px)", letterSpacing: "-0.025em",
-            lineHeight: 1.0, margin: 0, color: "var(--white)",
+            fontSize: "clamp(30px, 3.4vw, 46px)", letterSpacing: "-0.025em",
+            lineHeight: 1.05, margin: 0, color: "var(--white)",
           }}>{title}</h1>
           {subtitle && (
-            <div className="t-body" style={{ color: "var(--muted)", maxWidth: 680, fontSize: 17, lineHeight: 1.55, marginTop: 14 }}>
+            <div className="t-body" style={{ color: "var(--muted)", maxWidth: 860, fontSize: 16, lineHeight: 1.5, marginTop: 10 }}>
               {subtitle}
             </div>
           )}
 
-          {/* stage | controls */}
-          <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "minmax(0, 1fr) 300px", gap: 24, marginTop: 36, alignItems: "start" }}>
-            <div style={{ minWidth: 0 }}>
-              <style>{__ZOOM_CSS}</style>
-              {_fig.small && (
-                <button type="button" data-dm-help="" onClick={_fig.toggle} aria-pressed={_fig.zoomed} className="t-mono-s" style={{
-                  display: "block", marginLeft: "auto", marginBottom: 8, padding: "9px 14px", borderRadius: 4, cursor: "pointer",
-                  border: "1px solid var(--border)", background: "rgba(13,24,52,0.4)", color: accent,
-                }}>{_fig.zoomed ? "FIT TO SCREEN" : "ENLARGE FIGURE"}</button>
-              )}
-              <div ref={_stageRef} data-dm-stage="" data-dm-zoomed={_fig.zoomed ? "" : undefined} role="group" aria-label={`${title}, interactive visualization`} style={{
-                position: "relative", overflowX: _fig.zoomed ? "auto" : "hidden", overflowY: "hidden",
-                border: "1px solid var(--border)", borderRadius: 8,
-                background: "rgba(5, 8, 22, 0.6)", padding: 16, colorScheme: "dark",
-                display: "flex", alignItems: "center", justifyContent: _fig.zoomed ? "flex-start" : "center", minHeight: 360,
-              }}>
-                <HudBrackets mode="dark" inset={8} size={18} />
-                {stage}
+          <style>{__DEMO_CSS}</style>
+          <div ref={_statsRef} data-dm-demo="">
+            <div data-dm-left="">
+              <div ref={_figRef} data-dm-figure="" data-dm-pin={_pin ? "" : undefined}>
+                <div ref={_stageRef} data-dm-stage="" data-dm-zoomed={_fig.zoomed ? "" : undefined} role="group" aria-label={`${title}, interactive visualization`}>
+                  <HudBrackets mode="dark" inset={8} size={18} />
+                  {stage}
+                </div>
+                {_split.stats.length > 0 && <div data-dm-readouts="">{_split.stats}</div>}
               </div>
+              {(_split.legends.length > 0 || _split.notes.length > 0) && (
+                <div data-dm-legend="" style={{ display: "flex", flexDirection: "column", gap: 8 }}>{_split.legends}{_split.notes}</div>
+              )}
+              {guide && guide.read && (
+                <div data-dm-read="" style={{ borderLeft: `2px solid ${accent}`, padding: "2px 0 2px 14px" }}>
+                  <MonoLabel color={accent}>// HOW TO READ IT</MonoLabel>
+                  <p className="t-body" style={{ margin: "6px 0 0", color: "var(--white)", opacity: 0.88, fontSize: 15, lineHeight: 1.6, maxWidth: 760 }}>{guide.read}</p>
+                </div>
+              )}
             </div>
-            <div ref={_statsRef} style={{
-              border: "1px solid var(--border)", borderRadius: 8,
-              background: "rgba(13, 24, 52, 0.4)", padding: "20px 18px", colorScheme: "dark",
-            }}>
-              {controls}
-              <div ref={_liveRef} className="sr-only" role="status" aria-live="polite" aria-atomic="true" />
+            <div data-dm-right="">
+              <div data-dm-panel="" style={{
+                border: "1px solid var(--border)", borderRadius: 8,
+                background: "rgba(13, 24, 52, 0.4)", padding: "18px 18px 16px", colorScheme: "dark",
+              }}>
+                {_split.panel}
+                <__PanelTools fig={_fig} />
+              </div>
+              {guide && guide.tries && guide.tries.length > 0 && <__TryThis tries={guide.tries} accent={accent} stageRef={_stageRef} />}
             </div>
+            <div ref={_liveRef} className="sr-only" role="status" aria-live="polite" aria-atomic="true" />
           </div>
         </Container>
       </Section>
@@ -354,6 +657,7 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
             <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
               {explainer}
             </div>
+            {guide && (guide.math || guide.trap || guide.say) && <__GuideNotes guide={guide} accent={accent} />}
             {concepts && (
               <div style={{ marginTop: 30, paddingTop: 26, borderTop: "1px solid var(--border)" }}>
                 <MonoLabel color={accent}>// CORE CONCEPTS · WHERE THIS SHOWS UP IN ML/DL</MonoLabel>
@@ -367,6 +671,7 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
             )}
             {_registryLesson && <__TestYourself href={_registryLesson.slice(_BASE.length)} accent={accent} />}
             {_slug && <PathsCallout kind="demo" refId={_slug} accent={accent} />}
+            {_slug && <__Neighbours slug={_slug} accent={accent} />}
             {(_lessonHref || repoHref) && (
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 24 }}>
                 {_lessonHref && (

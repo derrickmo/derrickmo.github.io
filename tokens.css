@@ -98,6 +98,12 @@
   font-family: var(--f-body);
 }
 
+/* A box wider than the phone makes a mobile browser widen the whole page to fit it, even with
+   overflow-x hidden on <body>. The fixed nav is then sized to that wider page and its menu
+   button ends up off the screen: on the home page it was 383px past the edge. "clip" rather
+   than "hidden" because hidden would stop position: sticky from working inside. */
+#root { overflow-x: clip; }
+
 .surface-paper {
   background: var(--paper);
   color: var(--ink);

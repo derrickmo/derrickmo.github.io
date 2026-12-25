@@ -88,6 +88,7 @@ function step(s, lr) {
 
 function OptimizersDemo() {
   const canvasRef = _useRef(null);
+  const bgRef = _useRef(null);
   const dprRef = _useRef(1);
   const rafRef = _useRef(0);
   const stateRef = _useRef(newState([1.7, -1.6]));
@@ -120,38 +121,17 @@ function OptimizersDemo() {
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    // loss surface — colored cells
-    const step2 = 6;
-    let lo = Infinity, hi = -Infinity;
-    const grid = [];
-    for (let sx = 0; sx < W; sx += step2) {
-      for (let sy = 0; sy < H; sy += step2) {
-        const v = fval(ix(sx + step2 / 2), iy(sy + step2 / 2));
-        grid.push([sx, sy, v]); if (v < lo) lo = v; if (v > hi) hi = v;
-      }
+    // The surface never changes, so it is painted once and reused every frame.
+    const k = dprRef.current;
+    if (!bgRef.current || bgRef.current.width !== Math.round(W * k)) {
+      let lo = Infinity, hi = -Infinity;
+      for (let sx = 0; sx <= W; sx += 6) for (let sy = 0; sy <= H; sy += 6) { const v = fval(ix(sx), iy(sy)); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      const bg = document.createElement("canvas"); bg.width = Math.round(W * k); bg.height = Math.round(H * k);
+      const b = bg.getContext("2d"); b.setTransform(k, 0, 0, k, 0, 0);
+      window.paintSurface(b, 0, 0, W, H, (sx, sy) => (fval(ix(sx), iy(sy)) - lo) / (hi - lo));
+      bgRef.current = bg;
     }
-    for (const [sx, sy, v] of grid) {
-      const n = (v - lo) / (hi - lo + 1e-9); // 0..1
-      const a = 0.06 + 0.42 * n;
-      ctx.fillStyle = `rgba(168,85,247,${a})`;
-      ctx.fillRect(sx, sy, step2, step2);
-    }
-
-    // contour lines (light)
-    ctx.strokeStyle = "rgba(224,231,255,0.18)"; ctx.lineWidth = 1;
-    const levels = 8;
-    for (let lv = 0; lv < levels; lv++) {
-      const target = lo + ((lv + 1) / (levels + 1)) * (hi - lo);
-      ctx.beginPath();
-      for (let sx = 0; sx < W; sx += step2) {
-        for (let sy = 0; sy < H; sy += step2) {
-          const a = fval(ix(sx), iy(sy));
-          const b = fval(ix(sx + step2), iy(sy));
-          if ((a - target) * (b - target) < 0) { ctx.moveTo(sx, sy); ctx.lineTo(sx + 1, sy); }
-        }
-      }
-      ctx.stroke();
-    }
+    ctx.drawImage(bgRef.current, 0, 0, W, H);
 
     // grid frame
     ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1;
@@ -291,12 +271,36 @@ function OptimizersDemo() {
   );
 
   return (
-    <DemoLayout title="Optimizer Shootout"
+    <DemoLayout
+      guide={GUIDE} title="Optimizer Shootout"
       subtitle="SGD, Momentum, RMSProp, and Adam racing on the same non-convex loss surface."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/neural-nets/`}
       tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "One surface, four walkers, the same gradients. Each colored line is the path of one optimizer from a shared start. Dark is low loss. The readouts show the loss each one is at right now.",
+  tries: [
+    { ask: "From the corner, a shallow dip lies on the way to the lowest point. Who gets past it?",
+      set: { "// START": "Corner", "// LEARNING RATE": 0.05 }, do: ["RUN"], after: 4000, check: ["MOMENTUM < -0.4", "SGD > -0.3", "ADAM > -0.3"],
+      see: "Only Momentum. It reaches -0.48 while the other three stop in the dip at about -0.21.",
+      why: "Momentum arrives with speed built up on the slope above and rolls through. The others lose their push as soon as the gradient flattens." },
+    { ask: "Lower the learning rate to 0.02. Does Momentum still make it?",
+      set: { "// START": "Corner", "// LEARNING RATE": 0.02 }, do: ["RUN"], after: 6000, check: ["MOMENTUM > -0.3"],
+      see: "No. All four end in the same dip.",
+      why: "Less learning rate means less velocity, and now it is too slow to climb out. Escaping a dip was a matter of speed, not of a smarter algorithm." },
+    { ask: "Start near the saddle, where the gradient is almost zero. Who leaves first?",
+      set: { "// START": "Saddle", "// LEARNING RATE": 0.02 }, do: ["STEP 20", "STEP 20"], after: 800,
+      see: "RMSProp and Adam are already at the bottom after 40 steps. SGD has barely moved.",
+      why: "RMSProp and Adam divide the gradient by its own recent size, so a tiny gradient still produces a full-sized step. SGD's step is as small as the gradient." },
+  ],
+  math: [String.raw`\theta\leftarrow\theta-\eta\,\frac{\hat m}{\sqrt{\hat v}+\epsilon}`, "Adam in one line: m is a running average of gradients (Momentum) and v is a running average of squared gradients (RMSProp). The hats mark the correction for starting both at zero."],
+  trap: "Concluding from one surface that one optimizer is best. Change the start or the learning rate here and the order changes. Published comparisons are only fair when every optimizer had its learning rate tuned.",
+  say: "Momentum smooths the direction, RMSProp rescales by gradient size, and Adam does both with a bias correction. Adaptive methods are forgiving about the learning rate, which is why Adam is the default for transformers. Well-tuned SGD with momentum still generalizes at least as well on many vision models.",
+};
 
 window.mountDemo(<OptimizersDemo />);

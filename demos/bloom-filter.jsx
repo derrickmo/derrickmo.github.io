@@ -54,7 +54,7 @@ function BloomDemo() {
   _useEffect(() => {
     let last = performance.now();
     const tick = (now) => {
-      if (running && now - last > 60) { last = now; const st = sim.current; if (st) { if (st.ni < nTarget) insertNext(); st.fp = fpRate(st); } }
+      if (running && now - last > 60) { last = now; const st = sim.current; if (st) { for (let i = Math.ceil(nTarget / 80); i > 0 && st.ni < nTarget; i--) insertNext(); st.fp = fpRate(st); } }
       draw(); setTick(t => t + 1);
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -83,7 +83,7 @@ function BloomDemo() {
       else ctx.fillStyle = st.bits[i] ? "rgba(168,85,247,0.85)" : "rgba(148,163,184,0.13)";
       ctx.fillRect(cx2, cy2, cs, cs);
     }
-    const gridBot = gy + rows * cell + 6;
+    const gridBot = gy + rows * cell + 10;
     ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("amber = bits just set by inserting key #" + (st.ni - 1 >= 0 ? st.ni - 1 : 0), gx, gridBot);
 
     // ---- false-positive comparison ----
@@ -98,16 +98,16 @@ function BloomDemo() {
     ctx.fillStyle = "#e2e8f0"; ctx.fillText("formula  " + (theo * 100).toFixed(1) + "%", bx + bw + 8, by + 35);
 
     // ---- FP-vs-load curve ----
-    const cx0 = 16, cy0 = by + 58, cw = W - 32, chh = H - cy0 - 22;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("FP rate vs keys inserted  (theoretical curve, you are the dot)", cx0, cy0 - 6);
-    ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(cx0, cy0, cw, chh);
-    const nMaxAxis = Math.max(nTarget, 1);
+    const cx0 = 44, cy0 = by + 66, cw = W - 60, chh = H - cy0 - 30;
+    const nMaxAxis = 200;
+    window.drawAxes(ctx, [cx0, cy0, cx0 + cw, cy0 + chh], { x: [0, nMaxAxis], y: [0, 1], yTicks: [0, 0.5, 1], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "keys inserted", yLabel: "false positives the formula predicts" });
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.8; ctx.beginPath();
     for (let i = 0; i <= 80; i++) { const nn = (i / 80) * nMaxAxis; const fpc = Math.pow(1 - Math.exp(-k * nn / m), k); const x = cx0 + (i / 80) * cw, y = cy0 + chh - fpc * chh; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
     ctx.stroke();
     const dx = cx0 + (st.ni / nMaxAxis) * cw, dy = cy0 + chh - theo * chh;
     ctx.fillStyle = "#a855f7"; ctx.beginPath(); ctx.arc(dx, dy, 4.5, 0, 7); ctx.fill();
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("0", cx0, cy0 + chh + 12); ctx.fillText(nTarget + " keys", cx0 + cw - 44, cy0 + chh + 12);
+    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
   }
 
   _useEffect(() => {
@@ -117,8 +117,8 @@ function BloomDemo() {
   });
 
   const st = sim.current;
-  const kOpt = st && st.ni > 0 ? Math.max(1, Math.round((m / st.ni) * Math.LN2)) : 1;
-  const bitsPer = st && st.ni > 0 ? (m / st.ni).toFixed(1) : "—";
+  const kOpt = Math.max(1, Math.round((m / nTarget) * Math.LN2));
+  const bitsPer = (m / nTarget).toFixed(1);
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
@@ -136,7 +136,7 @@ function BloomDemo() {
         <StatReadout label="FALSE-POS RATE" value={st ? (st.fp * 100).toFixed(1) + "%" : "—"} accent={st && st.fp < 0.05 ? "#34d399" : "#fbbf24"} />
         <StatReadout label="FALSE-NEG RATE" value="0%" accent="#34d399" />
         <StatReadout label="BITS / KEY" value={bitsPer} accent="#a855f7" />
-        <StatReadout label="OPTIMAL k" value={kOpt} accent="#60a5fa" />
+        <StatReadout label="BEST k" value={kOpt} accent="#60a5fa" />
       </div>
       <Legend items={[
         { color: "#a855f7", label: "set bit" },
@@ -205,12 +205,36 @@ function BloomDemo() {
   );
 
   return (
-    <DemoLayout title="Bloom Filter"
-      subtitle="Answer set membership with a tiny bit array and k hashes: never a false negative, only tunable false positives. Watch the array fill, the false-positive rate climb as (1-e^{-kn/m})^k, and find the optimal number of hash functions."
+    <DemoLayout
+      guide={GUIDE} title="Bloom Filter"
+      subtitle="Test whether a key was seen before using a few bits per key. It can be wrong when it says yes, never when it says no."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the bit array. Amber bits were set by the newest key. Middle: how often keys that were never added are reported as present, measured against the formula. Bottom: the same formula for every load. The dot is where you are now.",
+  tries: [
+    { ask: "Overload it: 200 keys in 256 bits.",
+      set: { "// KEYS INSERTED  n": 200 }, do: ["RESET", "RESUME"], after: 9000, check: ["FALSE-POS RATE > 40%", "FALSE-NEG RATE = 0%"],
+      see: "The array is almost full and most unknown keys are wrongly reported as present. False negatives are still exactly zero.",
+      why: "A lookup says yes when all k bits are set. When nearly every bit is set, that happens for anything. Bits are never cleared, so a key that was added can never be missed." },
+    { ask: "Would more hash functions help the overloaded filter? Try 8.",
+      set: { "// KEYS INSERTED  n": 200, "// HASH FUNCTIONS  k": 8 }, do: ["RESET", "RESUME"], after: 9000, check: ["FALSE-POS RATE > 80%"],
+      see: "No, it gets worse, close to 100%.",
+      why: "Each key now sets eight bits, so the array saturates sooner. With about 1.3 bits per key, the best k is 1." },
+    { ask: "Now give it room: 512 bits for 50 keys, with 7 hashes.",
+      set: { "// BITS  m": 512, "// KEYS INSERTED  n": 50, "// HASH FUNCTIONS  k": 7 }, do: ["RESET", "RESUME"], after: 5000, check: ["FALSE-POS RATE < 3%"],
+      see: "The false positive rate drops below 2%, at 10 bits per key.",
+      why: "About 10 bits per key with 7 hashes gives roughly 1%, however long the keys are. The filter never stores the keys themselves." },
+  ],
+  math: [String.raw`P(\text{false positive})\approx\big(1-e^{-kn/m}\big)^k,\qquad k^{*}=\frac mn\ln 2`, "The chance that all k bits were already set by other keys. The best k leaves the array about half full."],
+  trap: "Deleting a key by clearing its bits. Other keys may share them, and that creates false negatives. Use a counting Bloom filter if you need deletes.",
+  say: "A Bloom filter answers 'definitely not' or 'probably yes'. I put it in front of something expensive, such as a disk read or a network call, so most lookups for missing keys never happen. About 10 bits per key gives a 1% false positive rate.",
+};
 
 window.mountDemo(<BloomDemo />);

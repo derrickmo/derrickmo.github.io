@@ -55,8 +55,9 @@ function ImportanceSamplingDemo() {
       // importance sample from q
       const x = muq + randn(r) * sigq;
       const w = phi(x) / q(x);
-      st.wSum += w; st.w2Sum += w * w; st.isN++;
-      if (x > t) { st.isW1 += w; st.tailSamp++; }
+      st.isN++;
+      // Only samples past t add anything to the estimate, so ESS counts their weights alone.
+      if (x > t) { st.isW1 += w; st.wSum += w; st.w2Sum += w * w; st.tailSamp++; }
       last.push([x, w, x > t]);
       // naive MC sample from p
       const y = randn(r);
@@ -168,7 +169,7 @@ function ImportanceSamplingDemo() {
         <StatReadout label="IS ESTIMATE" value={st ? isEst.toExponential(2) : "—"} accent="#a855f7" />
         <StatReadout label="TRUE P(X>t)" value={tr.toExponential(2)} accent="#34d399" />
         <StatReadout label="REL. ERROR" value={st ? Math.round(relErr * 100) + "%" : "—"} accent="#fbbf24" />
-        <StatReadout label="ESS / N" value={st ? Math.round(essPct * 100) + "%" : "—"} accent={essPct > 0.3 ? "#34d399" : "#f87171"} />
+        <StatReadout label="ESS / N" value={st ? (essPct * 100).toFixed(1) + "%" : "—"} accent={essPct > 0.1 ? "#34d399" : "#f87171"} />
       </div>
       <Legend items={[
         { color: "#a855f7", label: "target p / IS estimate" },
@@ -248,12 +249,36 @@ function ImportanceSamplingDemo() {
   );
 
   return (
-    <DemoLayout title="Importance Sampling"
-      subtitle="Estimate a rare-event probability that naive Monte Carlo never reaches by sampling a steered proposal and reweighting by p/q. Aim the proposal into the tail to watch the estimate converge, or misplace it and watch a few exploding weights crater the effective sample size."
+    <DemoLayout
+      guide={GUIDE} title="Importance Sampling"
+      subtitle="Estimate an event so rare that plain sampling never sees it, by looking for it on purpose and correcting for the bias."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the true distribution (violet), the one you draw from instead (dashed cyan), and the rare region to the right of the amber line. Dots are recent samples and bigger dots carry more weight. Bottom: the running estimate in violet, plain Monte Carlo in gray, the exact answer in dashed green.",
+  tries: [
+    { ask: "Look for a 1 in 30,000 event, t = 4. How does plain sampling do?",
+      set: { "// THRESHOLD  t": 4, "// PROPOSAL MEAN  mu_q": 4 }, do: ["RESUME"], after: 9000, check: ["REL. ERROR < 25%"],
+      see: "The violet line settles on the truth within a few percent. The gray line usually sits at exactly zero, because it has not seen the event once.",
+      why: "Plain sampling needs about 30,000 draws for a single hit. The shifted proposal hits the region half the time, and the weights correct for the cheating." },
+    { ask: "Aim too far: t = 2, but the proposal sits at 5.",
+      set: { "// THRESHOLD  t": 2, "// PROPOSAL MEAN  mu_q": 5 }, do: ["RESUME"], after: 7000, check: ["ESS / N < 5%"],
+      see: "ESS falls to a few percent and the estimate moves in jumps. It is often too low for a long time.",
+      why: "Most of the probability lies just past 2, and the proposal almost never goes there. When it does, that single sample carries an enormous weight." },
+    { ask: "Keep t = 3, but use a narrow proposal centered a little too far out.",
+      set: { "// PROPOSAL MEAN  mu_q": 4.7, "// PROPOSAL WIDTH  sigma_q": 0.5 }, do: ["RESUME"], after: 7000, check: ["ESS / N < 10%"],
+      see: "The estimate drifts below the green line, jumps when one rare sample arrives, then drifts down again. Between jumps it looks converged, and it is wrong.",
+      why: "Most of the probability sits just past 3, where this proposal almost never lands. No diagnostic can warn you about samples you never drew, so choose a proposal that is wider than the target." },
+  ],
+  math: [String.raw`\mathbb{E}_p[f]=\mathbb{E}_q\!\Big[f(x)\,\frac{p(x)}{q(x)}\Big]`, "Draw from q, then multiply each result by p over q to undo the bias. The average is still exactly right."],
+  trap: "Trusting the estimate because it is unbiased. Unbiased says nothing about how far off one run is. If a few weights dominate, the estimate can sit well below the truth and look calm.",
+  say: "Importance sampling draws from a convenient distribution and reweights by p over q. I use it for rare events and for off-policy evaluation. I always check the effective sample size, and I prefer a proposal with heavier tails than the target.",
+};
 
 window.mountDemo(<ImportanceSamplingDemo />);

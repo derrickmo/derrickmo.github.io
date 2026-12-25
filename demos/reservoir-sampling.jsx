@@ -116,15 +116,17 @@ function ReservoirDemo() {
     const hx0 = 20, hy0 = 150, hw = W - 40, hh = H - hy0 - 26;
     ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("HOW OFTEN EACH STREAM POSITION SURVIVES  (over " + st.passes.toLocaleString() + " passes)", hx0, hy0 - 8);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(hx0, hy0, hw, hh);
-    const barW = hw / N;
+    // Scaled to the tallest bar, so a fair sampler shows its small wobble and a biased one its blocks.
+    const barW = hw / N, top = Math.max(k / N, st.passes ? Math.max(...st.counts) / st.passes : 0) * 1.3;
+    [0, 0.5, 1].forEach((q) => { ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "right"; ctx.fillText(Math.round(q * top * 100) + "%", hx0 + hw - 4, hy0 + hh - q * hh + (q === 1 ? 11 : -3)); }); ctx.textAlign = "left";
     for (let p2 = 0; p2 < N; p2++) {
       const f = st.passes ? st.counts[p2] / st.passes : 0;
-      const bh = f * hh;
+      const bh = f / top * hh;
       ctx.fillStyle = method === "reservoir" ? "rgba(168,85,247,0.8)" : "rgba(248,113,113,0.75)";
       ctx.fillRect(hx0 + p2 * barW + 0.5, hy0 + hh - bh, barW - 1, bh);
     }
     // theoretical k/N line (uniform target)
-    const yTarget = hy0 + hh - (k / N) * hh;
+    const yTarget = hy0 + hh - (k / N) / top * hh;
     ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(hx0, yTarget); ctx.lineTo(hx0 + hw, yTarget); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#34d399"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("uniform target k/N = " + (k / N).toFixed(2), hx0 + hw - 150, yTarget - 5);
@@ -229,12 +231,36 @@ function ReservoirDemo() {
   );
 
   return (
-    <DemoLayout title="Reservoir Sampling"
-      subtitle="Keep a uniform random sample of k items from a stream you cannot store and whose length you do not know, in one pass and O(k) memory. The histogram proves every position survives with equal probability k/N, while the naive keep-first-k and keep-last-k shortcuts are visibly biased."
+    <DemoLayout
+      guide={GUIDE} title="Reservoir Sampling"
+      subtitle="Pick k random items from a stream that is too long to store and whose length you do not know."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the k slots and the item arriving now, with its chance of getting in. Bottom: over thousands of complete passes, how often each position in the stream ended up in the final sample. Fair means every bar touches the dashed line.",
+  tries: [
+    { ask: "Keep the last k items instead. Is that a random sample?",
+      set: { "// METHOD": "Keep last k" }, do: ["RESET STATS", "RESUME"], after: 2500, check: ["MAX DEVIATION > 0.5"],
+      see: "No. The last positions are always kept and every other position never is.",
+      why: "It uses the same memory, but the sample only shows what happened recently. On a log stream that means the last few seconds." },
+    { ask: "Double the stream to 60. Do late items get a worse chance?",
+      set: { "// STREAM LENGTH  N": 60 }, do: ["RESET STATS", "RESUME"], after: 4500, check: ["MAX DEVIATION < 0.05"],
+      see: "No. The line drops to 4 out of 60, and the bars stay level from the first item to the last.",
+      why: "Late items are accepted less often, but once in, they face fewer chances of being replaced. The two effects cancel exactly." },
+    { ask: "Take a bigger reservoir, 10 slots.",
+      set: { "// RESERVOIR SIZE  k": 10 }, do: ["RESET STATS", "RESUME"], after: 4000, check: ["MAX DEVIATION < 0.06"],
+      see: "The whole histogram rises to 10 out of 32 and stays level.",
+      why: "Every item keeps the same chance, k over N, for any k and any N. You never need to know N in advance." },
+  ],
+  math: [String.raw`P(\text{item } i \text{ kept})=\frac{k}{i}\cdot\prod_{j=i+1}^{N}\Big(1-\frac1j\Big)=\frac kN`, "The chance of getting in times the chance of surviving everyone who comes later. The product always collapses to k over N."],
+  trap: "Accepting each item with a fixed probability. That gives a sample of unpredictable size, and to get the size right you would have to know N first.",
+  say: "Fill the first k slots. For item i after that, draw a random j from 1 to i, and if j is at most k, replace slot j. One pass, k items of memory, and by induction every item seen so far is kept with probability k over i.",
+};
 
 window.mountDemo(<ReservoirDemo />);

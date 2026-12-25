@@ -10,8 +10,8 @@ const {
   Slider, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 460, H = 320;
-const PAD_L = 44, PAD_R = 14, PAD_T = 18, PAD_B = 30;
+const W = 540, H = 380;
+const PAD_L = 44, PAD_R = 14, PAD_T = 18, PAD_B = 44;
 const PW = W - PAD_L - PAD_R, PH = H - PAD_T - PAD_B;
 
 // log Gamma — Lanczos, good enough for a, b in [0.5, ~200].
@@ -43,6 +43,13 @@ function betaCurve(a, b, n = 200) {
   return { ys, max };
 }
 
+// Shortest way to a central 95% interval: add the curve up and stop at 2.5% and 97.5%.
+function interval(a, b) {
+  const n = 2000, { ys } = betaCurve(a, b, n), total = ys.reduce((s, y) => s + y, 0); let acc = 0, lo = 0, hi = 1, got = false;
+  for (let i = 0; i < n; i++) { acc += ys[i] / total; if (!got && acc >= 0.025) { lo = (i + 0.5) / n; got = true; } if (acc >= 0.975) { hi = (i + 0.5) / n; break; } }
+  return [lo, hi];
+}
+
 function BayesDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
@@ -56,6 +63,7 @@ function BayesDemo() {
   const bN = beta0 + tails;
   const meanPrior = alpha0 / (alpha0 + beta0);
   const meanPost  = aN / (aN + bN);
+  const [ciLo, ciHi] = interval(aN, bN);
 
   function flip(n = 1) {
     let h = 0, t = 0;
@@ -87,7 +95,10 @@ function BayesDemo() {
       ctx.strokeStyle = "rgba(148,163,184,0.10)"; ctx.beginPath();
       ctx.moveTo(x, PAD_T); ctx.lineTo(x, PAD_T + PH); ctx.stroke();
     }
-    ctx.fillText("p (bias)", PAD_L + PW * 0.625 - 24, PAD_T + PH + 16);
+    ctx.fillText("p, the chance of heads", PAD_L + PW * 0.5 - 66, PAD_T + PH + 32);
+    // 95% credible interval of the posterior
+    ctx.fillStyle = "rgba(96,165,250,0.09)"; ctx.fillRect(PAD_L + ciLo * PW, PAD_T, (ciHi - ciLo) * PW, PH);
+    ctx.strokeStyle = "rgba(96,165,250,0.5)"; ctx.beginPath(); for (const q of [ciLo, ciHi]) { ctx.moveTo(PAD_L + q * PW, PAD_T); ctx.lineTo(PAD_L + q * PW, PAD_T + PH); } ctx.stroke();
 
     // true rate marker
     const tx = PAD_L + trueP * PW;
@@ -113,7 +124,9 @@ function BayesDemo() {
         ctx.fillStyle = fill; ctx.fill();
       }
     }
-    plot(prior, "rgba(168,85,247,0.9)", "rgba(168,85,247,0.10)");
+    ctx.setLineDash([6, 4]); plot(prior, "rgba(192,132,252,0.95)", null); ctx.setLineDash([]);
+    // the evidence alone: what the flips say with no prior, scaled to half height
+    if (heads + tails) { const lik = betaCurve(1 + heads, 1 + tails); ctx.globalAlpha = 0.8; plot({ ys: lik.ys.map((y) => y / lik.max * yMax * 0.5), max: 1 }, "#94a3b8", null); ctx.globalAlpha = 1; }
     plot(post,  "rgba(96,165,250,1.0)", "rgba(96,165,250,0.16)");
   }
 
@@ -141,12 +154,14 @@ function BayesDemo() {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="HEADS / TAILS" value={`${heads} / ${tails}`} />
-        <StatReadout label="POST. MEAN" value={meanPost.toFixed(3)} accent="#60a5fa" />
+        <StatReadout label="POSTERIOR MEAN" value={meanPost.toFixed(3)} accent="#60a5fa" />
+        <StatReadout label="95% INTERVAL" value={ciLo.toFixed(2) + " to " + ciHi.toFixed(2)} accent="var(--blue-lt)" />
       </div>
       <Legend items={[
         { color: "#a855f7", label: "PRIOR · Beta(α, β)" },
         { color: "#60a5fa", label: "POSTERIOR · Beta(α+h, β+t)" },
         { color: "#fbbf24", label: "TRUE p" },
+        { color: "#94a3b8", label: "FLIPS ALONE (LIKELIHOOD)" },
       ]} />
     </ControlGroup>
   );
@@ -205,12 +220,36 @@ function BayesDemo() {
   );
 
   return (
-    <DemoLayout title="Bayes Updater"
-      subtitle="A Beta prior meets Bernoulli flips. Watch the posterior settle on the truth, live."
+    <DemoLayout
+      guide={GUIDE} title="Bayes Updater"
+      subtitle="Start with a belief about a coin, flip it, and watch the belief move toward the truth."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The dashed violet curve is what you believed before any flips. The blue curve is what you believe now, and the shaded band holds 95% of it. The gray curve is what the flips alone say. The amber line is the hidden truth.",
+  tries: [
+    { ask: "Flip 100 times. How narrow does your belief get?",
+      set: {  }, do: ["FLIP 100"], after: 500, check: ["POSTERIOR MEAN > 0.45"],
+      see: "The band shrinks from most of the axis to about 0.2 wide, and the blue curve lies almost on top of the gray one.",
+      why: "The prior is worth 4 imaginary flips. Against 100 real ones it hardly matters." },
+    { ask: "Start very sure the coin is fair, Beta(20, 20), and flip only 10 times. Who wins?",
+      set: { "// PRIOR ALPHA": 20, "// PRIOR BETA": 20, "// TRUE BIAS": 0.9 }, do: ["FLIP 10"], after: 500, check: ["POSTERIOR MEAN < 0.65"],
+      see: "The prior. The coin lands heads 90% of the time, yet your estimate stays below 0.65.",
+      why: "A Beta(20, 20) prior counts like 40 flips you have already seen. Ten new ones cannot outvote it." },
+    { ask: "Same stubborn prior, 300 flips.",
+      set: { "// PRIOR ALPHA": 20, "// PRIOR BETA": 20, "// TRUE BIAS": 0.9 }, do: ["FLIP 100", 200, "FLIP 100", 200, "FLIP 100"], after: 500, check: ["POSTERIOR MEAN > 0.8"],
+      see: "The estimate climbs to about 0.85. The data is winning, but the prior still holds it back a little.",
+      why: "The posterior mean is a weighted average of the prior mean and the observed rate. The weights are the two flip counts: 40 against 300." },
+  ],
+  math: [String.raw`\text{Beta}(\alpha,\beta)\ \xrightarrow{\ h\text{ heads},\ t\text{ tails}\ }\ \text{Beta}(\alpha+h,\ \beta+t)`, "Updating is only counting. The prior acts like α + β flips you had already seen."],
+  trap: "Describing a 95% confidence interval as a 95% chance that the value is inside. That sentence is true of the Bayesian credible interval shown here, not of a frequentist confidence interval.",
+  say: "I start with a prior, multiply by the likelihood and normalize. With a Beta prior and yes-or-no data the posterior is another Beta, so updating is just adding counts. A strong prior is useful with little data and fades as data arrives.",
+};
 
 window.mountDemo(<BayesDemo />);

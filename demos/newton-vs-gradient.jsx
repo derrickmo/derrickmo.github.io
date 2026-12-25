@@ -16,7 +16,7 @@ const W = 540, H = 380;
 // a start point, and the stationary point Newton is solving toward.
 const SURFACES = {
   illcond: {
-    label: "Ill-conditioned",
+    label: "Ill-conditioned", lr: 0.09,
     domain: { xmin: -3, xmax: 3, ymin: -3, ymax: 3 },
     start: { x: 2.7, y: 2.7 }, target: { x: 0, y: 0 }, targetKind: "min",
     cond: 18,
@@ -25,15 +25,15 @@ const SURFACES = {
     hess: () => [1, 0, 18],
   },
   rosenbrock: {
-    label: "Rosenbrock",
-    domain: { xmin: -2, xmax: 2, ymin: -1, ymax: 3 },
+    label: "Rosenbrock", lr: 0.001,
+    domain: { xmin: -2, xmax: 2, ymin: -2.4, ymax: 3 },
     start: { x: -1.5, y: 2.6 }, target: { x: 1, y: 1 }, targetKind: "min",
     f: (x, y) => (1 - x) ** 2 + 100 * (y - x * x) ** 2,
     grad: (x, y) => [-2 * (1 - x) - 400 * x * (y - x * x), 200 * (y - x * x)],
     hess: (x, y) => [2 - 400 * (y - x * x) + 800 * x * x, -400 * x, 200],
   },
   saddle: {
-    label: "Saddle",
+    label: "Saddle", lr: 0.03,
     domain: { xmin: -2.5, xmax: 2.5, ymin: -2.5, ymax: 2.5 },
     start: { x: -2, y: 0.22 }, target: { x: 0, y: 0 }, targetKind: "saddle",
     f: (x, y) => x * x - y * y,
@@ -42,21 +42,6 @@ const SURFACES = {
   },
 };
 
-const RAMP = [
-  { t: 0, c: [8, 14, 30] }, { t: 0.4, c: [30, 58, 138] },
-  { t: 0.72, c: [59, 130, 246] }, { t: 1, c: [168, 85, 247] },
-];
-function rampColor(t) {
-  t = Math.max(0, Math.min(1, t));
-  for (let i = 1; i < RAMP.length; i++) {
-    if (t <= RAMP[i].t) {
-      const a = RAMP[i - 1], b = RAMP[i], f = (t - a.t) / (b.t - a.t);
-      const m = j => Math.round(a.c[j] + (b.c[j] - a.c[j]) * f);
-      return `rgb(${m(0)},${m(1)},${m(2)})`;
-    }
-  }
-  return "rgb(168,85,247)";
-}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // Eigendecomposition of a symmetric 2x2 [[a,b],[b,c]]: returns {l1,l2,v1,v2}.
@@ -84,10 +69,10 @@ function NewtonVsGradientDemo() {
   const dprRef = _useRef(1);
 
   const [surf, setSurf] = _useState("illcond");
-  const [lr, setLr] = _useState(0.09);
+  const [lr, setLr] = _useState(SURFACES.illcond.lr);
   const [damp, setDamp] = _useState(1);
   const [showModel, setShowModel] = _useState(true);
-  const [speed, setSpeed] = _useState(1);
+  const [speed, setSpeed] = _useState(14);
   const [running, setRunning] = _useState(false);
   const [gdSteps, setGdSteps] = _useState(0);
   const [ntSteps, setNtSteps] = _useState(0);
@@ -96,7 +81,7 @@ function NewtonVsGradientDemo() {
   const [status, setStatus] = _useState("IDLE");
 
   const surfRef = _useRef(surf), lrRef = _useRef(lr), dampRef = _useRef(damp), speedRef = _useRef(speed);
-  const gdDoneRef = _useRef(false), ntDoneRef = _useRef(false);
+  const gdDoneRef = _useRef(false), ntDoneRef = _useRef(false), gdLeftRef = _useRef(false);
   _useEffect(() => { lrRef.current = lr; }, [lr]);
   _useEffect(() => { dampRef.current = damp; }, [damp]);
   _useEffect(() => { speedRef.current = speed; }, [speed]);
@@ -122,14 +107,9 @@ function NewtonVsGradientDemo() {
     bg.width = W * dpr; bg.height = H * dpr;
     const ctx = bg.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const CS = 6;
     const span = hi - lo || 1;
     const norm = v => Math.log(1 + (v - lo)) / Math.log(1 + span);
-    for (let px = 0; px < W; px += CS) for (let py = 0; py < H; py += CS) {
-      const [x, y] = toParam(px + CS / 2, py + CS / 2);
-      ctx.fillStyle = rampColor(norm(S.f(x, y)));
-      ctx.fillRect(px, py, CS, CS);
-    }
+    window.paintSurface(ctx, 0, 0, W, H, (px, py) => { const [x, y] = toParam(px, py); return norm(S.f(x, y)); });
     bgRef.current = bg;
   }
 
@@ -137,7 +117,7 @@ function NewtonVsGradientDemo() {
     const S = SURFACES[surfRef.current];
     gdRef.current = { ...S.start }; ntRef.current = { ...S.start };
     gdPathRef.current = [{ ...S.start }]; ntPathRef.current = [{ ...S.start }];
-    gdDoneRef.current = false; ntDoneRef.current = false;
+    gdDoneRef.current = false; ntDoneRef.current = false; gdLeftRef.current = false;
     setGdSteps(0); setNtSteps(0);
     setGdLoss(+S.f(S.start.x, S.start.y).toFixed(3));
     setNtLoss(+S.f(S.start.x, S.start.y).toFixed(3));
@@ -163,9 +143,11 @@ function NewtonVsGradientDemo() {
     if (!gdDoneRef.current) {
       const p = gdRef.current, a = lrRef.current;
       const [gx, gy] = S.grad(p.x, p.y);
-      p.x = clamp(p.x - a * gx, d.xmin, d.xmax);
-      p.y = clamp(p.y - a * gy, d.ymin, d.ymax);
+      const ux = p.x - a * gx, uy = p.y - a * gy;
+      p.x = clamp(ux, d.xmin, d.xmax); p.y = clamp(uy, d.ymin, d.ymax);
       gdPathRef.current.push({ x: p.x, y: p.y });
+      // Caught by the edge: it has left the picture. Holding it there made it bounce for ever.
+      if (ux !== p.x || uy !== p.y) { gdDoneRef.current = true; gdLeftRef.current = true; }
       const L = S.f(p.x, p.y);
       setGdSteps(v => v + 1); setGdLoss(+L.toFixed(3));
       if (!isFinite(L) || L > 1e8) gdDoneRef.current = true;
@@ -177,8 +159,8 @@ function NewtonVsGradientDemo() {
       const nt = newtonTarget(S, p);
       if (!nt) { ntDoneRef.current = true; }
       else {
-        p.x = clamp(p.x + f * (nt.tx - p.x), d.xmin, d.xmax);
-        p.y = clamp(p.y + f * (nt.ty - p.y), d.ymin, d.ymax);
+        // Not held inside the map: a full Newton step on Rosenbrock really does leave it.
+        p.x += f * (nt.tx - p.x); p.y += f * (nt.ty - p.y);
         ntPathRef.current.push({ x: p.x, y: p.y });
         const L = S.f(p.x, p.y);
         setNtSteps(v => v + 1); setNtLoss(+L.toFixed(3));
@@ -188,7 +170,7 @@ function NewtonVsGradientDemo() {
     }
     if (gdDoneRef.current && ntDoneRef.current) {
       const ntAtSaddle = S.targetKind === "saddle";
-      setStatus(ntAtSaddle ? "NEWTON -> SADDLE" : "CONVERGED");
+      setStatus(ntAtSaddle ? "NEWTON IS ON THE SADDLE" : gdLeftRef.current ? "GD LEFT THE MAP" : "CONVERGED");
       return true;
     }
     setStatus("OPTIMIZING");
@@ -271,7 +253,7 @@ function NewtonVsGradientDemo() {
     const S = SURFACES[surfRef.current];
     gdRef.current = { x, y }; ntRef.current = { x, y };
     gdPathRef.current = [{ x, y }]; ntPathRef.current = [{ x, y }];
-    gdDoneRef.current = false; ntDoneRef.current = false;
+    gdDoneRef.current = false; ntDoneRef.current = false; gdLeftRef.current = false;
     setGdSteps(0); setNtSteps(0);
     setGdLoss(+S.f(x, y).toFixed(3)); setNtLoss(+S.f(x, y).toFixed(3));
     setStatus("IDLE"); draw();
@@ -296,10 +278,11 @@ function NewtonVsGradientDemo() {
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => {
+    const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
       let done = false;
-      for (let i = 0; i < speedRef.current && !done; i++) done = stepOnce();
+      for (let i = due(t, speedRef.current); i > 0 && !done; i--) done = stepOnce();
       draw();
       if (done) { setRunning(false); return; }
       rafRef.current = requestAnimationFrame(loop);
@@ -316,17 +299,17 @@ function NewtonVsGradientDemo() {
 
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// SURFACE" value={surf} onChange={v => { setRunning(false); setSurf(v); }}
+      <SegmentedControl label="// SURFACE" value={surf} onChange={v => { setRunning(false); setSurf(v); setLr(SURFACES[v].lr); }}
         options={Object.entries(SURFACES).map(([k, v]) => ({ value: k, label: v.label }))}
         help="The function both methods minimize. Ill-conditioned = a stretched bowl (curvature 18x sharper one way). Rosenbrock = a curved banana valley. Saddle = a stationary point that is a minimum one way and a maximum the other." />
-      <Slider label="// GD LEARNING RATE" min={0.005} max={0.12} step={0.005} value={lr} onChange={setLr}
+      <Slider label="// GD LEARNING RATE" min={0.001} max={0.12} step={0.001} value={lr} onChange={setLr}
         help="Step size for gradient descent (gold). It has no curvature information, so on an ill-conditioned surface it must stay small enough for the sharp direction and then crawls along the flat one." />
       <Slider label="// NEWTON DAMPING" min={0.1} max={1} step={0.05} value={damp} onChange={setDamp}
         help="Fraction of the full Newton step taken (violet). 1.0 = jump straight to the minimum of the local quadratic model. Less than 1 is safer when that quadratic is only locally accurate, as on Rosenbrock." />
       <Toggle label="// SHOW QUADRATIC MODEL" checked={showModel} onChange={setShowModel}
         help="Draw the local second-order Taylor model Newton builds at its current point as a dashed ellipse. Newton jumps to that ellipse's center (the small cross)." />
-      <Slider label="// SPEED" min={1} max={12} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="Optimizer steps per animation frame. Visual pacing only; it does not change the math." />
+      <Slider label="// SPEED" min={2} max={240} step={2} value={speed} onChange={setSpeed} suffix=" steps/s"
+        help="Optimizer steps per second. Visual pacing only; it does not change the math." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
@@ -344,7 +327,7 @@ function NewtonVsGradientDemo() {
         { color: C_GD, label: "GRADIENT DESCENT" },
         { color: C_NEWTON, label: "NEWTON" },
         { color: "#34d399", label: "TRUE MIN", border: "1px solid #34d399" },
-        { color: "#a855f7", label: "HIGH LOSS" },
+        { color: window.SURFACE.high, label: "HIGH LOSS" },
       ]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Tip: click the surface to drop a new shared start point.</div>
     </ControlGroup>
@@ -420,6 +403,7 @@ function NewtonVsGradientDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Newton vs Gradient Descent"
       subtitle="Race a first-order step against a second-order one that uses curvature to jump to the minimum."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
@@ -429,5 +413,28 @@ function NewtonVsGradientDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Both methods leave from the same white dot. The gold path is gradient descent, the violet path is Newton. The dashed ellipse is Newton's local quadratic model of the surface and the small cross is that model's minimum, which is where the next jump lands.",
+  tries: [
+    { ask: "How many steps will Newton need on a stretched bowl where gradient descent needs over 80?",
+      set: { "// SURFACE": "Ill-conditioned" }, do: ["RUN"], after: 7500, check: ["NEWTON STEPS <= 2", "GD STEPS > 50"],
+      see: "One jump lands on the minimum. The second step only confirms that the gradient is zero.",
+      why: "The surface is exactly quadratic, so Newton's model of it is perfect and dividing by the curvature removes the stretch. Gradient descent has to use one step size for a steep direction and a flat one." },
+    { ask: "On the saddle, one method finds a minimum and the other gets stuck. Which is which?",
+      set: { "// SURFACE": "Saddle" }, do: ["RUN"], after: 6000, check: ["NEWTON LOSS = 0", "GD LOSS < -4", "STATUS has SADDLE"],
+      see: "Newton goes straight to the saddle point and stops there. Gradient descent slides past it and keeps going down.",
+      why: "Newton solves for gradient = 0, and a saddle has zero gradient. It never asks whether the curvature is positive. That is why practical versions add damping or force the Hessian to be positive definite." },
+    { ask: "On Rosenbrock, does full Newton take a safe path down the valley?",
+      set: { "// SURFACE": "Rosenbrock", "// NEWTON DAMPING": 1 }, do: ["RUN"], after: 3000, check: ["NEWTON LOSS < 0.01", "NEWTON STEPS < 12", "GD LOSS > 0.5"],
+      see: "No. The second jump goes off the bottom of the map, where the loss is far higher than before. It still reaches the minimum within ten steps, while gradient descent has only crept along the valley floor.",
+      why: "Away from the minimum the surface is not quadratic, so the model is only right close by and the full jump trusts it too far. A damping below 1, or a line search, takes part of the jump." },
+  ],
+  math: [String.raw`\theta_{t+1}=\theta_t-\eta\,H^{-1}\nabla L(\theta_t)`, "H is the matrix of second derivatives. Its inverse rescales every direction by its own curvature, so stretched bowls stop being a problem. Storing it takes n² numbers and inverting it about n³ operations."],
+  trap: "Saying Newton's method finds a minimum. It finds a stationary point, and on a saddle or near a maximum that is exactly where it heads.",
+  say: "Gradient descent uses the slope, Newton uses slope and curvature. Newton converges in a few steps near the minimum, but it needs an n by n Hessian, so nobody runs it on a large network. L-BFGS and Adam are cheaper ways to get some of the same rescaling.",
+};
 
 window.mountDemo(<NewtonVsGradientDemo />);

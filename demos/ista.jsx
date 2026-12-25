@@ -22,10 +22,13 @@ function matTVec(Amat, r) { const out = new Array(P).fill(0); for (let i = 0; i 
 const soft = (z, t) => Math.sign(z) * Math.max(Math.abs(z) - t, 0);
 
 // Build a Lasso problem: standardized design A, sparse x*, b = A x* + noise.
-function buildProblem(seed, noise) {
+// corr mixes one shared column into every feature, which stretches the loss surface: that is
+// what makes plain ISTA slow and gives FISTA something to win.
+function buildProblem(seed, noise, corr) {
   const rng = mulberry32(seed);
   const A = [];
   for (let i = 0; i < N; i++) { const row = []; for (let j = 0; j < P; j++) row.push(gauss(rng)); A.push(row); }
+  if (corr > 0) { const rs = mulberry32(seed + 991); for (const row of A) { const c = gauss(rs); for (let j = 0; j < P; j++) row[j] = Math.sqrt(1 - corr) * row[j] + Math.sqrt(corr) * c; } }
   // standardize columns to unit-ish scale
   for (let j = 0; j < P; j++) {
     let m = 0; for (let i = 0; i < N; i++) m += A[i][j]; m /= N;
@@ -55,6 +58,19 @@ function objective(A, b, x, lam) {
   return 0.5 * r.reduce((s, q) => s + q * q, 0) + lam * x.reduce((s, q) => s + Math.abs(q), 0);
 }
 
+// Both solvers' full error curves, so the one being run always has the other to be compared with.
+function bothCurves(pr, lam, n) {
+  const t = 1 / pr.L, out = {}, grad = (x) => matTVec(pr.A, matVec(pr.A, x).map((v, i) => v - pr.b[i]));
+  const solve = (fast, steps, keep) => {
+    let x = new Array(P).fill(0), y = x, k = 1; const h = keep ? [objective(pr.A, pr.b, x, lam)] : null;
+    for (let s = 0; s < steps; s++) { const g = grad(y), nx = y.map((v, j) => soft(v - t * g[j], t * lam)), k2 = (1 + Math.sqrt(1 + 4 * k * k)) / 2, x0 = x, m = fast ? (k - 1) / k2 : 0; y = nx.map((v, j) => v + m * (v - x0[j])); x = nx; k = k2; if (keep) h.push(objective(pr.A, pr.b, x, lam)); }
+    return keep ? h : objective(pr.A, pr.b, x, lam);
+  };
+  out.ista = solve(false, n, true); out.fista = solve(true, n, true);
+  out.best = Math.min(solve(true, 1500, false), ...out.ista, ...out.fista);
+  return out;
+}
+
 function IstaDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
@@ -70,7 +86,9 @@ function IstaDemo() {
   const [lamFrac, setLamFrac] = _useState(0.18);
   const [algo, setAlgo] = _useState("fista");
   const [noise, setNoise] = _useState(0.06);
-  const [speed, setSpeed] = _useState(2);
+  const [corr, setCorr] = _useState(0);
+  const curvesRef = _useRef(null);
+  const [speed, setSpeed] = _useState(14);
   const [running, setRunning] = _useState(false);
   const [iter, setIter] = _useState(0);
   const [obj, setObj] = _useState(0);
@@ -86,13 +104,14 @@ function IstaDemo() {
 
   const lambda = () => lamFracRef.current * (probRef.current ? probRef.current.lamMax : 1);
 
-  function rebuild() { probRef.current = buildProblem(seed, noise); resetRun(); }
+  function rebuild() { probRef.current = buildProblem(seed, noise, corr); resetRun(); }
 
   function resetRun() {
     xRef.current = new Array(P).fill(0); yRef.current = new Array(P).fill(0);
     xPrevRef.current = new Array(P).fill(0); tkRef.current = 1;
     histRef.current = []; doneRef.current = false; prevObjRef.current = Infinity;
     const pr = probRef.current;
+    if (pr) curvesRef.current = bothCurves(pr, lambda(), 160);
     setIter(0); setStatus("IDLE");
     if (pr) { const o = objective(pr.A, pr.b, xRef.current, lambda()); setObj(+o.toFixed(3)); histRef.current = [o]; }
     setNnz(0); setSupport(0);
@@ -185,14 +204,14 @@ function IstaDemo() {
 
     // ---- objective curve inset (bottom-right) ----
     const ox = 300, oy = 250, ow = 204, oh = 110;
-    ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillText("OBJECTIVE vs ITERATION", ox, oy - 8);
-    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.strokeRect(ox, oy, ow, oh);
-    const hist = histRef.current;
-    if (hist.length > 1) {
-      const lo = Math.min(...hist), hi = Math.max(...hist), span = hi - lo || 1;
-      ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.8; ctx.beginPath();
-      hist.forEach((v, i) => { const px = ox + (i / (hist.length - 1)) * ow; const py = oy + oh - ((v - lo) / span) * (oh - 8) - 4; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
-      ctx.stroke();
+    const cur = curvesRef.current, hist = histRef.current;
+    if (cur) {
+      const n = Math.max(60, Math.min(160, hist.length)), lg = (v) => Math.max(-5, Math.log10(Math.max(1e-9, v - cur.best)));
+      const { sx: X, sy: Y } = window.drawAxes(ctx, [ox, oy, ox + ow, oy + oh - 22], { x: [0, n], y: [-5, 1], yTicks: [-4, -2, 0], yFmt: (p) => "1e" + p, xLabel: "iteration", yLabel: "GAP TO THE BEST OBJECTIVE" });
+      const line = (h, color, w, dash) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash); ctx.beginPath(); h.slice(0, n + 1).forEach((v, i) => { i ? ctx.lineTo(X(i), Y(lg(v))) : ctx.moveTo(X(0), Y(lg(v))); }); ctx.stroke(); ctx.setLineDash([]); };
+      line(cur.ista, "rgba(251,191,36,0.55)", 1.2, [3, 3]); line(cur.fista, "rgba(96,165,250,0.55)", 1.2, [3, 3]);
+      line(hist, algoRef.current === "ista" ? "#fbbf24" : "#60a5fa", 2.2, []);
+      ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "right"; ctx.fillStyle = "#fbbf24"; ctx.fillText("ISTA", ox + ow, oy - 7); ctx.fillStyle = "#60a5fa"; ctx.fillText("FISTA", ox + ow - 28, oy - 7); ctx.textAlign = "left";
     }
   }
 
@@ -205,16 +224,17 @@ function IstaDemo() {
     dprRef.current = window.sizeCanvas(cv, W, H);
     rebuild();
   }, []);
-  _useEffect(() => { rebuild(); }, [seed, noise]);
-  _useEffect(() => { if (probRef.current) { const o = objective(probRef.current.A, probRef.current.b, xRef.current, lambda()); setObj(+o.toFixed(3)); draw(); } }, [lamFrac]);
+  _useEffect(() => { rebuild(); }, [seed, noise, corr]);
+  _useEffect(() => { if (probRef.current) { setRunning(false); resetRun(); } }, [lamFrac]);
 
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => {
+    const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
       let done = false;
-      for (let i = 0; i < speedRef.current && !done; i++) done = stepOnce();
+      for (let i = due(t, speedRef.current); i > 0 && !done; i--) done = stepOnce();
       draw();
       if (done) { setRunning(false); return; }
       rafRef.current = requestAnimationFrame(loop);
@@ -232,10 +252,12 @@ function IstaDemo() {
       <SegmentedControl label="// ALGORITHM" tone="violet" value={algo} onChange={setAlgo}
         options={[{ value: "ista", label: "ISTA" }, { value: "fista", label: "FISTA" }]}
         help="ISTA is plain proximal gradient. FISTA adds Nesterov momentum, converging at O(1/k^2) instead of O(1/k) - watch the objective curve drop faster for the same iteration count." />
+      <Slider label="// FEATURE CORRELATION" min={0} max={0.95} step={0.05} value={corr} onChange={setCorr}
+        help="How much the 16 features overlap. Correlated features stretch the loss surface, so a plain gradient step has to stay small and convergence slows down." />
       <Slider label="// NOISE" min={0} max={0.4} step={0.02} value={noise} onChange={setNoise} tone="violet"
         help="Standard deviation of the noise added to the measurements b. More noise makes the true support harder to recover and usually calls for a larger lambda." />
-      <Slider label="// SPEED" min={1} max={20} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="Proximal steps per animation frame. Visual pacing only." />
+      <Slider label="// SPEED" min={1} max={60} step={1} value={speed} onChange={setSpeed} suffix=" steps/s"
+        help="Proximal steps per second. Visual pacing only." />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
@@ -311,6 +333,7 @@ function IstaDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="ISTA / Proximal Gradient (L1)"
       subtitle="Recover a sparse model with soft-thresholding - the proximal step that snaps small coefficients to exactly zero."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
@@ -320,5 +343,28 @@ function IstaDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the 16 estimated coefficients in violet, with the four true ones outlined in green. Bottom left: the soft-threshold function, where the red band is the range that gets set to zero. Bottom right: how far the objective still is from its best value, on a log scale, with the other algorithm dashed for comparison.",
+  tries: [
+    { ask: "Make the features overlap heavily. How far behind FISTA is plain ISTA?",
+      set: { "// ALGORITHM": "ISTA", "// FEATURE CORRELATION": 0.9, "// SPEED": 40 }, do: ["RUN"], after: 4000,
+      see: "The solid gold line falls slowly while the dashed blue FISTA line drops away from it. The gap grows with every iteration.",
+      why: "Overlapping features make a long narrow valley, and the step size is limited by its steep side. FISTA takes the same step from a point pushed forward along the last move, which improves the guaranteed error from 1/k to 1/k². Set the correlation to 0 and the two are nearly tied." },
+    { ask: "Push the penalty to 0.6. Do the true coefficients survive?",
+      set: { "// REGULARIZATION lambda": 0.6, "// SPEED": 40 }, do: ["RUN"], after: 4000,
+      see: "The large ones survive but shrink well below their green outlines. The smallest true one can vanish completely.",
+      why: "The threshold cuts the same amount off every coefficient, important or not. That bias is the price of the L1 penalty, and it is why people often refit without a penalty on the features it picked." },
+    { ask: "And with almost no penalty, 0.02, on noisy data?",
+      set: { "// REGULARIZATION lambda": 0.02, "// NOISE": 0.4, "// SPEED": 60 }, do: ["RUN"], after: 4000, check: ["NONZEROS > 5"],
+      see: "The nonzero count goes well above 4. The model has started using features that do nothing.",
+      why: "The band that sets values to zero is now narrower than the noise, so noise gets through and looks like signal." },
+  ],
+  math: [String.raw`w\leftarrow S_{t\lambda}\big(w-t\,\nabla f(w)\big),\qquad S_\tau(v)=\mathrm{sign}(v)\max(|v|-\tau,0)`, "Take a normal gradient step of size t on the squared error, then pull every coefficient toward zero by tλ and stop at zero."],
+  trap: "Thinking L1 gives zeros because it is a smaller penalty than L2. It gives zeros because its slope does not fade near zero: it keeps pulling with the same force until the coefficient is gone.",
+  say: "Proximal gradient handles a smooth loss plus a penalty that has a corner. You take a gradient step on the smooth part, then apply the penalty's proximal operator. For L1 that operator is soft-thresholding, which is where the exact zeros in a Lasso come from.",
+};
 
 window.mountDemo(<IstaDemo />);

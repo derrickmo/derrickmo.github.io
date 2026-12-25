@@ -8,7 +8,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 400, YMIN = -1.7, YMAX = 1.7;
+const W = 540, H = 280, H2 = 180, YMIN = -1.7, YMAX = 1.7;
 const gaussStd = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const px = x => (x + 1) / 2 * W;
 const py = y => H - (y - YMIN) / (YMAX - YMIN) * H;
@@ -36,19 +36,22 @@ function solveLinear(A, b) {
   }
   return M.map((r, i) => (Math.abs(M[i][i]) < 1e-12 ? 0 : r[n] / M[i][i]));
 }
+// Chebyshev polynomials instead of plain powers of x: the same curves, but the least-squares
+// system stays solvable at degree 15.
+const basis = (x, m) => { const p = [1, x]; for (let j = 2; j < m; j++) p.push(2 * x * p[j - 1] - p[j - 2]); return p.slice(0, m); };
 function fitPoly(xs, ys, deg, lambda) {
   const m = deg + 1;
   const XtX = Array.from({ length: m }, () => Array(m).fill(0));
   const Xty = Array(m).fill(0);
   for (let i = 0; i < xs.length; i++) {
-    const pw = []; let p = 1;
-    for (let j = 0; j < m; j++) { pw.push(p); p *= xs[i]; }
+    const pw = basis(xs[i], m);
     for (let a = 0; a < m; a++) { Xty[a] += pw[a] * ys[i]; for (let b = 0; b < m; b++) XtX[a][b] += pw[a] * pw[b]; }
   }
-  for (let a = 0; a < m; a++) XtX[a][a] += lambda;
+  for (let a = 0; a < m; a++) XtX[a][a] += lambda + 1e-9;
   return solveLinear(XtX, Xty);
 }
-const predict = (w, x) => { let s = 0, p = 1; for (let j = 0; j < w.length; j++) { s += w[j] * p; p *= x; } return s; };
+const predict = (w, x) => { const p = basis(x, w.length); let s = 0; for (let j = 0; j < w.length; j++) s += w[j] * p[j]; return s; };
+const MAXDEG = 15, NTEST = 300;
 const rmse = (w, xs, ys) => Math.sqrt(xs.reduce((a, x, i) => a + (predict(w, x) - ys[i]) ** 2, 0) / xs.length);
 
 function OverfittingDemo() {
@@ -58,17 +61,15 @@ function OverfittingDemo() {
 
   const [fn, setFn] = _useState("sine");
   const [degree, setDegree] = _useState(3);
-  const [n, setN] = _useState(20);
+  const [n, setN] = _useState(14);
   const [noise, setNoise] = _useState(0.18);
   const [lambda, setLambda] = _useState(0);
-  const [stats, setStats] = _useState({ tr: 0, te: 0, status: "—" });
+  const [stats, setStats] = _useState({ tr: 0, te: 0, best: "—", status: "—" });
 
   function gen() {
     const f = TRUE[fn];
-    const xs = Array.from({ length: n }, () => Math.random() * 2 - 1).sort((a, b) => a - b);
-    const ys = xs.map(x => f(x) + gaussStd() * noise);
-    const trX = [], trY = [], teX = [], teY = [];
-    xs.forEach((x, i) => { if (i % 3 === 1) { teX.push(x); teY.push(ys[i]); } else { trX.push(x); trY.push(ys[i]); } });
+    const draw1 = (k) => { const X = Array.from({ length: k }, () => Math.random() * 2 - 1).sort((a, b) => a - b); return [X, X.map(x => f(x) + gaussStd() * noise)]; };
+    const [trX, trY] = draw1(n), [teX, teY] = draw1(NTEST);
     dataRef.current = { trX, trY, teX, teY };
   }
 
@@ -76,8 +77,8 @@ function OverfittingDemo() {
     const cv = canvasRef.current; if (!cv) return;
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    // axes
+    ctx.clearRect(0, 0, W, H + H2);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
     ctx.strokeStyle = "rgba(96,165,250,0.15)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, py(0)); ctx.lineTo(W, py(0)); ctx.moveTo(px(0), 0); ctx.lineTo(px(0), H); ctx.stroke();
 
@@ -101,19 +102,29 @@ function OverfittingDemo() {
     ctx.stroke();
     // points
     const dot = (x, y, col) => { ctx.fillStyle = col; ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px(x), py(y), 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); };
+    ctx.fillStyle = "rgba(251,191,36,0.55)"; teX.forEach((x, i) => { if (i % 5 === 0) { ctx.beginPath(); ctx.arc(px(x), py(teY[i]), 2, 0, 7); ctx.fill(); } });
     trX.forEach((x, i) => dot(x, trY[i], "#60a5fa"));
-    teX.forEach((x, i) => dot(x, teY[i], "#fbbf24"));
+    ctx.restore();
 
-    const tr = rmse(w, trX, trY), te = rmse(w, teX, teY);
-    const status = te > tr * 2.2 && degree >= 5 ? "OVERFITTING" : (tr > 0.35 ? "UNDERFITTING" : "GOOD FIT");
-    setStats({ tr: tr.toFixed(3), te: te.toFixed(3), status });
+    // every degree at once: training error only falls, test error turns around
+    const curve = Array.from({ length: MAXDEG + 1 }, (_, d) => { const q = fitPoly(trX, trY, d, lambda); return [rmse(q, trX, trY), rmse(q, teX, teY)]; });
+    const [tr, te] = curve[degree], best = curve.reduce((b, v, i) => (v[1] < curve[b][1] ? i : b), 0);
+    const lg = (v) => Math.log10(Math.max(0.01, Math.min(10, v)));
+    const { sx, sy } = window.drawAxes(ctx, [44, H + 34, W - 14, H + H2 - 34], { x: [0, MAXDEG], y: [-2, 1], xTicks: [0, 3, 6, 9, 12, 15], yTicks: [-2, -1, 0, 1], yFmt: (p) => String(Math.pow(10, p)), xLabel: "polynomial degree", yLabel: "RMSE (log scale)" });
+    ctx.strokeStyle = "rgba(226,232,240,0.7)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(sx(degree), sy(-2)); ctx.lineTo(sx(degree), sy(1)); ctx.stroke();
+    [["#60a5fa", 0], ["#fbbf24", 1]].forEach(([col, k]) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.beginPath(); curve.forEach((v, d) => { d ? ctx.lineTo(sx(d), sy(lg(v[k]))) : ctx.moveTo(sx(d), sy(lg(v[k]))); }); ctx.stroke();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(sx(degree), sy(lg(curve[degree][k])), 4, 0, 7); ctx.fill();
+    });
+    const status = te < curve[best][1] * 1.25 ? "GOOD FIT" : degree < best ? "UNDERFITTING" : "OVERFITTING";
+    setStats({ tr: tr.toFixed(3), te: te > 99 ? "OVER 99" : te.toFixed(3), best, status });
   }
 
   function reseed() { gen(); draw(); }
 
   _useEffect(() => {
     const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
+    dprRef.current = window.sizeCanvas(cv, W, H + H2);
     gen(); draw();
   }, []);
   _useEffect(() => { draw(); }, [degree, lambda]);
@@ -129,7 +140,7 @@ function OverfittingDemo() {
       <Slider label="// POLYNOMIAL DEGREE" min={0} max={15} value={degree} onChange={setDegree} tone="violet"
         help="Model capacity. Low degree is too rigid (underfit); very high degree can bend through every training point and memorize the noise (overfit)." />
       <Slider label="// DATA POINTS" min={8} max={80} value={n} onChange={setN}
-        help="How many samples are drawn. More data makes overfitting harder to trigger at the same degree, because the curve has more constraints to satisfy." />
+        help="How many training points the fit gets to see. The test set is always 300 fresh points. More data makes overfitting harder to trigger at the same degree, because the curve has more constraints to satisfy." />
       <Slider label="// NOISE" min={0} max={0.5} step={0.02} value={noise} onChange={setNoise}
         help="Random scatter added to each sample. More noise gives a high-capacity model more spurious wiggle to chase and memorize." />
       <Slider label="// RIDGE λ" min={0} max={0.1} step={0.002} value={lambda} onChange={setLambda} tone="violet"
@@ -138,6 +149,7 @@ function OverfittingDemo() {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="TRAIN RMSE" value={stats.tr} />
         <StatReadout label="TEST RMSE" value={stats.te} accent="#fbbf24" />
+        <StatReadout label="BEST DEGREE" value={stats.best} />
       </div>
       <StatReadout label="STATUS" value={stats.status}
         accent={stats.status === "OVERFITTING" ? "#f87171" : stats.status === "GOOD FIT" ? "#34d399" : "var(--blue-lt)"} />
@@ -148,11 +160,10 @@ function OverfittingDemo() {
   const explainer = (
     <>
       <DemoP>
-        This fits a polynomial of the degree you choose to noisy samples of a true
-        function, a real least-squares solve using the normal equations with
-        optional ridge regularization, done in the browser. The dashed grey line is
-        the truth, the violet curve is what the model learned from the blue{" "}
-        <b>training</b> points, and the amber <b>test</b> points are held out.
+        The violet curve is a polynomial fitted to the blue <b>training</b> points.
+        The dashed line is the truth it never sees, and the small amber dots are{" "}
+        <b>test</b> points held back to grade it. The chart below repeats the fit at
+        every degree.
       </DemoP>
       <DemoUL>
         <DemoLI>
@@ -206,8 +217,9 @@ function OverfittingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Overfitting Lab"
-      subtitle="Fit a polynomial to noisy data and watch the bias-variance tradeoff play out in real time."
+      subtitle="Fit a polynomial to noisy points, then grade it on points it has never seen. Find the degree where the two errors part ways."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -215,5 +227,28 @@ function OverfittingDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the violet curve is the fit, the dashed line is the truth, blue points are what it trained on and the small amber dots are fresh test data. Bottom: training and test error at every degree. The vertical line marks the degree you chose.",
+  tries: [
+    { ask: "Give the fit 15 degrees of freedom for 14 points. What happens to the two errors?",
+      set: { "// POLYNOMIAL DEGREE": 14, "// DATA POINTS": 14 }, do: [], after: 500, check: ["STATUS has OVER", "TRAIN RMSE < 0.05"],
+      see: "Training error falls to almost zero. Test error explodes, often past 1 and sometimes far past it.",
+      why: "With as many parameters as points the curve can pass through all of them, noise included. Between the points nothing holds it down." },
+    { ask: "Keep the same degree, but collect 80 points. Is it still overfitting?",
+      set: { "// POLYNOMIAL DEGREE": 14, "// DATA POINTS": 80 }, do: [], after: 500, check: ["TEST RMSE < 0.6"],
+      see: "Much less. The curve follows the truth almost everywhere and the two errors nearly meet.",
+      why: "Overfitting is about capacity relative to data. The model did not get simpler. The data now leaves it far less freedom." },
+    { ask: "Back to 14 points. Can a small ridge penalty do what the extra data did?",
+      set: { "// POLYNOMIAL DEGREE": 14, "// DATA POINTS": 14, "// RIDGE λ": 0.06 }, do: [], after: 500, check: ["TEST RMSE < 1.2"],
+      see: "Most of it. The wild swings are gone and the test curve at the bottom stays flat instead of climbing.",
+      why: "The penalty makes large coefficients expensive, and wild swings need large coefficients. You keep the flexible model and lose the freedom to abuse it." },
+  ],
+  math: [String.raw`\min_w\ \lVert Xw-y\rVert^2+\lambda\lVert w\rVert^2`, "Fit the points, but pay for large weights. λ sets the price."],
+  trap: "Picking the degree with the lowest test error and then reporting that same number. Once you choose with it, it is no longer a clean test. Choose on validation data and test once.",
+  say: "I diagnose it from the two curves. If both errors are high, the model is underfitting. If training error is low and test error is high, it is overfitting, and I would try more data first, then regularization, then a smaller model.",
+};
 
 window.mountDemo(<OverfittingDemo />);

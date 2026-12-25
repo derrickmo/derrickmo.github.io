@@ -28,21 +28,6 @@ function buildA(l1, l2, thetaDeg) {
 const fOf = (A, x, y) => 0.5 * (A.a11 * x * x + 2 * A.a12 * x * y + A.a22 * y * y);
 const gradOf = (A, x, y) => [A.a11 * x + A.a12 * y, A.a12 * x + A.a22 * y];
 
-const RAMP = [
-  { t: 0, c: [8, 14, 30] }, { t: 0.4, c: [30, 58, 138] },
-  { t: 0.72, c: [59, 130, 246] }, { t: 1, c: [168, 85, 247] },
-];
-function rampColor(t) {
-  t = Math.max(0, Math.min(1, t));
-  for (let i = 1; i < RAMP.length; i++) {
-    if (t <= RAMP[i].t) {
-      const a = RAMP[i - 1], b = RAMP[i], f = (t - a.t) / (b.t - a.t);
-      const m = j => Math.round(a.c[j] + (b.c[j] - a.c[j]) * f);
-      return `rgb(${m(0)},${m(1)},${m(2)})`;
-    }
-  }
-  return "rgb(168,85,247)";
-}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const C_CD = "#c084fc", C_GD = "#fbbf24";
 
@@ -61,7 +46,7 @@ function CoordinateDescentDemo() {
   const [theta, setTheta] = _useState(35);
   const [sweep, setSweep] = _useState("cyclic");
   const [showGd, setShowGd] = _useState(true);
-  const [speed, setSpeed] = _useState(1);
+  const [speed, setSpeed] = _useState(8);
   const [running, setRunning] = _useState(false);
   const [cdSteps, setCdSteps] = _useState(0);
   const [cdLoss, setCdLoss] = _useState(0);
@@ -95,13 +80,9 @@ function CoordinateDescentDemo() {
     bg.width = W * dpr; bg.height = H * dpr;
     const ctx = bg.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const CS = 6, span = hi - lo || 1;
+    const span = hi - lo || 1;
     const norm = v => Math.log(1 + (v - lo)) / Math.log(1 + span);
-    for (let px = 0; px < W; px += CS) for (let py = 0; py < H; py += CS) {
-      const [x, y] = toParam(px + CS / 2, py + CS / 2);
-      ctx.fillStyle = rampColor(norm(fOf(Amat, x, y)));
-      ctx.fillRect(px, py, CS, CS);
-    }
+    window.paintSurface(ctx, 0, 0, W, H, (px, py) => { const [x, y] = toParam(px, py); return norm(fOf(Amat, x, y)); });
     bgRef.current = bg;
   }
 
@@ -192,10 +173,11 @@ function CoordinateDescentDemo() {
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => {
+    const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
       let done = false;
-      for (let i = 0; i < speedRef.current && !done; i++) done = stepOnce();
+      for (let i = due(t, speedRef.current); i > 0 && !done; i--) done = stepOnce();
       draw();
       if (done) { setRunning(false); return; }
       rafRef.current = requestAnimationFrame(loop);
@@ -217,8 +199,8 @@ function CoordinateDescentDemo() {
         help="How the next coordinate is chosen each step: cyclic alternates x, y, x, y; random picks one at random (closer to how large-scale coordinate-descent solvers actually run)." />
       <Toggle label="// SHOW GRADIENT DESCENT" checked={showGd} onChange={setShowGd} tone="violet"
         help="Overlay a gradient-descent run (gold) at the largest stable step. GD moves diagonally along the true downhill direction; coordinate descent is locked to axis-aligned moves." />
-      <Slider label="// SPEED" min={1} max={12} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="Coordinate updates per animation frame. Visual pacing only." />
+      <Slider label="// SPEED" min={1} max={60} step={1} value={speed} onChange={setSpeed} suffix=" steps/s"
+        help="Coordinate Updates per second. Visual pacing only." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
@@ -294,6 +276,7 @@ function CoordinateDescentDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Coordinate Descent"
       subtitle="Minimize one variable at a time, and watch axis-aligned moves stall when the coordinates are correlated."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
@@ -303,5 +286,28 @@ function CoordinateDescentDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Violet is coordinate descent: every move is purely horizontal or purely vertical, and stops at the lowest point on that line. Gold is gradient descent from the same start. Lines on the surface join points of equal loss.",
+  tries: [
+    { ask: "If the ravine lines up with the axes, how many coordinate moves reach the bottom?",
+      set: { "// ROTATION": 0 }, do: ["RUN"], after: 2500, check: ["CD UPDATES <= 5"],
+      see: "Two: one horizontal, one vertical.",
+      why: "With no rotation the loss is a separate function of each variable. Minimizing one does not disturb the other, so each needs exactly one visit." },
+    { ask: "Turn the same ravine to 45 degrees and stretch it further. Now what?",
+      set: { "// ROTATION": 45, "// CONDITIONING": 30, "// SPEED": 40 }, do: ["RUN"], after: 4000, check: ["CD UPDATES > 60"],
+      see: "A long staircase. Dozens of updates, each one shorter than the last.",
+      why: "The variables are now strongly correlated. Moving along one axis soon climbs the ravine wall, so each step has to be small. Nothing about the shape changed except its angle to the axes." },
+    { ask: "Does picking the coordinate at random do better than taking turns?",
+      set: { "// ROTATION": 45, "// SWEEP ORDER": "Random", "// SPEED": 40 }, do: ["RUN"], after: 4500,
+      see: "Not here. It needs well over the 48 updates that taking turns needs.",
+      why: "With two coordinates, a random pick chooses the one that is already optimal half of the time, and that update does nothing. Random order earns its keep in high dimensions, where it avoids bad orderings and has cleaner guarantees." },
+  ],
+  math: [String.raw`x_j\leftarrow \arg\min_{x_j} f(x_1,\dots,x_j,\dots,x_n)`, "Hold everything fixed except one variable and solve for it exactly. For the Lasso this one-variable problem has a closed form, which is why glmnet uses it."],
+  trap: "Blaming the stretch of the surface. An extreme stretch along the axes costs nothing. It is correlation between variables that ruins coordinate descent.",
+  say: "Coordinate descent minimizes one variable at a time with the others held fixed. It is excellent when each update has a closed form, as in the Lasso, and slow when features are correlated, because no single axis points down the valley.",
+};
 
 window.mountDemo(<CoordinateDescentDemo />);

@@ -230,12 +230,36 @@ function CountMinDemo() {
   );
 
   return (
-    <DemoLayout title="Count-Min Sketch"
-      subtitle="Estimate item frequencies in a massive stream using a tiny d×w table of hashed counters. Each item bumps one counter per row; a query takes the minimum, so collisions only ever overestimate. Widen the table or add rows to tighten the bound."
+    <DemoLayout
+      guide={GUIDE} title="Count-Min Sketch"
+      subtitle="Count millions of different items with a tiny table that sometimes overcounts and never undercounts."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the whole data structure, a few rows of counters, brighter where the count is higher. The amber cells belong to the item you are asking about. Bottom: for every item, the estimate as a violet bar and the true count as a green line. The bar is never below the line. With only 24 items an exact table would be smaller. The point is that this table stays the same size for a billion.",
+  tries: [
+    { ask: "Squeeze the table to 4 counters per row. Who suffers?",
+      set: { "// WIDTH  w (counters/row)": 4 }, do: ["RESET", "RESUME"], after: 3500, check: ["AVG OVEREST. > 100%"],
+      see: "The rare items. Their bars are many times too tall, while the most common item is off by about a third.",
+      why: "Everyone shares a counter with about five others. An extra 400 is a modest error for an item seen 1,200 times and a huge one for an item seen 40 times." },
+    { ask: "Widen each row to 40 counters. Does the error go away?",
+      set: { "// WIDTH  w (counters/row)": 40, "// DEPTH  d (hash rows)": 3 }, do: ["RESET", "RESUME"], after: 3500, check: ["AVG OVEREST. < 40%"],
+      see: "Nearly. Almost every bar sits exactly on its green line.",
+      why: "Width makes a collision less likely in each row. Depth gives an item several chances, and one clean row is enough, because the estimate is the minimum." },
+    { ask: "Make every item equally common. Does the sketch still help?",
+      set: { "// KEY SKEW (Zipf)": 0 }, do: ["RESET", "RESUME"], after: 3500, check: ["AVG OVEREST. > 30%"],
+      see: "Not much. Every estimate is inflated by a similar amount and no item stands out.",
+      why: "The error is proportional to the total count, not to the item's own count. The sketch is good at finding heavy hitters, and here there are none." },
+  ],
+  math: [String.raw`\hat c(x)=\min_{r}\,C[r][h_r(x)],\qquad c\le\hat c\le c+\varepsilon N`, "Collisions only ever add. With width e/ε and depth ln(1/δ), the overcount stays below ε times the stream length, except with probability δ."],
+  trap: "Using it for rare items, or for exact counts. The guarantee is relative to the whole stream, so an item seen five times can be reported as fifty.",
+  say: "It is a small table of counters with one hash function per row. An item increments one cell in each row, and a query takes the minimum. It never underestimates. I would use it to find heavy hitters in a stream when an exact table does not fit in memory.",
+};
 
 window.mountDemo(<CountMinDemo />);

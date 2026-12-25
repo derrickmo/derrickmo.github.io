@@ -9,23 +9,22 @@ const {
 const W = 540, H = 400, BINS = 64;
 const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-const DISTS = {
-  uniform: { mu: 0.5, sd: Math.sqrt(1 / 12), sample: () => Math.random() },
-  exponential: { mu: 1, sd: 1, sample: () => -Math.log(1 - Math.random()) },
-  bimodal: { mu: 0.5, sd: Math.sqrt(0.09 + 0.0025), sample: () => (Math.random() < 0.5 ? 0.2 : 0.8) + gauss() * 0.05 },
-};
 const normalPdf = (x, m, s) => Math.exp(-((x - m) ** 2) / (2 * s * s)) / (s * Math.sqrt(2 * Math.PI));
+const DISTS = {
+  uniform: { mu: 0.5, sd: Math.sqrt(1 / 12), sample: () => Math.random(), pdf: (x) => (x >= 0 && x <= 1 ? 1 : 0) },
+  exponential: { mu: 1, sd: 1, sample: () => -Math.log(1 - Math.random()), pdf: (x) => (x >= 0 ? Math.exp(-x) : 0) },
+  bimodal: { mu: 0.5, sd: Math.sqrt(0.09 + 0.0025), sample: () => (Math.random() < 0.5 ? 0.2 : 0.8) + gauss() * 0.05, pdf: (x) => normalPdf(x, 0.2, 0.05) + normalPdf(x, 0.8, 0.05) },
+};
 
 function CLTDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
   const stateRef = _useRef({ bins: new Array(BINS).fill(0), count: 0, sum: 0, sumsq: 0 });
   const rafRef = _useRef(null);
-  const lastRef = _useRef(0);
 
   const [dist, setDist] = _useState("uniform");
   const [nn, setNn] = _useState(5);
-  const [speed, setSpeed] = _useState(8);
+  const [speed, setSpeed] = _useState(500);
   const [running, setRunning] = _useState(false);
   const [stats, setStats] = _useState({ count: 0, obs: 0, theo: 0 });
   const distRef = _useRef(dist), nRef = _useRef(nn), spRef = _useRef(speed);
@@ -61,7 +60,7 @@ function CLTDemo() {
     ctx.clearRect(0, 0, W, H);
     const s = stateRef.current, [lo, hi] = range(), bw = (hi - lo) / BINS, total = s.count || 1;
     const max = Math.max(1, ...s.bins);
-    const baseY = H - 30, top = 30;
+    const baseY = H - 34, top = 30;
     // bars
     const cw = W / BINS;
     for (let i = 0; i < BINS; i++) {
@@ -85,8 +84,14 @@ function CLTDemo() {
     ctx.stroke();
     // axis
     ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.beginPath(); ctx.moveTo(0, baseY); ctx.lineTo(W, baseY); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "10px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
-    ctx.fillText("sample mean", W / 2, H - 8);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "10px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+    window.niceTicks(lo, hi, 7).forEach((v) => { const X = (v - lo) / (hi - lo) * W; if (X > 14 && X < W - 14) ctx.fillText(String(+v.toFixed(2)), X, baseY + 14); });
+    ctx.fillText("average of " + nRef.current + (nRef.current > 1 ? " draws" : " draw"), W / 2, H - 6);
+    // where every draw comes from, on the same horizontal scale
+    const ix = 12, iy = 26, iw = 150, ih = 60, pdf = d.pdf, xs = Array.from({ length: iw + 1 }, (_, i) => lo + i / iw * (hi - lo)), pm = Math.max(...xs.map(pdf));
+    ctx.fillStyle = "rgba(6,12,28,0.9)"; ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.fillRect(ix, iy, iw, ih); ctx.strokeRect(ix, iy, iw, ih);
+    ctx.fillStyle = "rgba(96,165,250,0.45)"; ctx.beginPath(); ctx.moveTo(ix, iy + ih); xs.forEach((x, i) => ctx.lineTo(ix + i, iy + ih - pdf(x) / pm * (ih - 8))); ctx.lineTo(ix + iw, iy + ih); ctx.fill();
+    ctx.fillStyle = "#94a3b8"; ctx.textAlign = "left"; ctx.fillText("ONE DRAW", ix, iy - 7);
 
     const obs = s.count > 1 ? Math.sqrt(Math.max(0, s.sumsq / s.count - (s.sum / s.count) ** 2)) : 0;
     setStats({ count: s.count, obs: +obs.toFixed(3), theo: +sd.toFixed(3) });
@@ -101,10 +106,10 @@ function CLTDemo() {
 
   _useEffect(() => {
     if (!running) return;
-    let alive = true;
+    let alive = true; const due = window.makePacer();
     const loop = (t) => {
       if (!alive) return;
-      if (t - lastRef.current > 1000 / 60) { lastRef.current = t; addMeans(spRef.current); draw(); }
+      const k = due(t, spRef.current); if (k) { addMeans(k); draw(); }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
@@ -119,8 +124,8 @@ function CLTDemo() {
         help="The raw population each sample is drawn from. Uniform, a skewed exponential, or a two-humped bimodal. The CLT works no matter how non-Gaussian this is." />
       <Slider label="// SAMPLE SIZE (n)" min={1} max={50} value={nn} onChange={setNn} tone="violet"
         help="How many draws are averaged into each sample mean. Larger n makes the histogram more bell-shaped and narrower, with its spread shrinking as 1/√n." />
-      <Slider label="// SPEED" min={1} max={40} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="How many sample means are drawn per frame. Visual pacing only: it does not change the statistics." />
+      <Slider label="// SPEED" min={20} max={3000} step={20} value={speed} onChange={setSpeed} suffix=" /s"
+        help="How many averages are drawn per second. It changes the pace, not the statistics." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={reset}>RESET</DemoButton>
@@ -130,7 +135,7 @@ function CLTDemo() {
         <StatReadout label="σ/√n" value={stats.theo} accent="#e0e7ff" />
       </div>
       <StatReadout label="SAMPLE MEANS DRAWN" value={stats.count} />
-      <Legend items={[{ color: "rgba(192,132,252,0.7)", label: "MEANS HISTOGRAM" }, { color: "#e0e7ff", label: "NORMAL σ/√n" }]} />
+      <Legend items={[{ color: "rgba(192,132,252,0.7)", label: "MEANS HISTOGRAM" }, { color: "#e0e7ff", label: "NORMAL σ/√n" }, { color: "rgba(96,165,250,0.6)", label: "THE SOURCE" }]} />
     </ControlGroup>
   );
   const explainer = (
@@ -189,12 +194,36 @@ function CLTDemo() {
   );
 
   return (
-    <DemoLayout title="Central Limit Theorem"
-      subtitle="Average samples from any distribution and watch the means pile up into a Gaussian."
+    <DemoLayout
+      guide={GUIDE} title="Central Limit Theorem"
+      subtitle="Average draws from any source, however odd its shape, and watch the averages settle into the same bell curve."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The small box is the source that every draw comes from. Each violet bar counts how often an average of n draws landed there. The white curve is the normal curve the theorem predicts, drawn before any data arrives.",
+  tries: [
+    { ask: "Average one draw at a time from the two-humped source. What does the histogram look like?",
+      set: { "// BASE DISTRIBUTION": "Bimodal", "// SAMPLE SIZE (n)": 1, "// SPEED": 1500 }, do: ["RUN"], after: 2200, check: ["SAMPLE MEANS DRAWN > 1500"],
+      see: "Exactly like the source: two humps, nothing like the white curve.",
+      why: "An average of one number is that number. The theorem is about averages of many draws, not about raw data." },
+    { ask: "Same source, n = 5. Is that already enough?",
+      set: { "// BASE DISTRIBUTION": "Bimodal", "// SAMPLE SIZE (n)": 5, "// SPEED": 1500 }, do: ["RUN"], after: 2500, check: ["OBSERVED σ < 0.15"],
+      see: "Not quite. There are still separate spikes, but their outline already follows the white curve.",
+      why: "Each average depends mostly on how many of the five draws came from the right hump: 0 to 5, so six cases. That count is binomial, and a binomial approaches the normal." },
+    { ask: "Use the lopsided exponential source, first at n = 30.",
+      set: { "// BASE DISTRIBUTION": "Exponential", "// SAMPLE SIZE (n)": 30, "// SPEED": 1500 }, do: ["RUN"], after: 2500, check: ["OBSERVED σ < 0.2"],
+      see: "The bars follow the normal curve closely, with only a slight lean to the right. The width is about 0.18, just as σ/√n says.",
+      why: "Averaging washes out the shape of the source and keeps only its mean and its spread. The more skewed the source, the larger n has to be." },
+  ],
+  math: [String.raw`\bar X_n\ \approx\ \mathcal N\!\Big(\mu,\ \frac{\sigma^2}{n}\Big)`, "The average of n independent draws is close to normal, and its spread shrinks with the square root of n."],
+  trap: "Claiming that with enough data, the data become normal. They do not. Only the distribution of the average does. It also needs a finite variance, so very heavy tails break it.",
+  say: "Averages of many independent draws are approximately normal whatever the source looks like, as long as its variance is finite. That is why A/B tests can put an interval of about two standard errors on a mean. Halving that interval takes four times the data.",
+};
 
 window.mountDemo(<CLTDemo />);

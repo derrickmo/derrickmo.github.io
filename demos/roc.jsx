@@ -203,12 +203,36 @@ function ROCDemo() {
   );
 
   return (
-    <DemoLayout title="ROC, PR & Thresholds"
-      subtitle="One score, many decisions: move the threshold and watch precision, recall, ROC, and PR trade off."
+    <DemoLayout
+      guide={GUIDE} title="ROC, PR & Thresholds"
+      subtitle="A model gives scores. You choose the cutoff. Move it and see every metric trade off at once."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/supervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the scores a model gives to negatives and positives, with your threshold between them. Bottom left: every threshold drawn as one point of the ROC curve. Bottom right: the same thresholds as precision against recall. The amber dot is where you are now.",
+  tries: [
+    { ask: "Make positives rare, at 5 percent. Which curve notices?",
+      set: { "// POSITIVE PRIOR": 0.05 }, do: [], after: 400, check: ["ROC AUC > 0.9", "PRECISION < 30%"],
+      see: "Only the precision-recall curve. ROC AUC stays at 0.92 while precision drops from 84% to about 22%.",
+      why: "ROC uses rates inside each class, so class sizes cancel out. Precision mixes both classes, and 16% of a huge negative class swamps the few positives." },
+    { ask: "With rare positives, move the threshold until most alarms are real. What does it cost?",
+      set: { "// POSITIVE PRIOR": 0.05, "// THRESHOLD": 2 }, do: [], after: 400, check: ["PRECISION > 50%", "TPR / RECALL < 20%"],
+      see: "Precision climbs to 86%, but recall falls to 16%. Most positives are missed.",
+      why: "The threshold only moves you along the curve. It trades one error for the other. To get both, you need better separation." },
+    { ask: "Improve the model instead: raise the separation to 3.5.",
+      set: { "// CLASS SEPARATION": 3.5 }, do: [], after: 400, check: ["ROC AUC > 0.98"],
+      see: "Both curves push toward their ideal corner, and the same threshold gives better precision and better recall.",
+      why: "AUC measures how well the model ranks positives above negatives. That is a property of the model, not of the threshold." },
+  ],
+  math: [String.raw`\text{AUC}=P(\text{score}_{+}>\text{score}_{-})`, "Pick one positive and one negative at random. AUC is the chance that the model scores the positive higher."],
+  trap: "Reporting only ROC AUC on imbalanced data. A model with 0.92 can still raise four false alarms for every real one. Show precision and recall too.",
+  say: "I choose the threshold from the cost of each kind of mistake, on validation data. ROC AUC tells me about ranking quality. When positives are rare I look at the precision-recall curve, because ROC does not react to class balance.",
+};
 
 window.mountDemo(<ROCDemo />);

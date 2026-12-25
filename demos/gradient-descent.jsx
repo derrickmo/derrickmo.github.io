@@ -43,21 +43,6 @@ const SURFACES = {
   },
 };
 
-const RAMP = [
-  { t: 0, c: [8, 14, 30] }, { t: 0.4, c: [30, 58, 138] },
-  { t: 0.72, c: [59, 130, 246] }, { t: 1, c: [168, 85, 247] },
-];
-function rampColor(t) {
-  t = Math.max(0, Math.min(1, t));
-  for (let i = 1; i < RAMP.length; i++) {
-    if (t <= RAMP[i].t) {
-      const a = RAMP[i - 1], b = RAMP[i], f = (t - a.t) / (b.t - a.t);
-      const m = j => Math.round(a.c[j] + (b.c[j] - a.c[j]) * f);
-      return `rgb(${m(0)},${m(1)},${m(2)})`;
-    }
-  }
-  return "rgb(168,85,247)";
-}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function GradientDescentDemo() {
@@ -72,7 +57,7 @@ function GradientDescentDemo() {
   const [surf, setSurf] = _useState("bowl");
   const [opt, setOpt] = _useState("sgd");
   const [lr, setLr] = _useState(0.03);
-  const [speed, setSpeed] = _useState(3);
+  const [speed, setSpeed] = _useState(60);
   const [running, setRunning] = _useState(false);
   const [steps, setSteps] = _useState(0);
   const [loss, setLoss] = _useState(0);
@@ -105,13 +90,8 @@ function GradientDescentDemo() {
     bg.width = W * dpr; bg.height = H * dpr;
     const ctx = bg.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const CS = 6;
     const norm = v => Math.log(1 + v - lo) / Math.log(1 + hi - lo);
-    for (let px = 0; px < W; px += CS) for (let py = 0; py < H; py += CS) {
-      const [x, y] = toParam(px + CS / 2, py + CS / 2);
-      ctx.fillStyle = rampColor(norm(SURFACES[surf].f(x, y)));
-      ctx.fillRect(px, py, CS, CS);
-    }
+    window.paintSurface(ctx, 0, 0, W, H, (px, py) => { const [x, y] = toParam(px, py); return norm(SURFACES[surf].f(x, y)); });
     bgRef.current = bg;
   }
 
@@ -208,10 +188,11 @@ function GradientDescentDemo() {
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => {
+    const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
       let done = false;
-      for (let i = 0; i < speedRef.current && !done; i++) done = stepOnce();
+      for (let i = due(t, speedRef.current); i > 0 && !done; i--) done = stepOnce();
       draw();
       if (done) { setRunning(false); return; }
       rafRef.current = requestAnimationFrame(loop);
@@ -235,7 +216,7 @@ function GradientDescentDemo() {
         help="The update rule. SGD steps along the raw gradient. Momentum builds velocity. RMSProp rescales each direction by its recent gradient. Adam does both." />
       <Slider label="// LEARNING RATE" min={0.001} max={0.3} step={0.001} value={lr} onChange={setLr}
         help="How big each step is. Too small crawls. Too large overshoots and can diverge, so watch the loss blow up." />
-      <Slider label="// SPEED" min={1} max={20} value={speed} onChange={setSpeed} suffix=" /frame"
+      <Slider label="// SPEED" min={5} max={300} step={5} value={speed} onChange={setSpeed} suffix=" steps/s"
         help="How many optimizer steps run per animation frame. This is visual pacing only and does not change the math." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
@@ -248,7 +229,7 @@ function GradientDescentDemo() {
       </div>
       <StatReadout label="STATUS" value={status}
         accent={status === "CONVERGED" ? "#34d399" : status === "DIVERGED" ? "#f87171" : "var(--blue-lt)"} />
-      <Legend items={[{ color: "#fbbf24", label: "START" }, { color: "#fff", label: "CURRENT", border: "1px solid #c084fc" }, { color: "#a855f7", label: "HIGH LOSS" }, { color: "#0a1428", label: "LOW LOSS" }]} />
+      <Legend items={[{ color: "#fbbf24", label: "START" }, { color: "#fff", label: "CURRENT", border: "1px solid #c084fc" }, { color: window.SURFACE.high, label: "HIGH LOSS" }, { color: window.SURFACE.low, label: "LOW LOSS", border: window.SURFACE.border }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>Tip: click the surface to drop a new start point.</div>
     </ControlGroup>
   );
@@ -341,6 +322,7 @@ function GradientDescentDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Gradient Descent"
       subtitle="Drop a point on a loss surface and race four optimizers to the bottom."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
@@ -350,5 +332,28 @@ function GradientDescentDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "You are looking straight down on a loss surface. Dark is low loss, violet is high, and each thin line joins points of equal loss, so lines packed together mean a steep slope. The gold dot is where the run started, the white dot is where it is now.",
+  tries: [
+    { ask: "SGD has just crossed this ravine without trouble at a learning rate of 0.03. What happens at 0.17?",
+      set: { "// OPTIMIZER": "SGD", "// LEARNING RATE": 0.17 }, do: ["RUN"], after: 1500, check: ["STATUS has OFF"],
+      see: "It bounces from wall to wall, each bounce bigger than the last, until a step leaves the map.",
+      why: "The steep direction has curvature 12, and plain gradient descent is only stable while the learning rate stays below 2 / 12 = 0.167. One notch past that limit and every step overshoots by more than it corrects. The steepest direction sets the speed limit for all of them." },
+    { ask: "Same ravine, same learning rate of 0.005. Which gets to the bottom in fewer steps, SGD or Momentum?",
+      set: { "// OPTIMIZER": "Momentum", "// LEARNING RATE": 0.005 }, do: ["RUN"], after: 4000, check: ["STATUS has CONVERGED"],
+      see: "Momentum, by several times. Switch back to SGD at the same rate and it needs hundreds of steps more.",
+      why: "Along the flat floor every gradient points the same way, so the velocity builds up to about ten times a single step. Across the walls the gradients alternate and cancel." },
+    { ask: "On the surface with many minima, does Adam find the lowest one from the top right corner?",
+      set: { "// LOSS SURFACE": "Many minima", "// OPTIMIZER": "Adam", "// LEARNING RATE": 0.03 }, do: ["RUN"], after: 3500, check: ["LOSS > 0", "STATUS has CONVERGED"],
+      see: "No. It settles in a nearby dip and reports CONVERGED. Click other starting points and you reach other dips.",
+      why: "Every optimizer here only feels the slope under it. CONVERGED means the gradient is zero, not that this is the best point on the map." },
+  ],
+  math: [String.raw`\theta_{t+1}=\theta_t-\eta\,\nabla L(\theta_t)`, "The learning rate η scales the gradient. On a quadratic it must stay below 2 divided by the largest curvature, or the steps grow instead of shrink."],
+  trap: "Reading a flat loss curve as \"at the minimum\". Near a saddle, on a plateau or with a tiny learning rate the loss is just as flat. Check the gradient norm and try a different rate before you stop.",
+  say: "SGD takes a step against the gradient. Momentum averages past gradients, which speeds up the directions that agree and damps the ones that alternate. Adam also divides by a running gradient size, so each parameter gets its own step size. I start with Adam for transformers, and with SGD plus momentum when I can afford to tune.",
+};
 
 window.mountDemo(<GradientDescentDemo />);

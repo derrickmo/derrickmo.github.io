@@ -22,7 +22,7 @@ function BiasVarianceDecompDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
   const [degSel, setDegSel] = _useState(3);
-  const [noise, setNoise] = _useState(0.18);
+  const [noise, setNoise] = _useState(0.22);
   const [N, setN] = _useState(14);
   const [T, setT] = _useState(40);
   const [seed, setSeed] = _useState(1);
@@ -34,13 +34,12 @@ function BiasVarianceDecompDemo() {
   function randn(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
   const truef = (x) => 0.5 + 0.4 * Math.sin(2 * Math.PI * x) - 0.2 * x;
 
+  // Chebyshev polynomials on [0,1], so the least-squares system stays solvable at degree 12.
+  const basis = (x, m) => { const u = 2 * x - 1, p = [1, u]; for (let j = 2; j < m; j++) p.push(2 * u * p[j - 1] - p[j - 2]); return p.slice(0, m); };
   function polyfit(xs, ys, deg) {
     const n = xs.length, m = deg + 1;
     const A = Array.from({ length: m }, () => new Array(m).fill(0)), b = new Array(m).fill(0);
-    for (let i = 0; i < n; i++) {
-      const pw = [1]; for (let kk = 1; kk < 2 * m; kk++) pw[kk] = pw[kk - 1] * xs[i];
-      for (let r = 0; r < m; r++) { b[r] += pw[r] * ys[i]; for (let c = 0; c < m; c++) A[r][c] += pw[r + c]; }
-    }
+    for (let i = 0; i < n; i++) { const pw = basis(xs[i], m); for (let r = 0; r < m; r++) { b[r] += pw[r] * ys[i]; for (let c = 0; c < m; c++) A[r][c] += pw[r] * pw[c]; } }
     for (let c = 0; c < m; c++) {
       let piv = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
       [A[c], A[piv]] = [A[piv], A[c]]; [b[c], b[piv]] = [b[piv], b[c]];
@@ -49,28 +48,34 @@ function BiasVarianceDecompDemo() {
     }
     return b;
   }
-  const polyval = (c, x) => { let p = 1, s = 0; for (let kk = 0; kk < c.length; kk++) { s += c[kk] * p; p *= x; } return s; };
+  const polyval = (c, x) => { const p = basis(x, c.length); let s = 0; for (let k = 0; k < c.length; k++) s += c[k] * p[k]; return s; };
 
   function build() {
     const r = rng(seed * 2654435761);
     const G = 60, grid = Array.from({ length: G }, (_, i) => i / (G - 1));
     const ftrue = grid.map(truef);
+    // The x positions are the same in every training set and only the noise is redrawn, which is
+    // the textbook setting. With random x a few fits explode at high degree, and those outliers
+    // drag the average with them until bias appears to rise with complexity. They sit closer
+    // together near the ends, where polynomials are hardest to pin down.
+    const xs = Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(Math.PI * (i + 0.5) / N)), clean = xs.map(truef);
     // per-degree: ensemble of grid predictions
     const byDeg = []; // [{preds: T×G, bias2, varc, total}]
     for (let d = 1; d <= MAXD; d++) {
       const preds = [];
       for (let t = 0; t < T; t++) {
-        const xs = Array.from({ length: N }, () => r());
-        const ys = xs.map(x => truef(x) + noise * randn(r));
+        const ys = clean.map(y => y + noise * randn(r));
         const c = polyfit(xs, ys, d);
         preds.push(grid.map(x => polyval(c, x)));
       }
       // mean prediction per grid point
       const mean = grid.map((_, g) => { let s = 0; for (let t = 0; t < T; t++) s += preds[t][g]; return s / T; });
-      let bias2 = 0, varc = 0;
+      // A least-squares fit is linear in y, so the average over endless noise draws is exactly the
+      // fit to the noise-free values. That gives bias without the error of a finite ensemble.
+      const cInf = polyfit(xs, clean, d); let bias2 = 0, varc = 0;
       for (let g = 0; g < G; g++) {
-        bias2 += (mean[g] - ftrue[g]) ** 2;
-        let v = 0; for (let t = 0; t < T; t++) v += (preds[t][g] - mean[g]) ** 2; varc += v / T;
+        bias2 += (polyval(cInf, grid[g]) - ftrue[g]) ** 2;
+        let v = 0; for (let t = 0; t < T; t++) v += (preds[t][g] - mean[g]) ** 2; varc += v / (T - 1);
       }
       bias2 /= G; varc /= G;
       byDeg.push({ preds, mean, bias2, varc, total: bias2 + varc + noise * noise });
@@ -92,7 +97,7 @@ function BiasVarianceDecompDemo() {
     const emax = Math.min(0.35, Math.max(...st.byDeg.map(d => d.total)) * 1.05) || 0.3;
     const AX = (d) => pad + (d - 1) / (MAXD - 1) * (W - pad - 20);
     const AY = (e) => aTop + (1 - Math.min(e, emax) / emax) * aH;
-    ctx.fillStyle = "#e2e8f0"; ctx.fillText("ERROR DECOMPOSITION vs model complexity (degree)", pad, 20);
+    window.drawAxes(ctx, [pad, aTop, W - 20, aTop + aH], { x: [1, MAXD], y: [0, emax], xTicks: [1, 3, 5, 7, 9, 11], xLabel: "polynomial degree", yLabel: "squared error" }); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     // irreducible noise line
     ctx.strokeStyle = "rgba(148,163,184,0.5)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(pad, AY(st.sigma2)); ctx.lineTo(W - 20, AY(st.sigma2)); ctx.stroke(); ctx.setLineDash([]);
@@ -105,12 +110,9 @@ function BiasVarianceDecompDemo() {
     // selected-degree marker
     ctx.strokeStyle = "rgba(226,232,240,0.7)"; ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(AX(degSel), aTop); ctx.lineTo(AX(degSel), aTop + aH); ctx.stroke();
-    // degree ticks
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
-    for (let d = 1; d <= MAXD; d += (MAXD > 8 ? 2 : 1)) ctx.fillText(String(d), AX(d) - 3, aTop + aH + 12);
 
     // ---- Panel B: ensemble of fits at selected degree ----
-    const bTop = aTop + aH + 40, bH = H - bTop - 22, bPad = 44;
+    const bTop = aTop + aH + 56, bH = H - bTop - 22, bPad = 44;
     const dd = st.byDeg[degSel - 1];
     const ylo = -0.3, yhi = 1.3;
     const BX = (x) => bPad + x * (W - bPad - 20);
@@ -145,7 +147,7 @@ function BiasVarianceDecompDemo() {
         help="Polynomial degree of each model, and the marker on the top curve. Low degree = the spaghetti is tight but misses the curve (bias). High degree = every model wiggles differently (variance)." />
       <Slider label="// LABEL NOISE σ" min={0.05} max={0.4} step={0.01} value={noise} onChange={setNoise}
         help="Std of the noise added to training labels. Sets the irreducible σ² floor AND inflates variance, since noisier data makes flexible models chase the noise." />
-      <Slider label="// TRAIN POINTS N" min={6} max={40} step={1} value={N} onChange={setN}
+      <Slider label="// TRAIN POINTS N" min={14} max={60} step={1} value={N} onChange={setN}
         help="Points per training set. More data suppresses variance, so the high-degree models stop overfitting, the U-curve flattens and its minimum shifts right." />
       <Slider label="// ENSEMBLE SIZE" min={10} max={80} step={5} value={T} onChange={setT}
         help="How many independent training sets we draw to estimate the averages. Larger = smoother, more accurate bias/variance estimates." />
@@ -233,12 +235,36 @@ function BiasVarianceDecompDemo() {
   );
 
   return (
-    <DemoLayout title="Bias-Variance Decomposition"
-      subtitle="Fit many models to resampled noisy data and watch error split into bias², variance, and irreducible noise. Sweep complexity to trace the U-curve, and add data to see variance collapse."
+    <DemoLayout
+      guide={GUIDE} title="Bias-Variance Decomposition"
+      subtitle="Train the same model on 40 noisy versions of the data and see where its error comes from: being wrong on average, or being unstable."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the three parts of the error at each polynomial degree. Bottom: one thin red curve per training set, their average in violet and the truth in dashed green. Bias is the gap between violet and green. Variance is how wide the red bundle is.",
+  tries: [
+    { ask: "Fit straight lines to a wavy truth. Which part of the error dominates?",
+      set: { "// COMPLEXITY (degree)": 1 }, do: [], after: 500, check: ["BIAS² > 0.02", "VARIANCE < 0.02"],
+      see: "Bias. The red lines agree with each other, and they are all wrong in the same way.",
+      why: "A line cannot bend. Averaging a thousand of them still gives a line, so more data would not help." },
+    { ask: "Now degree 11. Which part dominates?",
+      set: { "// COMPLEXITY (degree)": 11 }, do: [], after: 500, check: ["BIAS² < 0.001", "VARIANCE > 0.025"],
+      see: "Variance. The average sits right on the truth, but no single red curve does.",
+      why: "The model can represent the truth and has enough freedom left to chase the noise. In real life you get one red curve, not the average." },
+    { ask: "Keep degree 11 and use 60 training points. What moves?",
+      set: { "// COMPLEXITY (degree)": 11, "// TRAIN POINTS N": 60 }, do: [], after: 600, check: ["VARIANCE < 0.02"],
+      see: "Variance falls to about a fifth. Bias does not change, and the noise floor stays where it was.",
+      why: "Variance here grows with parameters per data point. More data lets you afford a richer model. Nothing you do to the model removes the noise floor." },
+  ],
+  math: [String.raw`\mathbb{E}\big[(y-\hat f)^2\big]=\text{bias}^2+\text{variance}+\sigma^2`, "Wrong on average, plus unstable from one training set to the next, plus noise nobody can predict."],
+  trap: "Trying to read bias and variance off a single trained model. Both are defined over many training sets. With one model you infer them from the gap between training and validation error.",
+  say: "High bias means the model is too simple, so I add features or capacity. High variance means it is too sensitive to its training set, so I add data, regularize or average several models. Bagging lowers variance. Boosting mostly lowers bias.",
+};
 
 window.mountDemo(<BiasVarianceDecompDemo />);

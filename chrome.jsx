@@ -658,7 +658,7 @@ function Footer() {
                     border: `1px solid ${border}`, borderRadius: 4,
                     background: "rgba(13, 24, 52, 0.6)",
                     padding: "20px 22px", display: "flex", flexDirection: "column", gap: 10,
-                    textDecoration: "none", textAlign: "left", font: "inherit", width: "100%", cursor: "pointer",
+                    textDecoration: "none", textAlign: "left", font: "inherit", width: "100%", boxSizing: "border-box", cursor: "pointer",
                     transition: "transform .2s, border-color .2s, box-shadow .2s",
                   }}
                   onMouseEnter={e => {

@@ -1,14 +1,11 @@
 // demos/gradient-clipping.jsx — why exploding gradients need clipping.
 //
-// Some loss surfaces have a "cliff": a near-flat plateau that drops off a steep
-// wall (classic in RNNs / deep nets). On the plateau the gradient is tiny, so
-// the optimizer crawls — until it hits the wall, where the gradient suddenly
-// spikes. One unclipped step then multiplies that huge gradient by the learning
-// rate and launches the parameters across the map (the explosion). Gradient
-// clipping rescales any gradient whose norm exceeds a threshold τ back down to τ:
+// A steady slope that runs into a wall, the shape Pascanu et al. drew for recurrent networks.
+// On the slope the gradient is ordinary. A walker that lands a little way inside the wall gets
+// an enormous gradient back, and one unclipped step throws it across the map. Clipping rescales
+// any gradient longer than a threshold τ:
 //      g ← g · min(1, τ / ||g||)
-// Same direction, bounded length. The clipped walker eases over the cliff; the
-// unclipped one ricochets. We run both from the same start on the same surface.
+// Same direction, bounded length. Both walkers run from the same start on the same surface.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
@@ -16,73 +13,62 @@ const {
   Slider, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 480;
+const W = 540, H = 470;
 const X0 = -1.6, X1 = 1.6, Y0 = -1.25, Y1 = 1.25;
 const START = { x: 1.15, y: 0.95 };
+const WALL = -0.5, SLOPE = 2.5;
+const RED = "#f87171", GREEN = "#34d399";
+
+// A steady slope that runs into a wall. The wall is where the gradient explodes: a walker that
+// lands even slightly inside it is pushed back by a force that grows with the depth.
+const stiff = (k) => 25 * k;
+const lossAt = (k, x, y) => SLOPE * (x - WALL) + (x < WALL ? 0.5 * stiff(k) * (WALL - x) ** 2 : 0) + 0.25 * y * y + 0.05;
+const gradAt = (k, x, y) => [SLOPE - (x < WALL ? stiff(k) * (WALL - x) : 0), 0.5 * y];
+const newWalker = (k) => ({ x: START.x, y: START.y, path: [[START.x, START.y]], losses: [lossAt(k, START.x, START.y)], maxStep: 0, gone: 0 });
 
 function GradientClippingDemo() {
   const canvasRef = _useRef(null);
+  const bgRef = _useRef({});
   const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
   const [lr, setLr] = _useState(0.06);
-  const [tau, setTau] = _useState(1.0);
+  const [tau, setTau] = _useState(3);
   const [k, setK] = _useState(12);
-  const [speed, setSpeed] = _useState(6);
+  const [speed, setSpeed] = _useState(8);
   const [running, setRunning] = _useState(true);
   const [, setTick] = _useState(0);
   const sim = _useRef(null);
+  if (!sim.current) sim.current = { raw: newWalker(k), clip: newWalker(k), gMax: 0, step: 0 };
 
-  const H_WALL = 5;
-  const sig = (z) => 1 / (1 + Math.exp(-z));
-  function loss(x, y) { return H_WALL * sig(k * x) + 0.15 * y * y + 0.3 * x; }
-  function grad(x, y) { const s = sig(k * x); return [H_WALL * k * s * (1 - s) + 0.3, 0.3 * y]; }
-  const norm = (g) => Math.hypot(g[0], g[1]);
+  function reset() { sim.current = { raw: newWalker(k), clip: newWalker(k), gMax: 0, step: 0 }; setTick(t => t + 1); }
+  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [k, lr, tau]);
 
-  function reset() {
-    sim.current = {
-      unc: { x: START.x, y: START.y, path: [[START.x, START.y]], dead: false, maxStep: 0 },
-      clp: { x: START.x, y: START.y, path: [[START.x, START.y]] },
-      gRaw: 0, gClip: 0, step: 0, exploded: false,
-    };
-    setTick(t => t + 1);
+  function move(w, limit) {
+    if (w.gone) return;
+    const [gx, gy] = gradAt(k, w.x, w.y), n = Math.hypot(gx, gy), c = Math.min(1, limit / n);
+    if (limit === Infinity) sim.current.gMax = Math.max(sim.current.gMax, n);
+    w.x -= lr * c * gx; w.y -= lr * c * gy;
+    w.maxStep = Math.max(w.maxStep, lr * c * n);
+    w.path.push([w.x, w.y]); w.losses.push(lossAt(k, w.x, w.y));
+    if (w.x < X0 || w.x > X1 || w.y < Y0 || w.y > Y1) w.gone = sim.current.step;
   }
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [k]);
-
   function stepOnce() {
-    const st = sim.current; if (!st) return;
-    // unclipped walker
-    if (!st.unc.dead) {
-      const g = grad(st.unc.x, st.unc.y);
-      const sx = lr * g[0], sy = lr * g[1], slen = Math.hypot(sx, sy);
-      st.unc.maxStep = Math.max(st.unc.maxStep, slen);
-      st.unc.x -= sx; st.unc.y -= sy;
-      st.unc.path.push([st.unc.x, st.unc.y]);
-      if (st.unc.path.length > 400) st.unc.path.shift();
-      if (st.unc.x < X0 - 1 || st.unc.x > X1 + 1 || st.unc.y < Y0 - 1 || st.unc.y > Y1 + 1) { st.unc.dead = true; st.exploded = true; }
-      st.gRaw = norm(g);
-    }
-    // clipped walker
-    {
-      const g = grad(st.clp.x, st.clp.y);
-      const n = norm(g), scale = Math.min(1, tau / (n || 1e-9));
-      const gx = g[0] * scale, gy = g[1] * scale;
-      st.clp.x -= lr * gx; st.clp.y -= lr * gy;
-      st.clp.path.push([st.clp.x, st.clp.y]);
-      if (st.clp.path.length > 400) st.clp.path.shift();
-      st.gClip = n * scale;
-    }
-    st.step++;
+    const st = sim.current; if (st.step >= 120) return true;
+    st.step++; move(st.raw, Infinity); move(st.clip, tau); return false;
   }
 
   _useEffect(() => {
-    let last = performance.now();
-    const tick = (now) => {
-      if (running && now - last > 230 / speed) { last = now; stepOnce(); setTick(t => t + 1); }
-      draw();
-      rafRef.current = requestAnimationFrame(tick);
+    if (!running) return;
+    let raf, alive = true; const due = window.makePacer();
+    const loop = (t) => {
+      if (!alive) return;
+      let n = due(t, speed), done = false; const any = n > 0;
+      while (n-- > 0 && !done) done = stepOnce();
+      if (any) setTick(v => v + 1);
+      if (done) { setRunning(false); return; }
+      raf = requestAnimationFrame(loop);
     };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
+    raf = requestAnimationFrame(loop);
+    return () => { alive = false; cancelAnimationFrame(raf); };
     /* eslint-disable-next-line */
   }, [running, speed, lr, tau, k]);
 
@@ -91,46 +77,40 @@ function GradientClippingDemo() {
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    const st = sim.current; if (!st) return;
-    const pad = 24, plotH = H - 60;
-    const PX = (x) => pad + (x - X0) / (X1 - X0) * (W - 2 * pad);
-    const PY = (y) => pad + (1 - (y - Y0) / (Y1 - Y0)) * (plotH - pad);
+    const st = sim.current, mx = 34, my = 10, mw = W - 2 * mx + 14, mh = 300;
+    const PX = (x) => mx + (x - X0) / (X1 - X0) * mw, PY = (y) => my + (1 - (y - Y0) / (Y1 - Y0)) * mh;
 
-    // heatmap of the loss
-    const gx = 80, gy = 64, cw = (W - 2 * pad) / gx, ch = (plotH - pad) / gy;
-    let lmin = Infinity, lmax = -Infinity; const grid = [];
-    for (let i = 0; i < gx; i++) { grid.push([]); for (let j = 0; j < gy; j++) { const x = X0 + (i / (gx - 1)) * (X1 - X0), y = Y0 + (j / (gy - 1)) * (Y1 - Y0); const L = loss(x, y); grid[i].push(L); if (L < lmin) lmin = L; if (L > lmax) lmax = L; } }
-    for (let i = 0; i < gx; i++) for (let j = 0; j < gy; j++) {
-      const t = (grid[i][j] - lmin) / (lmax - lmin || 1);
-      const r = Math.round(40 + 128 * t), b = Math.round(120 + 80 * (1 - t)), g = Math.round(50 + 30 * (1 - t));
-      ctx.fillStyle = `rgba(${r},${g},${b},0.5)`;
-      ctx.fillRect(pad + i * cw, pad + j * ch, cw + 1, ch + 1);
+    // Painted once per wall; this function runs on every step.
+    const s = dprRef.current, id = k + ":" + s;
+    if (bgRef.current.id !== id) {
+      const bg = document.createElement("canvas"); bg.width = Math.round(mw * s); bg.height = Math.round(mh * s);
+      const b = bg.getContext("2d"); b.setTransform(s, 0, 0, s, 0, 0);
+      window.paintSurface(b, 0, 0, mw, mh, (px, py) => Math.pow(Math.min(1, lossAt(k, X0 + px / mw * (X1 - X0), Y1 - py / mh * (Y1 - Y0)) / 9), 0.6), { step: 3 });
+      bgRef.current = { id, bg };
     }
-    ctx.fillStyle = "#e2e8f0"; ctx.fillText("LOSS SURFACE with a cliff  ·  both walkers start at ●", pad, 18);
+    ctx.drawImage(bgRef.current.bg, mx, my, mw, mh);
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "center"; ctx.fillStyle = "#e2e8f0";
+    ctx.fillText("WALL", PX(-1.25), my + mh - 10); ctx.fillText("STEADY SLOPE, DOWNHILL TO THE LEFT", PX(0.55), my + mh - 10);
 
-    const trail = (path, color, wdt) => {
-      ctx.strokeStyle = color; ctx.lineWidth = wdt; ctx.beginPath();
-      path.forEach((p, i) => { const x = PX(Math.max(X0, Math.min(X1, p[0]))), y = PY(Math.max(Y0, Math.min(Y1, p[1]))); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
-      ctx.stroke();
-    };
-    trail(st.unc.path, "#f87171", 2);
-    trail(st.clp.path, "#34d399", 2.2);
+    ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip();
+    for (const [w, color] of [[st.raw, RED], [st.clip, GREEN]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+      w.path.forEach((p, i) => { i ? ctx.lineTo(PX(p[0]), PY(p[1])) : ctx.moveTo(PX(p[0]), PY(p[1])); }); ctx.stroke();
+      ctx.fillStyle = color; w.path.forEach((p) => { ctx.beginPath(); ctx.arc(PX(p[0]), PY(p[1]), 2.2, 0, 7); ctx.fill(); });
+      if (!w.gone) { ctx.beginPath(); ctx.arc(PX(w.x), PY(w.y), 5, 0, 7); ctx.fill(); }
+    }
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(PX(START.x), PY(START.y), 4, 0, 7); ctx.fill();
+    ctx.restore();
+    if (st.raw.gone) { ctx.textAlign = "right"; ctx.fillStyle = "#fecaca"; ctx.font = "700 11px JetBrains Mono, monospace"; ctx.fillText("THROWN OFF THE MAP AT STEP " + st.raw.gone, mx + mw - 10, my + 18); }
 
-    // current dots
-    const dot = (p, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(PX(Math.max(X0, Math.min(X1, p[0]))), PY(Math.max(Y0, Math.min(Y1, p[1]))), 4.5, 0, 7); ctx.fill(); };
-    dot([st.clp.x, st.clp.y], "#34d399");
-    if (!st.unc.dead) dot([st.unc.x, st.unc.y], "#f87171");
-    // start marker
-    ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.arc(PX(START.x), PY(START.y), 3, 0, 7); ctx.fill();
-
-    // gradient-norm bars
-    const by = plotH + 8, bw = W - 2 * pad;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("raw ‖g‖ " + st.gRaw.toFixed(1), pad, by + 10);
-    ctx.fillText("clipped ‖g‖ " + st.gClip.toFixed(1) + "  (τ=" + tau.toFixed(1) + ")", pad + 180, by + 10);
-    if (st.exploded) { ctx.fillStyle = "#f87171"; ctx.fillText("⚠ unclipped trajectory EXPLODED off the map", pad, by + 26); }
-    else { ctx.fillStyle = "#34d399"; ctx.fillText("step " + st.step + "  ·  clipped walker descending smoothly", pad, by + 26); }
+    // loss per step: what this looks like on a training dashboard
+    const n = Math.max(30, st.step), lg = (v) => Math.log10(Math.max(0.05, Math.min(1000, v)));
+    const { sx, sy } = window.drawAxes(ctx, [mx, 346, mx + mw, 436], { x: [0, n], y: [-1.3, 3], yTicks: [-1, 0, 1, 2, 3], yFmt: (p) => String(Math.pow(10, p)), xLabel: "step", yLabel: "loss (log scale)" });
+    for (const [w, color] of [[st.raw, RED], [st.clip, GREEN]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+      w.losses.forEach((v, i) => { i ? ctx.lineTo(sx(i), sy(lg(v))) : ctx.moveTo(sx(0), sy(lg(v))); }); ctx.stroke();
+      if (w.gone) { const X = sx(w.losses.length - 1), Y = sy(lg(w.losses[w.losses.length - 1])); ctx.beginPath(); ctx.moveTo(X - 4, Y - 4); ctx.lineTo(X + 4, Y + 4); ctx.moveTo(X + 4, Y - 4); ctx.lineTo(X - 4, Y + 4); ctx.stroke(); }
+    }
   }
 
   _useEffect(() => {
@@ -144,57 +124,59 @@ function GradientClippingDemo() {
   const controls = (
     <ControlGroup>
       <Slider label="// LEARNING RATE" min={0.01} max={0.12} step={0.005} value={lr} onChange={setLr}
-        help="Step size. Bigger learning rate makes the cliff explosion more violent for the unclipped walker, and is exactly why large-LR training needs clipping." />
-      <Slider label="// CLIP THRESHOLD τ" min={0.2} max={4} step={0.1} value={tau} onChange={setTau}
-        help="Maximum allowed gradient norm. Any gradient longer than τ is rescaled to length τ (same direction). Small τ = very cautious near the cliff; large τ ≈ no clipping. The green walker uses it." />
+        help="Step size for both walkers. It multiplies the gradient, so a large rate and a large gradient make a dangerous pair. Restarts the run." />
+      <Slider label="// CLIP THRESHOLD τ" min={0.2} max={10} step={0.1} value={tau} onChange={setTau}
+        help="The longest gradient the green walker accepts. Anything longer is shrunk to length τ with its direction kept. The slope here has a gradient of 2.5, so a τ below that slows down every step, not just the dangerous ones. Restarts the run." />
       <Slider label="// CLIFF STEEPNESS" min={4} max={20} step={1} value={k} onChange={setK}
-        help="How abruptly the wall rises. Steeper = a taller, narrower gradient spike at the edge, the regime where unclipped optimization blows up. Resets the run." />
-      <Slider label="// SPEED" min={1} max={20} step={1} value={speed} onChange={setSpeed}
-        help="Animation speed of the descent. Purely visual." />
+        help="How fast the gradient grows inside the wall. Steeper means a bigger kick for the same mistake. Restarts the run." />
+      <Slider label="// SPEED" min={1} max={40} step={1} value={speed} onChange={setSpeed} suffix=" steps/s"
+        help="Steps per second. It changes the pace, not the result." />
       <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+        <DemoButton onClick={() => { if (!running && sim.current.step >= 120) reset(); setRunning(r => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { reset(); setRunning(true); }}>RESTART</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="RAW ‖g‖" value={st ? st.gRaw.toFixed(1) : "—"} accent="#f87171" />
-        <StatReadout label="CLIPPED ‖g‖" value={st ? st.gClip.toFixed(1) : "—"} accent="#34d399" />
+        <StatReadout label="STEP" value={st.step} />
+        <StatReadout label="LARGEST GRADIENT" value={st.gMax.toFixed(1)} accent={RED} />
+        <StatReadout label="LONGEST STEP, UNCLIPPED" value={st.raw.maxStep.toFixed(2)} accent={RED} />
+        <StatReadout label="LONGEST STEP, CLIPPED" value={st.clip.maxStep.toFixed(2)} accent={GREEN} />
       </div>
-      <StatReadout label="UNCLIPPED MAX STEP" value={st ? st.unc.maxStep.toFixed(2) : "—"} accent={st && st.exploded ? "#f87171" : "#fbbf24"} />
+      <StatReadout label="UNCLIPPED WALKER" value={st.raw.gone ? "OFF THE MAP" : "ON THE MAP"} accent={st.raw.gone ? RED : GREEN} />
       <Legend items={[
-        { color: "#f87171", label: "no clipping (explodes)" },
-        { color: "#34d399", label: "norm-clipped (stable)" },
-        { color: "#e2e8f0", label: "start" },
+        { color: RED, label: "NOT CLIPPED" },
+        { color: GREEN, label: "CLIPPED TO τ" },
+        { color: "#fff", label: "START" },
       ]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        The surface is mostly a gentle plateau with one steep wall, a cliff. Both
-        walkers start at the white dot and run plain gradient descent on the same
-        loss.
+        The loss falls steadily toward the left until it meets a wall. Both walkers
+        run plain gradient descent from the same white dot, one with clipping and
+        one without.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          On the flat part the gradient is small and both crawl together.
+          <b>On the slope</b> the gradient is 2.5 everywhere, below the threshold, so
+          clipping does nothing and the two walkers move as one.
         </DemoLI>
         <DemoLI>
-          The moment they reach the wall the gradient norm spikes. Watch RAW ‖g‖
-          jump: the red, unclipped walker multiplies that by the learning rate and
-          gets flung clear across the map, often right off it.
+          <b>At the wall</b> a step lands slightly inside, and the gradient there is
+          ten to twenty times larger and points back. The red walker multiplies all
+          of it by the learning rate and is thrown off the map.
         </DemoLI>
         <DemoLI>
-          The green walker clips the gradient to length τ first, so its step stays
-          bounded and it slides down the cliff face under control.
+          <b>With clipping</b> the green walker gets the same gradient, keeps its
+          direction and cuts its length to τ. It bounces off gently and stays at the
+          foot of the wall, which is where the loss is lowest.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Push <b>LEARNING RATE</b> or <b>CLIFF STEEPNESS</b> up and the red trajectory
-        detonates sooner and harder. Lower the <b>CLIP THRESHOLD τ</b> and the green
-        walker gets even more cautious at the edge. Clipping does not change the{" "}
-        <i>direction</i> of the gradient, it only caps its <i>length</i>, so you keep
-        descending the right way and simply refuse to take an absurd step because one
-        mini-batch landed on a wall.
+        The lower chart is what this looks like on a training dashboard: a normal
+        curve, then a spike that wipes out all the progress. If you have ever seen a
+        loss jump by a factor of a hundred and turn into NaN, this is the picture
+        behind it.
       </DemoP>
     </>
   );
@@ -236,12 +218,36 @@ function GradientClippingDemo() {
   );
 
   return (
-    <DemoLayout title="Gradient Clipping"
-      subtitle="A loss cliff makes the gradient explode; one unclipped step launches the parameters off the map. Clipping caps the gradient norm so descent stays bounded. Race a clipped and an unclipped walker on the same surface."
+    <DemoLayout
+      guide={GUIDE} title="Gradient Clipping"
+      subtitle="One huge gradient can undo a whole training run. Race a clipped and an unclipped walker toward the same wall."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/training-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the loss surface from above. It slopes down to the left and then hits a wall, where the level lines crowd together. Both walkers start at the white dot and each small dot is one step. Bottom: the loss after every step, on a log scale.",
+  tries: [
+    { ask: "Both walkers reach the wall together. What happens to each of them there?",
+      set: {  }, do: ["RESTART"], after: 3500, check: ["UNCLIPPED WALKER has OFF", "LONGEST STEP, UNCLIPPED > 1.5", "LONGEST STEP, CLIPPED < 0.2"],
+      see: "Red is thrown off the map by a single step more than ten times longer than any before it. Green bounces back a little and stays at the foot of the wall.",
+      why: "Just inside the wall the gradient is more than ten times larger than on the slope. Red multiplies all of it by the learning rate. Green keeps the direction but caps the length at τ." },
+    { ask: "Clip much harder, at 0.5. Safer still, but what does it cost?",
+      set: { "// CLIP THRESHOLD τ": 0.5, "// SPEED": 20 }, do: ["RESTART"], after: 3000, check: ["LONGEST STEP, CLIPPED < 0.04"],
+      see: "Green crawls. It needs more than 50 steps to cover what it covered in 11 before.",
+      why: "The gradient on the ordinary slope is 2.5, so now every step is clipped, not only the dangerous ones. You have quietly cut the learning rate by five." },
+    { ask: "Turn clipping into a non-issue: drop the learning rate to 0.02. Does red survive?",
+      set: { "// LEARNING RATE": 0.02, "// SPEED": 20 }, do: ["RESTART"], after: 4500, check: ["UNCLIPPED WALKER has ON THE", "LONGEST STEP, UNCLIPPED < 0.5"],
+      see: "Yes. It bounces off the wall and comes back, and never leaves the map. It also takes three times as many steps to get there.",
+      why: "The damage is learning rate times gradient. A small rate protects you everywhere and slows you everywhere. Clipping only acts where the gradient is large, so it lets you keep the faster rate." },
+  ],
+  math: [String.raw`g\leftarrow g\cdot\min\!\Big(1,\ \frac{\tau}{\lVert g\rVert}\Big)`, "If the gradient is longer than τ, shrink it to length τ. Its direction does not change. In practice the norm is taken over all parameters together."],
+  trap: "Clipping each value separately and calling it the same thing. That changes the direction of the step. Clipping the global norm does not.",
+  say: "Gradient clipping rescales the whole gradient when its norm goes above a threshold, often 1.0 for transformers. It keeps one bad batch or one sharp region from destroying the weights. I log the gradient norm, and if clipping is active on most steps I look for the real problem, usually the learning rate.",
+};
 
 window.mountDemo(<GradientClippingDemo />);

@@ -41,21 +41,6 @@ const SURFACES = {
   },
 };
 
-const RAMP = [
-  { t: 0, c: [8, 14, 30] }, { t: 0.4, c: [30, 58, 138] },
-  { t: 0.72, c: [59, 130, 246] }, { t: 1, c: [168, 85, 247] },
-];
-function rampColor(t) {
-  t = Math.max(0, Math.min(1, t));
-  for (let i = 1; i < RAMP.length; i++) {
-    if (t <= RAMP[i].t) {
-      const a = RAMP[i - 1], b = RAMP[i], f = (t - a.t) / (b.t - a.t);
-      const m = j => Math.round(a.c[j] + (b.c[j] - a.c[j]) * f);
-      return `rgb(${m(0)},${m(1)},${m(2)})`;
-    }
-  }
-  return "rgb(168,85,247)";
-}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const C_LB = "#c084fc", C_GD = "#fbbf24";
@@ -74,7 +59,7 @@ function LBFGSDemo() {
   const [surf, setSurf] = _useState("rosenbrock");
   const [mem, setMem] = _useState(5);
   const [showGd, setShowGd] = _useState(true);
-  const [speed, setSpeed] = _useState(1);
+  const [speed, setSpeed] = _useState(12);
   const [running, setRunning] = _useState(false);
   const [lbSteps, setLbSteps] = _useState(0);
   const [lbLoss, setLbLoss] = _useState(0);
@@ -109,13 +94,9 @@ function LBFGSDemo() {
     bg.width = W * dpr; bg.height = H * dpr;
     const ctx = bg.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const CS = 6, span = hi - lo || 1;
+    const span = hi - lo || 1;
     const norm = v => Math.log(1 + (v - lo)) / Math.log(1 + span);
-    for (let px = 0; px < W; px += CS) for (let py = 0; py < H; py += CS) {
-      const [x, y] = toParam(px + CS / 2, py + CS / 2);
-      ctx.fillStyle = rampColor(norm(S.f(x, y)));
-      ctx.fillRect(px, py, CS, CS);
-    }
+    window.paintSurface(ctx, 0, 0, W, H, (px, py) => { const [x, y] = toParam(px, py); return norm(S.f(x, y)); });
     bgRef.current = bg;
   }
 
@@ -239,10 +220,11 @@ function LBFGSDemo() {
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => {
+    const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
       let done = false;
-      for (let i = 0; i < speedRef.current && !done; i++) done = stepOnce();
+      for (let i = due(t, speedRef.current); i > 0 && !done; i--) done = stepOnce();
       draw();
       if (done) { setRunning(false); return; }
       rafRef.current = requestAnimationFrame(loop);
@@ -262,8 +244,8 @@ function LBFGSDemo() {
         help="How many recent (gradient-difference) pairs L-BFGS keeps to approximate curvature. m=1 is barely better than steepest descent; larger m approaches full BFGS / Newton, at the cost of memory." />
       <Toggle label="// SHOW STEEPEST DESCENT" checked={showGd} onChange={setShowGd} tone="violet"
         help="Overlay plain steepest descent (gold) using the SAME backtracking line search, so the only difference is the search direction L-BFGS computes from its curvature memory." />
-      <Slider label="// SPEED" min={1} max={10} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="Optimizer iterations per animation frame. Visual pacing only." />
+      <Slider label="// SPEED" min={1} max={60} step={1} value={speed} onChange={setSpeed} suffix=" steps/s"
+        help="Optimizer Iterations per second. Visual pacing only." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
@@ -336,6 +318,7 @@ function LBFGSDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="L-BFGS (Quasi-Newton)"
       subtitle="Approximate curvature from a short memory of past gradients - Newton-like convergence with no Hessian."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
@@ -345,5 +328,28 @@ function LBFGSDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Violet is L-BFGS and gold is steepest descent, both leaving from the white dot. They use the same line search, so any difference between the paths comes only from the direction each one chooses.",
+  tries: [
+    { ask: "The banana valley needs constant turning. How far does steepest descent get by the time L-BFGS is done?",
+      set: { "// SURFACE": "Rosenbrock" }, do: ["RUN"], after: 5500, check: ["L-BFGS LOSS < 0.001", "STEEPEST LOSS > 0.01"],
+      see: "L-BFGS follows the valley to the minimum. Steepest descent has jumped across to the far wall and is still zigzagging down it.",
+      why: "After a few steps L-BFGS has pairs of (how far it moved, how the gradient changed), and those tell it how the valley bends. Steepest descent only knows the slope under its feet." },
+    { ask: "How much of that history does it need? Try a memory of 1.",
+      set: { "// SURFACE": "Rosenbrock", "// MEMORY m": 1, "// SPEED": 20 }, do: ["RUN"], after: 5000, check: ["L-BFGS LOSS < 0.01"],
+      see: "It still arrives, and well ahead of steepest descent. One pair already carries most of the curvature that matters in two dimensions.",
+      why: "The first stored pair fixes the overall scale and bends the direction once. In real problems with thousands of variables, 5 to 20 pairs is the usual choice." },
+    { ask: "What about a plain correlated bowl?",
+      set: { "// SURFACE": "Correlated" }, do: ["RUN"], after: 3000, check: ["L-BFGS LOSS < 0.001"],
+      see: "A handful of steps. It learns the tilt almost at once.",
+      why: "The curvature of a quadratic is the same everywhere, so what it learned on step one stays true for the rest of the run." },
+  ],
+  math: [String.raw`d_t=-H_t\nabla f_t,\qquad H_t\approx(\nabla^2 f)^{-1}\ \text{from the last } m \text{ pairs } (s_i,y_i)`, "s is the step taken and y is the change in gradient. The two-loop recursion applies H directly to the gradient, so memory is m times n instead of n²."],
+  trap: "Reaching for it with mini-batches. The pairs compare two gradients, and if each comes from a different batch the difference is mostly noise.",
+  say: "L-BFGS is a quasi-Newton method. It estimates the inverse Hessian from the last few steps and gradient changes, so it converges almost like Newton with memory that is linear in the number of parameters. It is the default for smooth full-batch problems such as logistic regression.",
+};
 
 window.mountDemo(<LBFGSDemo />);

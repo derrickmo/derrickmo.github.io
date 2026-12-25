@@ -30,6 +30,29 @@ function useHelp(text, label) {
   return { tip, note };
 }
 
+// ─── Control registry ─────────────────────────────────────────
+// Every control on the page reports its label, current value and setter here, so that the
+// shared layout can put the demo into a given state: the TRY THIS card, a link that carries
+// settings, and RESET SETTINGS all work this way. It calls the demo's own onChange, so a demo
+// needs no code for any of it, and a control that is not one of these components is simply
+// not settable.
+window.__dmControls = window.__dmControls || new Map();
+function useControl(entry) {
+  const key = React.useRef(null);
+  if (!key.current) key.current = {};
+  // Runs after every render on purpose: a setter closes over the state it was made with.
+  React.useLayoutEffect(() => {
+    const was = window.__dmControls.get(key.current);
+    window.__dmControls.set(key.current, { ...entry, start: was ? was.start : entry.value });
+  });
+  React.useLayoutEffect(() => () => { window.__dmControls.delete(key.current); }, []);
+}
+function __textOf(node) {
+  if (node == null || typeof node === "boolean") return "";
+  if (Array.isArray(node)) return node.map(__textOf).join("");
+  return typeof node === "object" ? __textOf(node.props && node.props.children) : String(node);
+}
+
 // Round a value to the precision its own slider can produce. Sliders printed the raw
 // float, so stepping by 0.01 showed "0.18000000000000002".
 function __stepValue(value, step, min) {
@@ -37,6 +60,21 @@ function __stepValue(value, step, min) {
   const dec = (n) => { const m = /(?:\.(\d+))?(?:e-(\d+))?$/.exec(String(n)); return (m[1] || "").length + (+m[2] || 0); };
   return String(+value.toFixed(Math.min(12, Math.max(dec(step), dec(min)))));
 }
+
+// ─── Pacing ───────────────────────────────────────────────────
+// How many steps are due on this animation frame, for a speed given in steps per SECOND. Counting
+// per frame ran a demo twice as fast on a 120 Hz screen, and at one step per frame a run that
+// converges in 40 steps was over before anyone could follow it.
+//   const due = window.makePacer();  ...in the loop:  for (let i = due(t, speed); i > 0; i--) step();
+window.makePacer = function makePacer() {
+  let last = null, owed = 1;
+  return (t, perSecond) => {
+    if (last !== null) owed += Math.min(0.25, (t - last) / 1000) * perSecond;
+    last = t;
+    const n = Math.floor(owed); owed -= n;
+    return n;
+  };
+};
 
 // ─── Repeatable random draws ──────────────────────────────────
 // A drop-in for Math.random for demos that build a data set. Call restart() at the top of
@@ -56,6 +94,7 @@ window.repeatableRandom = function repeatableRandom(seed = 1) {
 // ─── Slider ───────────────────────────────────────────────────
 function Slider({ label, min, max, step = 1, value, onChange, suffix = "", tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  useControl({ kind: "slider", label: __textOf(label), value, min, max, step, set: onChange });
   const { tip, note } = useHelp(help, label);
   const id = React.useId();
   return (
@@ -77,6 +116,7 @@ function Slider({ label, min, max, step = 1, value, onChange, suffix = "", tone 
 // ─── Segmented control ────────────────────────────────────────
 function SegmentedControl({ label, options, value, onChange, tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  useControl({ kind: "choice", label: __textOf(label), value, options: options.map((o) => ({ value: o.value, label: __textOf(o.label) })), set: onChange });
   const { tip, note } = useHelp(help, label);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -112,6 +152,7 @@ function SegmentedControl({ label, options, value, onChange, tone = "blue", help
 // ─── Toggle ───────────────────────────────────────────────────
 function Toggle({ label, checked, onChange, tone = "blue", help }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  useControl({ kind: "toggle", label: __textOf(label), value: !!checked, set: onChange });
   const { tip, note } = useHelp(help, label);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -145,6 +186,7 @@ function Toggle({ label, checked, onChange, tone = "blue", help }) {
 // ─── Button ───────────────────────────────────────────────────
 function DemoButton({ onClick, children, tone = "blue", primary = false, disabled = false }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  useControl({ kind: "button", label: __textOf(children), disabled, press: onClick });
   return (
     <button onClick={onClick} disabled={disabled}
       className="t-mono-s"
@@ -211,6 +253,54 @@ window.fitCanvas = function fitCanvas(cv, W, H) {
   return ctx;
 };
 
+// ─── A smooth surface with contour lines ──────────────────────
+// Loss surfaces and densities used to be painted as thousands of small squares. Their edges
+// showed through as a mesh, and the bright blue-to-violet ramp fought with the path drawn on
+// top. This samples f on a coarse grid, interpolates, and adds level lines, so distance between
+// lines reads as steepness. The ramp is dark on purpose: the path is the subject.
+// f(px, py) gets a position inside the box and returns 0 (low) to 1 (high).
+const SURFACE_STOPS = [[0, 7, 11, 26], [0.35, 17, 36, 88], [0.7, 42, 60, 146], [1, 98, 60, 164]];
+window.SURFACE = { low: "#070b1a", high: "#623ca4", border: "1px solid rgba(148,163,184,0.5)" };
+window.paintSurface = function paintSurface(ctx, x, y, w, h, f, { lines = 12, step = 4 } = {}) {
+  const k = Math.min(2, Math.max(1, ctx.getTransform().a)), nx = Math.ceil(w / step) + 1, ny = Math.ceil(h / step) + 1;
+  const g = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = f(Math.min(w, i * step), Math.min(h, j * step)); g[j * nx + i] = v < 0 || v !== v ? 0 : v > 1 ? 1 : v; }
+  const bw = Math.round(w * k), bh = Math.round(h * k), cv = document.createElement("canvas"); cv.width = bw; cv.height = bh;
+  const c = cv.getContext("2d"), im = c.createImageData(bw, bh), d = im.data;
+  const at = (px, py) => { const u = Math.min(nx - 1.001, px / k / step), v = Math.min(ny - 1.001, py / k / step), i = u | 0, j = v | 0, a = u - i, b = v - j, o = j * nx + i; return (g[o] * (1 - a) + g[o + 1] * a) * (1 - b) + (g[o + nx] * (1 - a) + g[o + nx + 1] * a) * b; };
+  for (let py = 0, o = 0; py < bh; py++) for (let px = 0; px < bw; px++, o += 4) {
+    const v = at(px, py); let s = 1; while (s < SURFACE_STOPS.length - 1 && v > SURFACE_STOPS[s][0]) s++;
+    const A = SURFACE_STOPS[s - 1], B = SURFACE_STOPS[s], t = (v - A[0]) / (B[0] - A[0]);
+    let line = 0;
+    if (lines) { const L = v * lines, slope = Math.hypot(at(px + 1, py) * lines - L, at(px, py + 1) * lines - L), n = Math.round(L); if (slope > 1e-5 && n > 0 && n < lines) line = Math.max(0, 1 - Math.abs(L - n) / slope / 0.9) * 0.3; }
+    for (let q = 0; q < 3; q++) { const base = A[q + 1] + (B[q + 1] - A[q + 1]) * t; d[o + q] = base + ([190, 205, 255][q] - base) * line; }
+    d[o + 3] = 255;
+  }
+  c.putImageData(im, 0, 0); ctx.drawImage(cv, x, y, w, h);
+};
+
+// ─── Chart axes ───────────────────────────────────────────────
+// A frame, round-number ticks and axis names. box is [x0, y0, x1, y1] with y0 the top;
+// x and y are [min, max]. Returns the two scales, so the caller plots with the same ones.
+window.niceTicks = function niceTicks(lo, hi, n = 4) {
+  const raw = (hi - lo) / n || 1, p = Math.pow(10, Math.floor(Math.log10(raw))), s = [1, 2, 2.5, 5, 10].map((m) => m * p).find((v) => v >= raw) || raw, out = [];
+  for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + s * 1e-6; v += s) out.push(+v.toPrecision(10));
+  return out;
+};
+window.drawAxes = function drawAxes(ctx, box, { x, y, xLabel, yLabel, xTicks, yTicks, xFmt = String, yFmt = String, grid = true }) {
+  const [x0, y0, x1, y1] = box, sx = (v) => x0 + (v - x[0]) / (x[1] - x[0]) * (x1 - x0), sy = (v) => y1 - (v - y[0]) / (y[1] - y[0]) * (y1 - y0);
+  ctx.save();
+  ctx.font = "9px JetBrains Mono, monospace"; ctx.lineWidth = 1;
+  if (y) { ctx.textAlign = "right"; ctx.textBaseline = "middle"; for (const v of yTicks || window.niceTicks(y[0], y[1])) { const Y = sy(v); if (grid) { ctx.strokeStyle = "rgba(148,163,184,0.10)"; ctx.beginPath(); ctx.moveTo(x0, Y); ctx.lineTo(x1, Y); ctx.stroke(); } ctx.fillStyle = "#94a3b8"; ctx.fillText(yFmt(v), x0 - 6, Y); } }
+  if (x) { ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = "#94a3b8"; for (const v of xTicks || window.niceTicks(x[0], x[1], 5)) ctx.fillText(xFmt(v), sx(v), y1 + 6); }
+  ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.fillStyle = "#cbd5e1";
+  if (yLabel) { ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillText(yLabel, x0, y0 - 7); }
+  if (xLabel) { ctx.textAlign = "right"; ctx.textBaseline = "top"; ctx.fillText(xLabel, x1, y1 + 18); }
+  ctx.restore();
+  return { sx, sy };
+};
+
 // ─── Edge weights on a drawn graph ────────────────────────────
 // Weights used to be printed at each edge's midpoint, so two edges that cross near the
 // middle printed one number on top of the other. This slides each label along its own edge
@@ -268,6 +358,7 @@ function Legend({ items }) {
 // ─── Text field ───────────────────────────────────────────────
 function TextField({ label, value, onChange, placeholder, rows = 2, tone = "blue" }) {
   const accent = tone === "violet" ? "var(--violet-lt)" : "var(--blue-lt)";
+  useControl({ kind: "text", label: __textOf(label), value, set: onChange });
   return (
     <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {label && <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</span>}
