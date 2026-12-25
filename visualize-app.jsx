@@ -2698,8 +2698,8 @@ function HowItWorks() {
   const mobile = useIsMobile();
   const steps = [
     { n: "01", title: "Pick a concept.", desc: "Backprop. Attention. Q-learning. Whatever you want to feel." },
-    { n: "02", title: "Drag a slider.", desc: "Each demo isolates one knob. Watch the system respond in real time." },
-    { n: "03", title: "Break it.", desc: "Push the input out of distribution. Watch the model fail. That's where the learning is." },
+    { n: "02", title: "Run an experiment.", desc: "Every page has three. One click sets the controls, then the page tells you what to look for and why it happens." },
+    { n: "03", title: "Break it.", desc: "Move the controls yourself until the method fails. That is where the learning is. Copy the link to keep a setting." },
   ];
   return (
     <Section id="how" padded={false} style={{ paddingTop: 24, paddingBottom: 80, scrollMarginTop: 140 }}>
@@ -2798,13 +2798,24 @@ function DemoCard({ title, blurb, glyph, tone = "blue", topic, href, status, fou
   );
 }
 
+// Every word has to appear somewhere in the card, its lesson, or the name of its group.
+const vizWords = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^\p{L}\p{N}*]+/u).filter(Boolean);
+function vizFilter(q, text) { const t = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return vizWords(q).every((w) => t.includes(w)); }
+
 function Demos() {
+  const [q, setQ] = React.useState(() => new URLSearchParams(location.search).get("q") || "");
+  // The address keeps the search, so a filtered list can be shared.
+  React.useEffect(() => { const u = new URL(location.href); if (q.trim()) u.searchParams.set("q", q.trim()); else u.searchParams.delete("q"); if (u.href !== location.href) history.replaceState(null, "", u); }, [q]);
+  React.useEffect(() => { if (q && !location.hash) document.getElementById("demos").scrollIntoView(); }, []);
   const reg = window.PLAY_DEMOS || {};
   const list = reg.demos || [];
   const cats = reg.categories || [{ name: "All", why: "", slugs: list.map(d => d.slug) }];
   const BASE = window.__DM_BASE || "../";
   const liveCount = list.filter(d => d.status === "LIVE").length;
   const mobile = useIsMobile();
+  const hit = (d, cat) => vizFilter(q, [d.title, d.slug.replace(/-/g, " "), d.topic, d.blurb, (reg.foundations && reg.foundations[d.slug]) || "", cat.name].join(" "));
+  const shown = cats.map(cat => ({ ...cat, items: cat.slugs.map(s => reg.findDemo(s)).filter(d => d && hit(d, cat)) })).filter(cat => cat.items.length);
+  const count = new Set(shown.flatMap(cat => cat.items.map(d => d.slug))).size;
   return (
     <Section id="demos">
       <GridOverlay mode="dark" spacing={80} opacity={0.3} />
@@ -2820,12 +2831,18 @@ function Demos() {
             Grouped by what they teach. All {liveCount} run in the browser and compute the real
             algorithm, and each one links straight to a lesson that covers it. Start anywhere.
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 14 }}>
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a demo, for example attention or clustering" aria-label="Find a demo"
+              style={{ flex: "1 1 280px", maxWidth: 460, minWidth: 0, padding: "12px 14px", fontFamily: "var(--f-body)", fontSize: 16, color: "var(--white)", background: "rgba(5,8,22,0.6)", border: "1px solid var(--border)", borderRadius: 6 }} />
+            <span role="status" className="t-mono-s" style={{ color: "var(--muted)", fontSize: 11 }}>{q.trim() ? `${count} OF ${list.length} DEMOS` : `${list.length} DEMOS`}</span>
+            {q && <button type="button" onClick={() => setQ("")} className="t-mono-s" style={{ padding: "8px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "none", color: "var(--muted)", fontSize: 10, cursor: "pointer" }}>SHOW ALL</button>}
+          </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 52 }}>
-          {cats.map(cat => {
-            const items = cat.slugs.map(s => reg.findDemo(s)).filter(Boolean);
-            if (!items.length) return null;
+          {!shown.length && <div className="t-body" style={{ color: "var(--muted)", fontSize: 16 }}>No demo matches this. Try a shorter or more general word.</div>}
+          {shown.map(cat => {
+            const items = cat.items;
             const cols = mobile ? 1 : Math.min(3, items.length);
             return (
               <div key={cat.name} id={"cat-" + vizSlug(cat.name)} style={{ scrollMarginTop: 140 }}>
@@ -2957,17 +2974,18 @@ function useNavHeight() {
   return h;
 }
 function VizJump() {
-  const navH = useNavHeight();
+  const navH = useNavHeight(), mobile = useIsMobile();
   const reg = window.PLAY_DEMOS || {};
   const cats = reg.categories || [];
   const items = [{ href: "#motion", label: "CONCEPTS" }, ...cats.map(c => ({ href: "#cat-" + vizSlug(c.name), label: c.name.toUpperCase() })), { href: "#how", label: "HOW IT WORKS" }];
   return (
     <div style={{ position: "sticky", top: navH, zIndex: 40, backdropFilter: "blur(12px)", background: "rgba(5,8,22,0.82)", borderTop: "1px solid rgba(96,165,250,0.12)", borderBottom: "1px solid rgba(96,165,250,0.12)" }}>
-      <Container style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "11px 48px", alignItems: "center" }}>
-        <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10, marginRight: 4 }}>JUMP TO</span>
+      {/* One row that scrolls sideways on phones. Wrapped, these links covered the whole screen. */}
+      <Container style={{ display: "flex", gap: 8, flexWrap: mobile ? "nowrap" : "wrap", overflowX: mobile ? "auto" : "visible", padding: mobile ? "9px 20px" : "11px 48px", alignItems: "center" }}>
+        <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10, marginRight: 4, whiteSpace: "nowrap" }}>JUMP TO</span>
         {items.map(it => (
           <a key={it.href} href={it.href} className="t-mono-s"
-            style={{ padding: "5px 11px", border: "1px solid var(--border)", borderRadius: 999, color: "var(--muted)", textDecoration: "none", fontSize: 10, letterSpacing: "0.06em" }}
+            style={{ padding: "5px 11px", border: "1px solid var(--border)", borderRadius: 999, color: "var(--muted)", textDecoration: "none", fontSize: 10, letterSpacing: "0.06em", whiteSpace: "nowrap" }}
             onMouseEnter={e => { e.currentTarget.style.color = "var(--blue-br)"; e.currentTarget.style.borderColor = "var(--blue-lt)"; }}
             onMouseLeave={e => { e.currentTarget.style.color = "var(--muted)"; e.currentTarget.style.borderColor = "var(--border)"; }}>
             {it.label}

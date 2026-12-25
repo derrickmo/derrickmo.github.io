@@ -214,7 +214,7 @@ const GUIDE = {
       see: "Yes, a strong one. The naive bar is far from zero although X does nothing to Y.",
       why: "Z raises both, so they rise together. That path from X back through Z to Y is called the backdoor path." },
     { ask: "Now set X yourself: turn on the intervention.",
-      set: { "// TRUE EFFECT β": 0, "// do(X): INTERVENE": true }, do: [], after: 400, check: [],
+      set: { "// TRUE EFFECT β": 0, "// do(X): INTERVENE": true }, do: [], after: 400, check: ["do(X) EFFECT < 0.15", "do(X) EFFECT > -0.15"],
       see: "The arrow from Z to X is cut, the colors mix, and the slope goes flat. No effect, which is the truth.",
       why: "When you assign X at random, Z can no longer influence it. That is exactly what a randomized experiment does." },
     { ask: "You cannot run the experiment. Double the confounding and look at the adjusted bar.",

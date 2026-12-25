@@ -199,7 +199,7 @@ const GUIDE = {
   read: "The graph is f = x²·y + sin x, one node per operation. The gray number in each circle is its value. The number below it is the derivative being carried: g in reverse mode, d in forward mode. Arrows show the direction of travel.",
   tries: [
     { ask: "Switch to forward mode. Which derivative does one sweep give you?",
-      set: { "// MODE": "FORWARD" }, do: [], after: 400, check: [],
+      set: { "// MODE": "FORWARD" }, do: [], after: 400, check: ["∂f/∂x > 2", "REVERSE SWEEPS = 1"],
       see: "Only the one for x. The numbers under the circles start at 1 for x and 0 for y, and the last one is ∂f/∂x.",
       why: "Forward mode asks how everything changes when this one input moves. The other input is a separate question and needs its own sweep." },
     { ask: "Give the function a billion inputs, like a large network. Compare the two sweep counts.",

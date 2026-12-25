@@ -205,7 +205,7 @@ const GUIDE = {
       see: "They disappear, the border gets smooth, and accuracy on held-back points goes up.",
       why: "One odd point can no longer decide alone. You trade variance for bias." },
     { ask: "Try the moons with k = 40.",
-      set: { "// DATASET": "Moons", "// NEIGHBORS (k)": 40 }, do: [], after: 500, check: [],
+      set: { "// DATASET": "Moons", "// NEIGHBORS (k)": 40 }, do: [], after: 500, check: ["ACCURACY, HELD BACK < 95", "BEST k < 20"],
       see: "The curved border flattens and accuracy drops from its best value.",
       why: "With 90 points, 40 neighbors reach far into the other class. When k gets close to n, everything is assigned to the larger class." },
   ],

@@ -7,6 +7,8 @@
 //   npm run sweep -- --watch 15       run every demo that has a RUN or TRAIN button for 15 seconds at
 //                                     top speed and print its readouts. A person reads the result:
 //                                     a demo that never learns throws nothing and looks fine
+//   npm run sweep -- --guides         run every experiment of every demo and game and test what its
+//                                     answer claims. Do this after changing a demo or a label
 //   npm run sweep -- --width 390      the same pass at a phone width, plus sideways scroll
 //   npm run sweep -- --only play/     routes whose path contains a string (no leading slash: Git Bash
 //                                     rewrites an argument like /play/ into a Windows path)
@@ -43,6 +45,7 @@ const flag = (n) => argv.includes(`--${n}`);
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 
 const DRIVE = flag("drive");
+const GUIDES = flag("guides");
 const PLANT = flag("plant");
 const WATCH = Number(opt("watch", 0));
 const WIDTH = Number(opt("width", 1280));
@@ -63,7 +66,7 @@ let routes = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[
 if (ONLY) routes = routes.filter((r) => r.includes(ONLY));
 const [SHARD, SHARDS] = opt("shard", "1/1").split("/").map(Number);
 routes = routes.filter((_, i) => i % SHARDS === SHARD - 1);
-if (WATCH) routes = routes.filter((r) => /^\/(visualize|play)\/[^/]+\/$/.test(r));
+if (WATCH || GUIDES) routes = routes.filter((r) => /^\/(visualize|play)\/[^/]+\/$/.test(r));
 if (!routes.length) { console.error(`!! no route matches "${ONLY}"`); process.exit(1); }
 const planted = PLANT ? routes[Math.floor(routes.length / 2)] : null;
 // The second fault: squash one demo's figure and draw a label off its edge. Repeated after every
@@ -161,7 +164,7 @@ const PROBE = `(() => {
   // A control poking out of the bordered panel it sits in: visible at a glance, invisible to a build.
   const out = [...d.querySelectorAll("main button, main input, main select")].filter((e) => { const r = e.getBoundingClientRect(); if (!r.width) return false; for (let a = e.parentElement; a && a.tagName !== "MAIN"; a = a.parentElement) { const c = getComputedStyle(a); if (/auto|scroll|hidden/.test(c.overflowX)) return false; if (parseFloat(c.borderRightWidth) > 0) return r.right > a.getBoundingClientRect().right + 1; } return false; }).slice(0, 3).map((e) => (e.textContent || e.getAttribute("aria-label") || e.type).trim().slice(0, 20));
   const imgs = [...d.images].filter((i) => i.complete && !i.naturalWidth && i.getAttribute("src")).map((i) => i.getAttribute("src")).slice(0, 3);
-  return { len: txt.length, h1: d.querySelectorAll("h1").length, main: !!d.querySelector("main"), slid, bad, imgs, out };
+  return { iw: innerWidth, len: txt.length, h1: d.querySelectorAll("h1").length, main: !!d.querySelector("main"), slid, bad, imgs, out };
 })()`;
 
 // Remembers the text on each canvas since it was last cleared. Runs before the page's own code.
@@ -246,10 +249,19 @@ const WATCHER = `(async () => {
   return start === early && early === late ? null : [start, early, late];
 })()`;
 
+// Sets the controls as the page's own RUN button does, waits, then applies the experiment's check.
+const GUIDE_RUN = (i) => `(async () => {
+  const t = window.__dmGuide.tries[${i}];
+  const missing = await window.__dmApplySetup({ set: t.set, steps: t.do });
+  await new Promise((r) => setTimeout(r, t.after || 2500));
+  const c = window.__dmCheck(t.check, [...document.querySelectorAll("main [data-dm-stat]")].map((e) => e.getAttribute("data-dm-stat")));
+  return { ask: t.ask.slice(0, 60), ok: c.ok && !missing.length, why: missing.length ? "not on the page: " + missing.join(", ") : c.why };
+})()`;
+
 // ── one worker = one tab ──────────────────────────────────────────────────────────────────
 const rows = [];
 let alone = false;   // true on the second pass, when one window reloads what was flagged
-let next = 0, done = 0, ok = 0, driven = 0, minChars = Infinity, minRoute = "";
+let next = 0, done = 0, ok = 0, driven = 0, experiments = 0, minChars = Infinity, minRoute = "";
 async function worker() {
   // Its own WINDOW, not a tab. A background tab never runs requestAnimationFrame, so an animated
   // demo whose paint loop throws on frame one passed here: /visualize/watershed/ did.
@@ -312,7 +324,20 @@ async function worker() {
       if (p.imgs.length) why.push("broken img: " + p.imgs.join(" "));
       if (p.out.length) why.push("outside its panel: " + p.out.join(" ~ "));
       if (WIDTH < 760 && p.slid > 1) why.push(`scrolls sideways by ${p.slid}px or more`);
+      // Something too wide makes a phone zoom the whole page out, which no scroll test can see.
+      if (WIDTH < 600 && p.iw > WIDTH + 1) why.push(`a phone zooms out: the page is ${p.iw}px wide`);
       why.push(...await evaluate(CANVASES, 15000));
+      if (GUIDES) {
+        const n = await evaluate("window.__dmGuide ? window.__dmGuide.tries.length : 0", 5000);
+        if (!n) why.push("no guide on this page");
+        for (let i = 0; i < n; i++) {
+          // A fresh page each time, so one experiment cannot lean on what the last one left behind.
+          if (i) { const again = new Promise((r) => { loaded = r; }); await send("Page.reload", {}, s); await Promise.race([again, sleep(20000)]); await sleep(900); }
+          let r = await evaluate(GUIDE_RUN(i), 60000);
+          experiments++;
+          if (!r.ok) why.push(`experiment ${i + 1} (${r.ask}): ${r.why}`);
+        }
+      }
       if (WATCH) {
         const seen = await evaluate(WATCHER, (WATCH + 15) * 1000);
         if (seen) console.log(`${url}\n    start  ${seen[0]}\n    3s     ${seen[1]}\n    ${(WATCH + "s").padEnd(7)}${seen[2]}`);
@@ -334,7 +359,7 @@ async function worker() {
 }
 
 const t0 = Date.now();
-console.log(`sweep: ${routes.length} routes at ${WIDTH}px${DRIVE ? ", driving controls" : ""}${planted ? `, planted fault on ${planted}` : ""}`);
+console.log(`sweep: ${routes.length} routes at ${WIDTH}px${DRIVE ? ", driving controls" : ""}${GUIDES ? ", running every experiment" : ""}${planted ? `, planted fault on ${planted}` : ""}`);
 const total = routes.length;
 await Promise.all(Array.from({ length: Math.min(WORKERS, routes.length) }, worker));
 
@@ -360,7 +385,7 @@ if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));
 for (const r of rows.slice(0, 60)) console.log(`  ! ${r.url}\n      ${r.why.join("\n      ")}`);
 for (const r of recovered.slice(0, 20)) console.log(`  ~ ${r.url} passed when loaded alone; first time: ${r.why.join(" | ").slice(0, 160)}`);
 if (rows.length > 60) console.log(`  … ${rows.length - 60} more (use --json)`);
-console.log(`\n${ok}/${total} routes ok${DRIVE ? ` · ${driven} control moves` : ""} · shortest page ${minChars} chars (${minRoute}) · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+console.log(`\n${ok}/${total} routes ok${DRIVE ? ` · ${driven} control moves` : ""}${GUIDES ? ` · ${experiments} experiments` : ""} · shortest page ${minChars} chars (${minRoute}) · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 
 if (PLANT) {
   const drawn = rows.find((r) => r.url === plantedCanvas)?.why.join(" ") || "";

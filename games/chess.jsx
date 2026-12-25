@@ -270,7 +270,7 @@ const GUIDE = {
       see: "Now it is 15,352, about 100 times as many.",
       why: "Every move ahead multiplies the number of positions. No computer can search chess to the end." },
     { ask: "Can you win a piece?",
-      set: { "// HOW FAR IT LOOKS AHEAD": "2 moves" }, do: ["NEW GAME"], after: 300,
+      set: { "// HOW FAR IT LOOKS AHEAD": "2 moves" }, do: ["NEW GAME"], after: 300, check: ["WHO IS AHEAD, IN PAWNS has equal"],
       see: "Set a trap that needs three moves. Looking two ahead it walks into it, looking four ahead it does not.",
       why: "It cannot see anything beyond its horizon. It believes the count of the pieces at the last position it reaches." },
   ],

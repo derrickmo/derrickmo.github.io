@@ -226,7 +226,7 @@ const GUIDE = {
       see: "Not quite: about 0.25 bits remain. Shuffling the data gives nearly the same number, so it is all chance.",
       why: "With finite data some cells are fuller than others by chance, and that looks like information. Compare against shuffled data before you call a small MI real." },
     { ask: "Pick Linear and raise the noise to 0.9. What happens to the two numbers?",
-      set: { "// RELATIONSHIP": "Linear", "// NOISE": 0.9 }, do: [], after: 400, check: [],
+      set: { "// RELATIONSHIP": "Linear", "// NOISE": 0.9 }, do: [], after: 400, check: ["MUTUAL INFO < 0.4", "|CORRELATION| < 0.2"],
       see: "Both fall. MI drops to the level of shuffled data, which means there is nothing left to see.",
       why: "For Gaussian data MI is a direct function of the correlation. The difference only shows when the relationship bends." },
   ],

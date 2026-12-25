@@ -249,7 +249,7 @@ const GUIDE = {
       see: "It catches the truth only about 83% of the time.",
       why: "The rare large values that pull up the true mean are often missing from a small sample. Resampling cannot invent what you never saw." },
     { ask: "Same setup, but use 1200 resamples instead of 400.",
-      set: { "// POPULATION": "SKEWED", "SAMPLE SIZE n": 15, "RESAMPLES B": 1200 }, do: [], after: 800, check: [],
+      set: { "// POPULATION": "SKEWED", "SAMPLE SIZE n": 15, "RESAMPLES B": 1200 }, do: [], after: 800, check: ["95% CI LOW < 1", "95% CI HIGH > 1.5"],
       see: "The histogram gets smoother. The interval hardly moves.",
       why: "More resamples describe your sample better, not the world. Only more data makes the interval better." },
   ],

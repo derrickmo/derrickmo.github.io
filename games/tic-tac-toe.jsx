@@ -179,7 +179,7 @@ const GUIDE = {
   read: "You are X, the AI is O. Switch on the values to see what every empty field is worth: how the game ends if you play there and nobody makes a mistake afterwards.",
   tries: [
     { ask: "Is there a best first move?",
-      set: { "// DIFFICULTY": "Perfect", "// SHOW WHAT EACH FIELD IS WORTH": true }, do: ["NEW GAME"], after: 400,
+      set: { "// DIFFICULTY": "Perfect", "// SHOW WHAT EACH FIELD IS WORTH": true }, do: ["NEW GAME"], after: 400, check: ["AI = 0"],
       see: "All nine fields say draw.",
       why: "Tic-tac-toe is a draw if both sides play well, wherever you begin. A win is only possible after a mistake." },
     { ask: "How should you answer a corner?",
@@ -187,7 +187,7 @@ const GUIDE = {
       see: "Only the center saves the draw. Every other answer loses. To find its own first move, the AI checked 549,946 positions.",
       why: "From a corner, the AI can soon threaten two lines at once. Only the center stands in the way of both." },
     { ask: "Can you win against the easy one?",
-      set: { "// DIFFICULTY": "Easy", "// AI MOVES FIRST": false, "// SHOW WHAT EACH FIELD IS WORTH": true }, do: ["NEW GAME"], after: 400,
+      set: { "// DIFFICULTY": "Easy", "// AI MOVES FIRST": false, "// SHOW WHAT EACH FIELD IS WORTH": true }, do: ["NEW GAME"], after: 400, check: ["AI = 0"],
       see: "Play a few moves. As soon as a field says \"you win\", the AI has made a mistake.",
       why: "On Easy, almost half of its moves are random. The values show at once which ones were bad." },
   ],

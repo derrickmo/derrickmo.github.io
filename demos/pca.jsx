@@ -234,7 +234,7 @@ const GUIDE = {
       see: "One number per point keeps over 90% of the variance. Your dot in the chart is at the top of the curve.",
       why: "PCA finds this angle from the covariance matrix. Its first eigenvector is the maximum of the curve." },
     { ask: "Record feature 1 in other units. Is PC1 still the same direction?",
-      set: { "// FEATURE 1 IN OTHER UNITS": true }, do: ["SNAP TO PC1"], after: 400, check: [],
+      set: { "// FEATURE 1 IN OTHER UNITS": true }, do: ["SNAP TO PC1"], after: 400, check: ["PC1 VARIANCE > 97"],
       see: "No. The arrow turns almost vertical, although nothing in the world has changed.",
       why: "Variance depends on units. The feature with the larger numbers wins, so standardize features that are measured in different units." },
   ],

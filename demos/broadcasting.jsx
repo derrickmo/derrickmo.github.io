@@ -214,7 +214,7 @@ const GUIDE = {
       see: "B is repeated down the rows, so each column gets its own number.",
       why: "The last axes match, 3 and 3. The first axis of B is 1, so it stretches to 5. This is how you standardize features in one line." },
     { ask: "Try (4, 3) with (2, 3). Could it repeat the two rows twice?",
-      set: { "// JUMP TO": "INCOMPATIBLE" }, do: [], after: 300, check: [],
+      set: { "// JUMP TO": "INCOMPATIBLE" }, do: [], after: 300, check: ["RESULT SHAPE has error"],
       see: "No, it is an error, even though 2 divides 4.",
       why: "Only an axis of length exactly 1 can stretch. Guessing any other pattern would hide real mistakes." },
   ],

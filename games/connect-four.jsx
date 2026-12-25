@@ -201,7 +201,7 @@ const GUIDE = {
       see: "Two moves deeper: 1,331 positions instead of 175. Without skipping, it would be 137,257.",
       why: "Each position has up to seven continuations. Two more levels mean 49 times the work without pruning, and here about 8 times with it." },
     { ask: "Where should you begin?",
-      set: { "// AI MOVES FIRST": false, "// SHOW WHAT EACH COLUMN IS WORTH": true }, do: ["NEW GAME"], after: 700,
+      set: { "// AI MOVES FIRST": false, "// SHOW WHAT EACH COLUMN IS WORTH": true }, do: ["NEW GAME"], after: 700, check: ["AI = 0"],
       see: "The middle column has the best number.",
       why: "More rows of four go through the middle than through the edge. The estimate gives extra points for it." },
   ],

@@ -150,13 +150,14 @@ function PerceptronDemo() {
   const controls = (
     <ControlGroup>
       <Slider label="// LEARNING RATE  η" min={0.05} max={1} step={0.05} value={lr} onChange={setLr} tone="violet"
-        help="Size of each corrective nudge. With zero-initialized weights it only rescales w, so it doesn't change WHETHER the perceptron converges (the boundary is the same), just the magnitude of the steps. A real quirk of this algorithm." />
+        help="Size of each correction. The weights start at zero, so the rate only scales them, and the border takes exactly the same path. Press START AGAIN to see it." />
       <Slider label="// CLASS OVERLAP" min={0} max={1} step={0.05} value={overlap} onChange={setOverlap}
         help="Flips labels near the true boundary, making the classes overlap. At 0 the data is linearly separable and the perceptron is guaranteed to converge; above 0 it's non-separable and the boundary will swing forever, never settling. Resets the data." />
       <Slider label="// POINTS  N" min={20} max={120} step={10} value={N} onChange={setN}
         help="Number of training points. More points (still separable) usually means a smaller margin and more updates before convergence." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
+        <DemoButton onClick={() => { reset(); setRunning(true); }}>START AGAIN</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>NEW POINTS</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -242,17 +243,17 @@ const GUIDE = {
   read: "The white line is the current border and the amber arrow points to the positive side. Points with an amber ring are on the wrong side. One point is checked at a time, and only a mistake moves the line.",
   tries: [
     { ask: "The classes do not overlap. Does it ever stop?",
-      set: { "// CLASS OVERLAP": 0 }, do: ["RESUME"], after: 9000, check: ["STATUS has CONVERGED"],
+      set: { "// CLASS OVERLAP": 0 }, do: ["START AGAIN"], after: 9000, check: ["STATUS has CONVERGED", "TOTAL UPDATES = 22"],
       see: "Yes. After a few rounds there are no mistakes left and the line stays where it is.",
       why: "Every correction turns the line a little toward a solution, and theory limits how many corrections are needed. The wider the gap, the fewer." },
     { ask: "Let the classes overlap by 0.8.",
       set: { "// CLASS OVERLAP": 0.8 }, do: ["RESUME"], after: 6000, check: ["STATUS has SEARCHING"],
       see: "The line keeps jumping back and forth.",
       why: "No line gets everything right, so there is always another mistake to react to. It has no notion of good enough. Logistic regression does." },
-    { ask: "Take a tenth of the learning rate. Does it need longer?",
-      set: { "// CLASS OVERLAP": 0, "// LEARNING RATE  η": 0.05 }, do: ["RESUME"], after: 9000, check: [],
-      see: "No. Here it needs even fewer corrections.",
-      why: "Scaling w does not move the border w·x = 0. The rate only matters compared with the starting weights, so a small one just takes a different path." },
+    { ask: "Take a sixth of the learning rate. Does it need longer?",
+      set: { "// CLASS OVERLAP": 0, "// LEARNING RATE  η": 0.05 }, do: ["START AGAIN"], after: 9000, check: ["STATUS has CONVERGED", "TOTAL UPDATES = 22"],
+      see: "No. It makes exactly the same 22 corrections as before.",
+      why: "The weights start at zero, so the rate only scales them, and scaling w does not move the border w·x = 0. If you change the rate in the middle of a run, the path does change." },
   ],
   math: [String.raw`\text{if } y_i(w\cdot x_i)\le 0:\quad w\leftarrow w+\eta\,y_i x_i`, "Only learn from mistakes. Add the point to the weights if it should be positive, subtract it if not."],
   trap: "Thinking that it finds the best line. It stops at the first one that works, which can pass very close to a point. The SVM fixes this with a margin.",

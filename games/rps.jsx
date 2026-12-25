@@ -200,7 +200,7 @@ const GUIDE = {
       see: "Everything stays near 33%. Nobody can win against this, but you do not win more either.",
       why: "Without a pattern there is nothing to learn. Random play is the only one that cannot be exploited." },
     { ask: "And you?",
-      set: { "// LOOK INTO ITS HEAD": false }, do: ["RESET"], after: 200,
+      set: { "// LOOK INTO ITS HEAD": false }, do: ["RESET"], after: 200, check: ["BY PURE CHANCE = 33"],
       see: "Play 50 rounds and look at the share it guessed right. For most people it is above 33%.",
       why: "People avoid repeating the same throw, and after a loss they change more often. Both are patterns." },
   ],

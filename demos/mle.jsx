@@ -201,7 +201,7 @@ const GUIDE = {
       see: "Much less bad. The surface falls slowly upward and steeply downward.",
       why: "A wide curve finds nothing impossible, it is just vague about everything. Being overconfident costs far more than being unsure." },
     { ask: "Use only 10 data points. How far is the best fit from the truth?",
-      set: { "SAMPLE SIZE n": 10 }, do: [], after: 300, check: [],
+      set: { "SAMPLE SIZE n": 10 }, do: [], after: 300, check: ["YOU BELOW THE PEAK < 5"],
       see: "The bright region gets large, and the green dot sits clearly away from the gray one.",
       why: "Little data leaves many parameters plausible. The width of the peak is your uncertainty, and it shrinks with √n." },
   ],

@@ -301,7 +301,7 @@ const GUIDE = {
       see: "A long staircase. Dozens of updates, each one shorter than the last.",
       why: "The variables are now strongly correlated. Moving along one axis soon climbs the ravine wall, so each step has to be small. Nothing about the shape changed except its angle to the axes." },
     { ask: "Does picking the coordinate at random do better than taking turns?",
-      set: { "// ROTATION": 45, "// SWEEP ORDER": "Random", "// SPEED": 40 }, do: ["RUN"], after: 4500,
+      set: { "// ROTATION": 45, "// SWEEP ORDER": "Random", "// SPEED": 40 }, do: ["RUN"], after: 4500, check: ["CD UPDATES > 48"],
       see: "Not here. It needs well over the 48 updates that taking turns needs.",
       why: "With two coordinates, a random pick chooses the one that is already optimal half of the time, and that update does nothing. Random order earns its keep in high dimensions, where it avoids bad orderings and has cleaner guarantees." },
   ],

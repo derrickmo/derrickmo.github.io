@@ -219,7 +219,7 @@ const GUIDE = {
       see: "The best bird still gets far, but many of its children crash at once. Watch how many are still flying.",
       why: "Four of ten weights are changed in every child. The best two birds are copied without a change, so the record is safe, but the average suffers." },
     { ask: "Are you better than the best one?",
-      set: { "// MODE": "You vs AI" }, do: [], after: 800,
+      set: { "// MODE": "You vs AI" }, do: [], after: 800, check: ["AI SCORE >= 0"],
       see: "Flap with the space bar or a tap. If you let the birds train longer before, it gets harder.",
       why: "You fly against a copy of the best bird of the last generation, through the same pipes." },
   ],

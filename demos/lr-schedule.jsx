@@ -185,7 +185,7 @@ const GUIDE = {
   read: "Top: the learning rate at each training step, with the other schedules as faint lines. Bottom: the loss from running noisy SGD with that exact schedule, on a log scale where each gridline is 100 times lower than the one above.",
   tries: [
     { ask: "Keep the learning rate constant at 0.6. Does the loss keep falling?",
-      set: { "// SCHEDULE": "Constant", "// PEAK LR": 0.6 }, after: 500,
+      set: { "// SCHEDULE": "Constant", "// PEAK LR": 0.6 }, after: 500, check: ["FINAL LOSS > 0.005"],
       see: "It drops fast and then rattles around the same level until the end, never settling.",
       why: "Each step follows a noisy gradient. With a constant rate the noise is injected at full strength forever, so the loss has a floor that depends on the rate." },
     { ask: "Now decay to zero with the same peak. How much lower does it end?",

@@ -294,7 +294,7 @@ const GUIDE = {
       see: "No. All four end in the same dip.",
       why: "Less learning rate means less velocity, and now it is too slow to climb out. Escaping a dip was a matter of speed, not of a smarter algorithm." },
     { ask: "Start near the saddle, where the gradient is almost zero. Who leaves first?",
-      set: { "// START": "Saddle", "// LEARNING RATE": 0.02 }, do: ["STEP 20", "STEP 20"], after: 800,
+      set: { "// START": "Saddle", "// LEARNING RATE": 0.02 }, do: ["STEP 20", "STEP 20"], after: 800, check: ["SGD > 0", "RMSPROP < -0.4", "ADAM < -0.4"],
       see: "RMSProp and Adam are already at the bottom after 40 steps. SGD has barely moved.",
       why: "RMSProp and Adam divide the gradient by its own recent size, so a tiny gradient still produces a full-sized step. SGD's step is as small as the gradient." },
   ],

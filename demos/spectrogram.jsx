@@ -140,7 +140,7 @@ const GUIDE = {
       see: "Two sharp lines. Now the clicks have melted into one wide block.",
       why: "Every window that touches a click shows it. The longer the window, the more of them do." },
     { ask: "Why are the edges of the window faded?",
-      set: { "// SOUND": "Rising tone", "// FADE THE EDGES OF THE WINDOW": false }, do: [], after: 800,
+      set: { "// SOUND": "Rising tone", "// FADE THE EDGES OF THE WINDOW": false }, do: [], after: 800, check: ["BLUR IN FREQUENCY < 40"],
       see: "Switch it on and off. Without fading, a veil covers the whole picture.",
       why: "A piece that is cut off sharply starts and ends with a jump. To build a jump, all frequencies are needed." },
   ],

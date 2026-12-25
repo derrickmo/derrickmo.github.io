@@ -287,7 +287,7 @@ const GUIDE = {
   read: "Top: all your data, with the current held-out fold circled in yellow and the fitted curve in violet. Bottom: error at every degree on a log scale. Green is training error, violet is cross-validated error, and the shaded band shows how much the folds disagree.",
   tries: [
     { ask: "Which curve would you trust to choose the degree? Go to degree 9 and compare them.",
-      set: { "// MODEL COMPLEXITY (degree)": 9 }, do: [], after: 500, check: [],
+      set: { "// MODEL COMPLEXITY (degree)": 9 }, do: [], after: 500, check: ["CV ERROR (deg) > 0.1", "TRAIN ERROR (deg) < 0.025"],
       see: "Training error keeps falling to the right. CV error turns around and climbs, so the two curves pull apart.",
       why: "Training error grades the model on points it has already seen. Each CV score comes from points the model never saw while fitting." },
     { ask: "Collect 80 points instead of 24. What happens to the penalty for degree 9?",
@@ -295,7 +295,7 @@ const GUIDE = {
       see: "It nearly disappears. The violet curve is flat from degree 3 on, and it sits just above the green one.",
       why: "With enough data an overly flexible model does little harm. Choosing the right complexity matters most when data is scarce." },
     { ask: "Use 2 folds instead of 5. Is the estimate still fair?",
-      set: { "// FOLDS  k": 2 }, do: [], after: 500, check: [],
+      set: { "// FOLDS  k": 2 }, do: [], after: 500, check: ["BEST DEGREE < 5"],
       see: "Complex models now look much worse than before, and the choice shifts toward simple ones.",
       why: "Each model now trains on only half the data, so CV is scoring a weaker model than the one you will ship. More folds reduce that bias and cost more training runs. 5 or 10 is the usual compromise." },
   ],

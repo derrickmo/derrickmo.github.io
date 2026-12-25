@@ -274,7 +274,7 @@ const GUIDE = {
       see: "The green path jumps across the gap and the rainbow breaks.",
       why: "One wrong link between two arms of the spiral is a short cut, and all shortest paths run through it. That makes Isomap fragile." },
     { ask: "Go to the other extreme: 2 neighbors.",
-      set: { "// NEIGHBORS  k": 2 }, do: [], after: 900, check: [],
+      set: { "// NEIGHBORS  k": 2 }, do: [], after: 900, check: ["ISOMAP corr < 0.8"],
       see: "The graph falls into pieces, and there is no path between them.",
       why: "Too few links and the curve has holes. The right k is large enough to connect everything and small enough not to jump." },
   ],

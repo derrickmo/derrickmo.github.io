@@ -223,7 +223,7 @@ const GUIDE = {
       see: "In a single spot, the green circle. It is the green line on the left.",
       why: "A place in the table is one line. If three curves pass through it, all three points lie on that line." },
     { ask: "Now three points that are not on one line.",
-      set: {  }, do: ["3 OTHER POINTS"], after: 400, check: [],
+      set: {  }, do: ["3 OTHER POINTS"], after: 400, check: ["LINES FOUND = 4"],
       see: "The curves cross in pairs, but never all three in one place.",
       why: "Any two points share a line. Only a third vote says that it means something." },
     { ask: "Add 250 noise points. Do the real lines survive?",

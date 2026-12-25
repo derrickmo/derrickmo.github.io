@@ -233,7 +233,7 @@ const GUIDE = {
   read: "Left: blue dots are the data, dashed green is the truth, gray is the first tree alone and violet is the whole ensemble. Right: the error after each added tree, on the training points and against the truth.",
   tries: [
     { ask: "Bagging with deep trees: how much better is the average than one tree?",
-      set: { "// METHOD": "Bagging", "// TREE DEPTH": 5, "// N ESTIMATORS": 60, "// NOISE": 0.3 }, do: [], after: 400, check: [],
+      set: { "// METHOD": "Bagging", "// TREE DEPTH": 5, "// N ESTIMATORS": 60, "// NOISE": 0.3 }, do: [], after: 400, check: ["TEST MSE < 0.03"],
       see: "The gray tree jumps at every noisy point. The violet average is much calmer, and the green error drops quickly and then stays flat.",
       why: "Each tree saw a different resample, so their mistakes differ and partly cancel. More trees never hurt, they only stop helping." },
     { ask: "Boosting with deep trees on the same noisy data.",

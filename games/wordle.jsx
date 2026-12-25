@@ -200,7 +200,7 @@ const GUIDE = {
       see: "One guess, and of 422 words usually fewer than 20 are left.",
       why: "One bit halves the list. Almost six bits leave about one word in 60, here typically eight." },
     { ask: "Can you beat it?",
-      set: { "// SHOW ITS BEST GUESSES": false }, do: ["NEW WORD"], after: 400,
+      set: { "// SHOW ITS BEST GUESSES": false }, do: ["NEW WORD"], after: 400, check: ["THE AI NEEDS < 6"],
       see: "It usually needs three guesses, sometimes two or four. Compare your bits with the bits it expected.",
       why: "It never hopes for luck. Sometimes it plays a word that cannot be the answer, because it splits the rest better." },
   ],

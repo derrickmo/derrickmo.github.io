@@ -352,11 +352,11 @@ const GUIDE = {
   read: "Top: the 16 estimated coefficients in violet, with the four true ones outlined in green. Bottom left: the soft-threshold function, where the red band is the range that gets set to zero. Bottom right: how far the objective still is from its best value, on a log scale, with the other algorithm dashed for comparison.",
   tries: [
     { ask: "Make the features overlap heavily. How far behind FISTA is plain ISTA?",
-      set: { "// ALGORITHM": "ISTA", "// FEATURE CORRELATION": 0.9, "// SPEED": 40 }, do: ["RUN"], after: 4000,
+      set: { "// ALGORITHM": "ISTA", "// FEATURE CORRELATION": 0.9, "// SPEED": 40 }, do: ["RUN"], after: 4000, check: ["ITERATION > 80", "STATUS has OPTIMIZING"],
       see: "The solid gold line falls slowly while the dashed blue FISTA line drops away from it. The gap grows with every iteration.",
       why: "Overlapping features make a long narrow valley, and the step size is limited by its steep side. FISTA takes the same step from a point pushed forward along the last move, which improves the guaranteed error from 1/k to 1/k². Set the correlation to 0 and the two are nearly tied." },
     { ask: "Push the penalty to 0.6. Do the true coefficients survive?",
-      set: { "// REGULARIZATION lambda": 0.6, "// SPEED": 40 }, do: ["RUN"], after: 4000,
+      set: { "// REGULARIZATION lambda": 0.6, "// SPEED": 40 }, do: ["RUN"], after: 4000, check: ["SUPPORT FOUND < 4"],
       see: "The large ones survive but shrink well below their green outlines. The smallest true one can vanish completely.",
       why: "The threshold cuts the same amount off every coefficient, important or not. That bias is the price of the L1 penalty, and it is why people often refit without a penalty on the features it picked." },
     { ask: "And with almost no penalty, 0.02, on noisy data?",

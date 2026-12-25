@@ -245,7 +245,7 @@ const GUIDE = {
       see: "Accuracy. Macro-F1 drops far below it.",
       why: "The largest class has most of the rows, so it decides the accuracy. Macro-F1 gives every class one vote, and the rare classes are doing badly." },
     { ask: "Balance the classes. How far apart are accuracy and macro-F1 now?",
-      set: { "// CLASS IMBALANCE": 0 }, do: [], after: 400, check: [],
+      set: { "// CLASS IMBALANCE": 0 }, do: [], after: 400, check: ["ACCURACY < 78", "MACRO-F1 > 0.72"],
       see: "They are almost the same.",
       why: "With equal class sizes, counting rows and counting classes amount to the same thing. The choice of average only matters when sizes differ." },
     { ask: "Use a weak classifier on imbalanced data: skill 0.3, imbalance 0.9.",

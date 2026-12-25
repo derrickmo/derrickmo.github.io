@@ -263,7 +263,7 @@ const GUIDE = {
       see: "Single linkage keeps nearly the whole curve together and splits off a small end piece. Ward cuts the curve in half.",
       why: "Single linkage only asks for the closest pair, so it walks along a chain. Ward wants compact groups of similar size." },
     { ask: "Data with no structure at all. Does it still give you 4 clusters?",
-      set: { "// DATA": "Uniform", "// CUT -> CLUSTERS  k": 4 }, do: [], after: 400, check: [],
+      set: { "// DATA": "Uniform", "// CUT -> CLUSTERS  k": 4 }, do: [], after: 400, check: ["CLUSTERS = 4", "LONGEST GAP SUGGESTS has 4 clusters"],
       see: "Yes, and the gap rule even agrees with it. Only the tree gives it away: merges happen at all heights, with no clear step.",
       why: "A clustering method always returns clusters. Whether they mean something is a separate question." },
   ],
