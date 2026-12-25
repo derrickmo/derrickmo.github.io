@@ -374,6 +374,35 @@ const __SHORT = new Set(["am", "an", "as", "at", "by", "in", "is", "it", "no", "
 const __caps = (s) => (typeof s === "string" ? s.replace(/(^|[^\p{L}\p{N}_'])([a-z][a-z']+)(?![\p{L}\p{N}_])/gu, (_, a, w) => a + (w.length > 2 || __SHORT.has(w) ? w.toUpperCase() : w)) : s);
 const __asIs = { textTransform: "none" };
 
+// Small images side by side, grown to fill the figure. panes: [{label, ref, w, h, k, min, on}]
+// where w x h are image pixels and k is how many canvas pixels each one gets, so that text and
+// lines drawn on top stay sharp. stretch: [cw, ch] gives the canvas its own size when its shape differs.
+function PixelPanes({ panes }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 14, width: "100%", justifyContent: "center", alignItems: "flex-start" }}>
+      {panes.map((p, i) => (
+        <div key={i} style={{ flex: `${p.w / p.h} 1 ${p.min || 220}px`, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+          <span className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10 }}>{p.label}</span>
+          <canvas ref={p.ref} width={p.stretch ? p.stretch[0] : p.w * (p.k || 1)} height={p.stretch ? p.stretch[1] : p.h * (p.k || 1)} data-dm-stretch={p.stretch ? "" : undefined} {...(p.on || {})}
+            style={{ width: "100%", height: "auto", aspectRatio: `${p.w} / ${p.h}`, imageRendering: (p.k || 1) > 2 ? "auto" : "pixelated", borderRadius: 4, border: "1px solid var(--border)", touchAction: p.on ? "none" : undefined, cursor: p.on ? "crosshair" : undefined }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Paint a w x h image at k canvas pixels per image pixel. f(i) gives a gray value or [r, g, b], 0..255.
+// Leaves the context scaled by k, so overlays can be drawn in image coordinates.
+function paintPixels(ctx, w, h, k, f) {
+  const off = document.createElement("canvas"); off.width = w; off.height = h;
+  const o = off.getContext("2d"), im = o.createImageData(w, h), d = im.data;
+  for (let i = 0; i < w * h; i++) { const v = f(i), j = i * 4; if (typeof v === "number") d[j] = d[j + 1] = d[j + 2] = v; else { d[j] = v[0]; d[j + 1] = v[1]; d[j + 2] = v[2]; } d[j + 3] = 255; }
+  o.putImageData(im, 0, 0); ctx.setTransform(k, 0, 0, k, 0, 0); ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0);
+}
+// Where in the image a pointer event happened, in image pixels.
+function pixelAt(e, w, h) { const r = e.currentTarget.getBoundingClientRect(); return [Math.max(0, Math.min(w - 1, Math.floor((e.clientX - r.left) / r.width * w))), Math.max(0, Math.min(h - 1, Math.floor((e.clientY - r.top) / r.height * h)))]; }
+window.PixelPanes = PixelPanes; window.paintPixels = paintPixels; window.pixelAt = pixelAt;
+
 function StatReadout({ label, value, accent = "var(--blue-lt)" }) {
   return (
     // data-dm-stat is how DemoLayout's live region finds these. The label and value

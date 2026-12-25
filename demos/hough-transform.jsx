@@ -5,10 +5,10 @@
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, ControlGroup, Legend,
 } = window;
 
-const W = 170, H = 170, SCALE = 2;
+const W = 170, H = 170, K = 3, COLS = ["#c084fc", "#34d399", "#fbbf24", "#60a5fa", "#f87171", "#22d3ee"];
 const T_BINS = 180;                       // theta: 0..180 deg
 const D = Math.ceil(Math.hypot(W, H));    // max |rho|
 const R_BINS = 2 * D + 1;                 // rho: -D..D
@@ -39,12 +39,18 @@ function buildEdges(noiseCount) {
   return pts;
 }
 
+const ON_LINE = [[45, 135], [80, 135], [125, 135]], SCATTER = [[45, 135], [60, 80], [110, 78]];
+// The four real lines, in the same (rho, theta) form as the vote table.
+const REAL = SEGMENTS.map(([[x0, y0], [x1, y1]]) => { let t = Math.atan2(x1 - x0, -(y1 - y0)); if (t < 0) t += Math.PI; if (t >= Math.PI - 1e-9) t = 0; return [x0 * Math.cos(t) + y0 * Math.sin(t), t * 180 / Math.PI]; });
+const sameLine = (p, [rho, deg]) => { const r = p.r - D, d = Math.abs(p.t - deg); return (d <= 3 && Math.abs(r - rho) <= 5) || (d >= 177 && Math.abs(r + rho) <= 5); };
+
 function HoughTransformDemo() {
   const srcRef = _useRef(null);
   const accRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
 
-  const [threshold, setThreshold] = _useState(70);
+  const [threshold, setThreshold] = _useState(60);
+  const [pick, setPick] = _useState(ON_LINE);   // points whose curves are drawn
+  const [cell, setCell] = _useState(null);      // a spot in the vote table, shown as a line
   const [noise, setNoise] = _useState(40);
   const [overlay, setOverlay] = _useState(true);
 
@@ -70,7 +76,7 @@ function HoughTransformDemo() {
     }
     // peak finding: above threshold AND a local max in a 5x5 Hough window
     const peaks = [];
-    const win = 2;
+    const win = 6;
     for (let r = 0; r < R_BINS; r++) for (let t = 0; t < T_BINS; t++) {
       const v = acc[r * T_BINS + t];
       if (v < threshold) continue;
@@ -78,7 +84,7 @@ function HoughTransformDemo() {
       for (let dr = -win; dr <= win && isMax; dr++) for (let dt = -win; dt <= win; dt++) {
         const rr = r + dr, tt = t + dt;
         if (rr < 0 || rr >= R_BINS || tt < 0 || tt >= T_BINS) continue;
-        if (acc[rr * T_BINS + tt] > v) { isMax = false; break; }
+        const q = acc[rr * T_BINS + tt]; if (q > v || (q === v && (dr < 0 || (dr === 0 && dt < 0)))) { /* on a tie the first one wins */ isMax = false; break; }
       }
       if (isMax) peaks.push({ r, t, v });
     }
@@ -88,73 +94,49 @@ function HoughTransformDemo() {
 
   // draw the source: edge points + (optionally) detected lines
   _useEffect(() => {
-    const c = srcRef.current.getContext("2d");
-    c.fillStyle = "#05060f"; c.fillRect(0, 0, W, H);
-    c.fillStyle = "rgba(200,210,230,0.85)";
-    for (const [x, y] of edges) c.fillRect(x, y, 1, 1);
-    if (overlay) {
-      c.lineWidth = 1; c.strokeStyle = "rgba(168,85,247,0.95)";
-      const { cos, sin } = trig;
-      for (const p of peaks) {
-        const theta = p.t * Math.PI / T_BINS, rho = p.r - D;
-        const ct = cos[p.t], st = sin[p.t];
-        c.beginPath();
-        if (Math.abs(st) > 0.01) {
-          c.moveTo(0, rho / st);
-          c.lineTo(W, (rho - W * ct) / st);
-        } else {
-          c.moveTo(rho / ct, 0); c.lineTo(rho / ct, H);
-        }
-        c.stroke();
-      }
-    }
-  }, [edges, peaks, overlay, trig]);
+    const c = srcRef.current.getContext("2d"), { cos, sin } = trig; c.setTransform(K, 0, 0, K, 0, 0); c.fillStyle = "#05060f"; c.fillRect(0, 0, W, H);
+    c.fillStyle = "rgba(200,210,230,0.85)"; for (const [x, y] of edges) c.fillRect(x, y, 1, 1);
+    const line = (r, t, col, dash) => { const rho = r - D, ct = cos[t], st = sin[t]; c.strokeStyle = col; c.lineWidth = 0.9; c.setLineDash(dash || []); c.beginPath(); c.moveTo(rho * ct + 300 * st, rho * st - 300 * ct); c.lineTo(rho * ct - 300 * st, rho * st + 300 * ct); c.stroke(); c.setLineDash([]); };
+    if (overlay) peaks.forEach((p, i) => line(p.r, p.t, COLS[i % COLS.length] + "cc"));
+    if (cell) line(cell.r, cell.t, "#ffffff", [3, 2]);
+    for (const [x, y] of pick) { c.fillStyle = "#fff"; c.strokeStyle = "#050817"; c.lineWidth = 0.7; c.beginPath(); c.arc(x + 0.5, y + 0.5, 2.6, 0, 7); c.fill(); c.stroke(); }
+  }, [edges, peaks, overlay, trig, pick, cell]);
 
   // draw the accumulator heatmap (theta x rho) + mark detected peaks
   _useEffect(() => {
-    const c = accRef.current.getContext("2d");
-    const im = c.createImageData(T_BINS, R_BINS);
-    const d = im.data;
-    const norm = maxVotes || 1;
-    for (let i = 0; i < R_BINS * T_BINS; i++) {
-      const v = acc[i] / norm;                       // 0..1
-      const g = Math.pow(v, 0.6);                      // gamma for visibility
-      d[i * 4] = Math.min(255, g * 120 + v * 135);     // blue->violet ramp
-      d[i * 4 + 1] = g * 70;
-      d[i * 4 + 2] = Math.min(255, 60 + g * 195);
-      d[i * 4 + 3] = 255;
-    }
-    c.putImageData(im, 0, 0);
-    // mark peaks
-    c.strokeStyle = "rgba(255,255,255,0.9)"; c.lineWidth = 0.8;
-    for (const p of peaks) { c.strokeRect(p.t - 2, p.r - 2, 5, 5); }
-  }, [acc, maxVotes, peaks]);
+    const c = accRef.current.getContext("2d"), norm = maxVotes || 1;
+    window.paintPixels(c, T_BINS, R_BINS, 2, (i) => { const v = acc[i] / norm, g = Math.pow(v, 0.6); return [Math.min(255, 5 + g * 120 + v * 135), 8 + g * 70, Math.min(255, 23 + g * 220)]; });
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.strokeStyle = "rgba(255,255,255,0.75)"; c.lineWidth = 2; for (const [x, y] of pick) { c.beginPath(); for (let t = 0; t <= T_BINS; t++) { const a = t * Math.PI / 180, Y = (x * Math.cos(a) + y * Math.sin(a) + D) * 2; t ? c.lineTo(t * 2, Y) : c.moveTo(0, Y); } c.stroke(); }
+    c.lineWidth = 4; peaks.forEach((p, i) => { c.strokeStyle = COLS[i % COLS.length]; c.beginPath(); c.ellipse(p.t * 2 + 1, p.r * 2 + 1, 9, 24, 0, 0, 7); c.stroke(); });
+    if (cell) { c.strokeStyle = "#fff"; c.lineWidth = 3; c.beginPath(); c.moveTo(cell.t * 2 - 10, cell.r * 2); c.lineTo(cell.t * 2 + 10, cell.r * 2); c.moveTo(cell.t * 2, cell.r * 2 - 26); c.lineTo(cell.t * 2, cell.r * 2 + 26); c.stroke(); }
+  }, [acc, maxVotes, peaks, pick, cell]);
 
+  const real = REAL.filter((q) => peaks.some((p) => sameLine(p, q))).length;
+  const onImage = (e) => { if (e.type === "pointermove" && !e.buttons) return; const [x, y] = window.pixelAt(e, W, H); setCell(null); setPick([edges.reduce((b, p) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(b[0] - x, b[1] - y) ? p : b))]); };
+  const onTable = (e) => { if (e.type === "pointermove" && !e.buttons) return; const [t, r] = window.pixelAt(e, T_BINS, R_BINS); setCell({ t, r }); };
   const stage = (
-    <div style={{ display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center", alignItems: "flex-start" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-        <span className="t-mono-s" style={{ color: "var(--muted)" }}>EDGE IMAGE + DETECTED LINES</span>
-        <canvas ref={srcRef} width={W} height={H}
-          style={{ width: W * (mobile ? 1.5 : SCALE), height: H * (mobile ? 1.5 : SCALE), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)" }} />
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-        <span className="t-mono-s" style={{ color: "var(--muted)" }}>ACCUMULATOR (theta x rho)</span>
-        <canvas ref={accRef} data-dm-stretch width={T_BINS} height={R_BINS}
-          style={{ width: T_BINS * (mobile ? 1.0 : 1.4), height: R_BINS * (mobile ? 0.42 : 0.56), imageRendering: "pixelated", borderRadius: 4, border: "1px solid var(--border)", background: "#05060f" }} />
-        <span className="t-mono-s" style={{ color: "var(--dim)", fontSize: 9 }}>each point votes along a sinusoid; lines = bright crossings</span>
-      </div>
-    </div>
+    <window.PixelPanes panes={[
+      { label: "IMAGE: CLICK A POINT TO SEE ITS CURVE", ref: srcRef, w: W, h: H, k: K, min: 260, on: { onPointerDown: onImage, onPointerMove: onImage } },
+      { label: "VOTE TABLE: ANGLE →, DISTANCE ↓. CLICK TO SEE THE LINE", ref: accRef, w: 170, h: 170, k: 1, min: 260, stretch: [T_BINS * 2, R_BINS * 2], on: { onPointerDown: onTable, onPointerMove: onTable } },
+    ]} />
   );
 
   const controls = (
     <ControlGroup>
-      <Slider label="// VOTE THRESHOLD" min={20} max={Math.max(40, maxVotes)} step={1} value={Math.min(threshold, Math.max(40, maxVotes))} onChange={setThreshold} tone="violet"
+      <Slider label="// VOTE THRESHOLD" min={10} max={130} step={1} value={threshold} onChange={setThreshold} tone="violet"
         help="Minimum number of edge points that must agree on a line before it counts. Lower it to find faint/short lines (and noise); raise it to keep only the strongest." />
       <Slider label="// NOISE POINTS" min={0} max={250} step={5} value={noise} onChange={setNoise} tone="blue"
         help="Random scattered edge pixels added on top of the real lines. They smear the accumulator with low background votes but rarely conspire into a false peak, which is exactly why Hough voting is robust." />
       <Toggle label="// OVERLAY DETECTED LINES" checked={overlay} onChange={setOverlay} tone="violet"
         help="Draw every accumulator peak back onto the image as a full line. Turn off to see the raw edge points alone." />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => { setPick(ON_LINE); setCell(null); }}>3 POINTS ON ONE LINE</DemoButton>
+        <DemoButton onClick={() => { setPick(SCATTER); setCell(null); }}>3 OTHER POINTS</DemoButton>
+      </div>
       <StatReadout label="LINES FOUND" value={peaks.length} accent="var(--violet-lt)" />
+      <StatReadout label="REAL LINES FOUND" value={real + " of 4"} accent="#34d399" />
+      <StatReadout label="FALSE LINES" value={peaks.length - peaks.filter((p) => REAL.some((q) => sameLine(p, q))).length} accent="#f87171" />
       <StatReadout label="PEAK VOTES" value={maxVotes} accent="var(--blue-lt)" />
       <Legend items={[
         { label: "edge point", color: "rgba(200,210,230,0.85)" },
@@ -220,8 +202,9 @@ function HoughTransformDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Hough Transform"
-      subtitle="Every edge point votes for the lines that could pass through it, and real lines emerge as bright peaks in the accumulator."
+      subtitle="Every edge point votes for all lines that could pass through it. The real lines win the election."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -229,5 +212,28 @@ function HoughTransformDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: edge points. Right: a table of all possible lines, with the angle across and the distance from the corner down. Every point votes for all lines through it, which draws a curve. The white curves belong to the white points.",
+  tries: [
+    { ask: "Three points on one line are marked. Where do their curves meet?",
+      set: {  }, do: ["3 POINTS ON ONE LINE"], after: 400, check: ["REAL LINES FOUND has 4"],
+      see: "In a single spot, the green circle. It is the green line on the left.",
+      why: "A place in the table is one line. If three curves pass through it, all three points lie on that line." },
+    { ask: "Now three points that are not on one line.",
+      set: {  }, do: ["3 OTHER POINTS"], after: 400, check: [],
+      see: "The curves cross in pairs, but never all three in one place.",
+      why: "Any two points share a line. Only a third vote says that it means something." },
+    { ask: "Add 250 noise points. Do the real lines survive?",
+      set: { "// NOISE POINTS": 250 }, do: [], after: 500, check: ["REAL LINES FOUND has 4", "FALSE LINES = 0"],
+      see: "All four are still found, and there are no false ones.",
+      why: "Random points spread their votes over the whole table. A real line collects more than 60 in one spot. It can also have gaps, because every point votes on its own." },
+  ],
+  math: [String.raw`\rho = x\cos\theta + y\sin\theta`, "A line as an angle and a distance. The form y = mx + b would fail for vertical lines, where m is infinite."],
+  trap: "Cells of the wrong size. Too fine, and the votes of one line are spread over several cells. Too coarse, and different lines merge.",
+  say: "The Hough transform turns finding a line into finding a peak in parameter space. It copes with gaps and noise and finds several lines at once. The cost grows quickly with the number of parameters: lines have two, circles three. With more than that I would use RANSAC.",
+};
 
 window.mountDemo(<HoughTransformDemo />);

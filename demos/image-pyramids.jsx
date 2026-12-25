@@ -8,7 +8,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const N = 128, W = 460, H = 460;
+const N = 128, W = 712, H = 412;
 
 // 5-tap binomial kernel, applied separably. A Gaussian IS separable, which is why a
 // pyramid is cheap and why the bilateral filter next door is not.
@@ -90,14 +90,8 @@ function PyramidDemo() {
     ctx.strokeRect(ox + 0.5, oy + 0.5, w, h);
   }
 
-  const regionStd = (p) => {
-    const v = [];
-    const x0 = Math.floor(p.w * 0.55), y0 = Math.floor(p.h * 0.55);
-    for (let y = y0; y < p.h; y++) for (let x = x0; x < p.w; x++) v.push(p.img[y * p.w + x]);
-    if (!v.length) return 0;
-    const m = v.reduce((s, t) => s + t, 0) / v.length;
-    return Math.sqrt(v.reduce((s, t) => s + (t - m) ** 2, 0) / v.length);
-  };
+  // average brightness of the stripe area; half the stripes are bright, so the truth is known
+  const stripeMean = (p) => { let s = 0, n = 0; for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) if (x * N / p.w >= 80 && y * N / p.h >= 80) { s += p.img[y * p.w + x]; n++; } return s / Math.max(1, n); };
 
   function draw() {
     const cv = canvasRef.current; if (!cv) return;
@@ -130,35 +124,28 @@ function PyramidDemo() {
     let err = 0;
     for (let i = 0; i < base.img.length; i++) err = Math.max(err, Math.abs(cur.img[i] - base.img[i]));
 
+    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left";
     if (view === "compare") {
-      // Same level, built both ways, side by side.
-      let a = base, b = base;
-      for (let i = 0; i < levels; i++) { a = reduce(a, true); b = reduce(b, false); }
-      const s = Math.min(200, W / 2 - 10);
-      paint(ctx, a, 8, 40, s, s, `BLUR + DROP  ${a.w}px`);
-      paint(ctx, b, W / 2 + 2, 40, s, s, `DROP ONLY  ${b.w}px`);
-      paint(ctx, base, 8, 40 + s + 22, s, s, `ORIGINAL  ${N}px`);
-      ctx.fillStyle = "#e6edfb"; ctx.font = "12px JetBrains Mono, monospace";
-      ctx.fillText("The right panel keeps a stripe pattern that is not really there.", 8, 26);
+      // the same level, built both ways, each pixel drawn large
+      let a = base, b = base; for (let i = 0; i < levels; i++) { a = reduce(a, true); b = reduce(b, false); }
+      const s = 226; [[base, "ORIGINAL, " + N + " PX"], [a, "BLUR, THEN DROP: " + a.w + " PX"], [b, "JUST DROP: " + b.w + " PX"]].forEach(([p, t], i) => { ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(t, i * (s + 11), 14); paint(ctx, p, i * (s + 11), 22, s, s); });
     } else {
-      const stack = view === "gaussian" ? gauss : lap;
-      let x = 8, y = 34;
-      ctx.fillStyle = "#e6edfb"; ctx.font = "12px JetBrains Mono, monospace";
-      ctx.fillText(view === "gaussian" ? "GAUSSIAN PYRAMID: each level half the size" : "LAPLACIAN PYRAMID: what each level ADDS (x4)", 8, 22);
-      for (let i = 0; i < stack.length; i++) {
-        const size = Math.max(24, 232 / Math.pow(1.55, i));
-        paint(ctx, stack[i], x, y, size, size, `L${i} ${stack[i].w}px`, view === "laplacian");
-        x += size + 10;
-        if (x > W - 40) { x = 8; y += 250; }
-      }
+      const stack = view === "gaussian" ? gauss : lap; let x = 0;
+      ctx.fillText(view === "gaussian" ? "EACH LEVEL HAS HALF THE WIDTH OF THE ONE BEFORE" : "WHAT EACH LEVEL ADDS BACK, TIMES 4", 0, 14);
+      for (let i = 0; i < stack.length; i++) { const size = 226 / Math.pow(1.5, i); paint(ctx, stack[i], x, 22, size, size, null, view === "laplacian"); ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(stack[i].w + " px", x, 22 + size + 13); x += size + 12; }
     }
+    // one row of the stripes, and what the small image keeps of it
+    { let p = base, q = base; for (let i = 0; i < levels; i++) { p = reduce(p, true); q = reduce(q, false); }
+      const row = 100, a = window.drawAxes(ctx, [30, 306, 700, 400], { x: [68, 127], y: [0, 1], xTicks: [], yTicks: [0, 0.5, 1], yLabel: "ONE ROW OF THE STRIPES, AND THE PIXELS LEFT AFTER " + levels + (levels === 1 ? " LEVEL" : " LEVELS") });
+      ctx.strokeStyle = "rgba(148,163,184,0.45)"; ctx.lineWidth = 1; ctx.beginPath(); for (let X = 68; X < N; X += 0.25) { const Y = a.sy(base.img[row * N + Math.floor(X)]); X === 68 ? ctx.moveTo(a.sx(X), Y) : ctx.lineTo(a.sx(X), Y); } ctx.stroke();
+      [[p, "#34d399"], [q, "#f87171"]].forEach(([im, col]) => { const k = N / im.w; ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 1.8; ctx.beginPath(); let first = true; const dots = []; for (let i = Math.ceil(68 / k); i < im.w; i++) { const X = a.sx(i * k), Y = a.sy(im.img[Math.floor(row / k) * im.w + i]); first ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); first = false; dots.push([X, Y]); } ctx.stroke(); for (const d of dots) { ctx.beginPath(); ctx.arc(d[0], d[1], 3.2, 0, 7); ctx.fill(); } }); }
 
     const naive = (() => { let p = base; for (let i = 0; i < levels; i++) p = reduce(p, false); return p; })();
     const blurred = (() => { let p = base; for (let i = 0; i < levels; i++) p = reduce(p, true); return p; })();
     const total = gauss.reduce((s, g) => s + g.w * g.h, 0);
     setStats({
       err, ratio: total / (N * N),
-      aliasNaive: regionStd(naive), aliasBlur: regionStd(blurred),
+      aliasNaive: stripeMean(naive), aliasBlur: stripeMean(blurred),
     });
   }
 
@@ -185,11 +172,9 @@ function PyramidDemo() {
         help="The entire difference between a pyramid and a mistake. Blurring removes the frequencies the smaller grid cannot represent; without it they fold down and masquerade as low frequencies." />
       <StatReadout label="RECONSTRUCTION ERROR" value={stats.err < 1e-12 ? "0 (exact)" : stats.err.toExponential(2)} accent="#34d399" />
       <StatReadout label="PYRAMID STORAGE" value={`${stats.ratio.toFixed(3)}x original`} accent="#60a5fa" />
-      <StatReadout label="FINE-DETAIL CONTRAST" value={`blur ${stats.aliasBlur.toFixed(3)} · drop ${stats.aliasNaive.toFixed(3)}`} accent="#c084fc" />
-      <Legend items={[{ color: "#34d399", label: "LOSSLESS" }, { color: "#c084fc", label: "ALIASED" }]} />
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
-        Higher "drop" contrast is not more detail. It is a pattern that is not in the scene.
-      </div>
+      <StatReadout label="STRIPE BRIGHTNESS, BLUR FIRST" value={stats.aliasBlur.toFixed(2)} accent="#34d399" />
+      <StatReadout label="STRIPE BRIGHTNESS, JUST DROP" value={stats.aliasNaive.toFixed(2)} accent="#f87171" />
+      <Legend items={[{ color: "#34d399", label: "blur first" }, { color: "#f87171", label: "just drop" }]} />
     </ControlGroup>
   );
   const explainer = (
@@ -250,12 +235,36 @@ function PyramidDemo() {
   );
 
   return (
-    <DemoLayout title="Image Pyramids"
-      subtitle="Blur, then halve. Then see what goes wrong when you skip the blur."
+    <DemoLayout
+      guide={GUIDE} title="Image Pyramids"
+      subtitle="Shrink a picture the wrong way and it shows patterns that were never there."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: the picture at smaller and smaller sizes. Bottom: one row of the stripes in gray, and what is left of it. Green was blurred before pixels were dropped, red was not.",
+  tries: [
+    { ask: "Shrink stripes of 6 pixels to a quarter of the size, without a blur.",
+      set: { "// VIEW": "Aliasing", "// STRIPE PERIOD (px)": 6, "// LEVELS": 2 }, do: [], after: 500, check: ["STRIPE BRIGHTNESS, JUST DROP > 0.58"],
+      see: "The right picture shows wide, clear stripes. They do not exist in the original.",
+      why: "Only every fourth pixel is kept. The samples hit the fine stripes at changing places and draw a new, slower pattern. This is aliasing." },
+    { ask: "Now stripes of 4 pixels.",
+      set: { "// VIEW": "Aliasing", "// STRIPE PERIOD (px)": 4, "// LEVELS": 2 }, do: [], after: 500, check: ["STRIPE BRIGHTNESS, JUST DROP > 0.8", "STRIPE BRIGHTNESS, BLUR FIRST < 0.6"],
+      see: "Without the blur the area turns plain white. With it, it is gray, which is the correct average.",
+      why: "Every kept pixel lands on a bright stripe and the dark ones are never seen. The blur mixes both before anything is thrown away." },
+    { ask: "Look at the Laplacian view. How can it be so empty and still lose nothing?",
+      set: { "// VIEW": "Laplacian", "// STRIPE PERIOD (px)": 8 }, do: [], after: 500, check: ["RECONSTRUCTION ERROR has exact"],
+      see: "Most of it is gray, which means zero, even at 4 times the contrast. The original comes back exactly.",
+      why: "Each level stores only what the smaller one cannot predict. Smooth areas need almost nothing, which is why this was an early way to compress images." },
+  ],
+  math: [String.raw`1+\tfrac14+\tfrac1{16}+\dots=\tfrac43`, "All smaller versions together cost only a third more memory than the original."],
+  trap: "Shrinking images with a plain resize before training. Many libraries skip the blur by default, and a model trained with one resize method can lose accuracy when served with another.",
+  say: "An image pyramid is the same picture at several sizes, blurred before each halving to avoid aliasing. It lets a detector with a fixed window find objects of any size for a third more work. Feature pyramid networks do the same inside a CNN. Strided convolutions and pooling can alias in the same way.",
+};
 
 window.mountDemo(<PyramidDemo />);

@@ -10,7 +10,7 @@ const {
 } = window;
 
 const N = 128;                 // work resolution; drawn upscaled
-const W = 440, H = 440;
+const W = 708, H = 436;
 
 function rng(seed) {
   let s = seed >>> 0 || 1;
@@ -126,16 +126,12 @@ function BilateralDemo() {
     const b = bilateralFilter(raw, sigmaS, sigmaR);
 
     if (view === "compare") {
-      const s = (W - 6) / 2;
-      paint(ctx, g, 0, 0, s, s, "GAUSSIAN");
-      paint(ctx, b, s + 6, 0, s, s, "BILATERAL");
-      paint(ctx, raw, 0, s + 6, s, s, "NOISY INPUT");
-      const diff = new Float64Array(N * N);
-      for (let i = 0; i < diff.length; i++) diff[i] = 0.5 + (b[i] - g[i]) * 4;
-      paint(ctx, diff, s + 6, s + 6, s, s, "DIFFERENCE x4");
+      const s = 232, y0 = 24, row = 28; [[raw, "NOISY INPUT", "#94a3b8"], [g, "GAUSSIAN BLUR", "#60a5fa"], [b, "BILATERAL", "#c084fc"]].forEach(([arr, label, col], i) => { const x = i * (s + 6); paint(ctx, arr, x, y0, s, s); ctx.fillStyle = col; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText(label, x, 15); ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x, y0 + row / N * s); ctx.lineTo(x + s, y0 + row / N * s); ctx.stroke(); ctx.setLineDash([]); });
+      const a = window.drawAxes(ctx, [34, 300, 700, 424], { x: [0, N - 1], y: [0, 1], xTicks: [], yTicks: [0, 0.5, 1], yLabel: "BRIGHTNESS ALONG THE DASHED ROW" });
+      [[raw, "rgba(148,163,184,0.45)", 1], [g, "#60a5fa", 2], [b, "#c084fc", 2]].forEach(([arr, col, w]) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); for (let x = 0; x < N; x++) { const Y = a.sy(arr[row * N + x]); x ? ctx.lineTo(a.sx(x), Y) : ctx.moveTo(a.sx(x), Y); } ctx.stroke(); });
     } else {
-      const arr = view === "gaussian" ? g : view === "bilateral" ? b : raw;
-      paint(ctx, arr, 0, 0, W, H, view.toUpperCase());
+      const arr = view === "gaussian" ? g : view === "bilateral" ? b : view === "diff" ? raw.map((_, i) => 0.5 + (b[i] - g[i]) * 4) : raw;
+      paint(ctx, arr, (W - H) / 2, 0, H, H);
     }
 
     setStats({
@@ -157,8 +153,8 @@ function BilateralDemo() {
   const controls = (
     <ControlGroup>
       <SegmentedControl label="// VIEW" value={view} onChange={setView}
-        options={[{ value: "compare", label: "Compare" }, { value: "noisy", label: "Input" }, { value: "gaussian", label: "Gaussian" }, { value: "bilateral", label: "Bilateral" }]}
-        help="Compare shows all four at once, including the amplified difference between the two filters - which is where you can see that they disagree almost entirely AT the edges and barely anywhere else." />
+        options={[{ value: "compare", label: "Compare" }, { value: "noisy", label: "Input" }, { value: "gaussian", label: "Gaussian" }, { value: "bilateral", label: "Bilateral" }, { value: "diff", label: "Difference" }]}
+        help="Compare shows all three with one row of pixels as a curve. Difference shows bilateral minus Gaussian, times 4: they disagree at the edges and almost nowhere else." />
       <Slider label="// SPATIAL SIGMA" min={1} max={5} step={0.5} value={sigmaS} onChange={setSigmaS}
         help="How far away a neighbour can be and still contribute. This is the only knob a plain Gaussian has, and raising it blurs everything equally - structure included." />
       <Slider label="// RANGE SIGMA" min={0.02} max={0.6} step={0.02} value={sigmaR} onChange={setSigmaR} tone="violet"
@@ -166,8 +162,10 @@ function BilateralDemo() {
       <Slider label="// NOISE" min={0.02} max={0.4} step={0.02} value={noise} onChange={setNoise}
         help="Amplitude of the noise added to the clean scene. Raise it far enough and the range term can no longer tell noise from a real edge, which is the honest failure mode." />
       <DemoButton onClick={() => setSeed(Math.floor(Math.random() * 1e6))} primary>NEW NOISE</DemoButton>
-      <StatReadout label="FLAT-REGION NOISE" value={`${pct(stats.nRaw)} → G ${pct(stats.nG)} · B ${pct(stats.nB)}`} accent="#60a5fa" />
-      <StatReadout label="EDGE HEIGHT (TRUE 54%)" value={`G ${pct(stats.eG)} · B ${pct(stats.eB)}`} accent="#c084fc" />
+      <StatReadout label="NOISE LEFT, GAUSSIAN" value={pct(stats.nG)} accent="#60a5fa" />
+      <StatReadout label="NOISE LEFT, BILATERAL" value={pct(stats.nB)} accent="#c084fc" />
+      <StatReadout label="EDGE LEFT, GAUSSIAN" value={(stats.eG / 0.54 * 100).toFixed(0) + "%"} accent="#60a5fa" />
+      <StatReadout label="EDGE LEFT, BILATERAL" value={(stats.eB / 0.54 * 100).toFixed(0) + "%"} accent="#c084fc" />
       <Legend items={[{ color: "#60a5fa", label: "GAUSSIAN" }, { color: "#c084fc", label: "BILATERAL" }]} />
       <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
         Gaussian usually wins on noise. Read the second row before calling that a win.
@@ -230,12 +228,36 @@ function BilateralDemo() {
   );
 
   return (
-    <DemoLayout title="Bilateral Filter"
-      subtitle="Smooth the noise, keep the edges, by weighting neighbours on how similar they are rather than just how close."
+    <DemoLayout
+      guide={GUIDE} title="Bilateral Filter"
+      subtitle="Remove the noise and keep the edges, by averaging only with neighbors that look alike."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-cv/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The same noisy picture, smoothed in two ways. The curves below follow the dashed row. Look at the steps: blue rounds them off, violet keeps them sharp.",
+  tries: [
+    { ask: "Blur more: spatial sigma 5. What is left of the edge?",
+      set: { "// SPATIAL SIGMA": 5 }, do: [], after: 600, check: ["EDGE LEFT, GAUSSIAN < 70%", "EDGE LEFT, BILATERAL > 95%"],
+      see: "The Gaussian keeps about 60% of the step. The bilateral filter keeps all of it.",
+      why: "The Gaussian mixes in pixels from the other side of the edge. The bilateral filter sees that they have a different brightness and ignores them." },
+    { ask: "Raise the range sigma to 0.6.",
+      set: { "// RANGE SIGMA": 0.6 }, do: [], after: 600, check: ["EDGE LEFT, BILATERAL < 95%", "NOISE LEFT, BILATERAL < 0.8%"],
+      see: "The two filters become nearly the same.",
+      why: "If any difference in brightness is accepted, only the distance counts, and that is a Gaussian blur." },
+    { ask: "Strong noise and a strict range sigma of 0.04.",
+      set: { "// NOISE": 0.4, "// RANGE SIGMA": 0.04 }, do: [], after: 600, check: ["NOISE LEFT, BILATERAL > 5%"],
+      see: "Hardly any noise is removed.",
+      why: "The noise is now larger than the difference it accepts. The filter takes every noisy pixel for an edge and protects it." },
+  ],
+  math: [String.raw`w(p,q)=e^{-\|p-q\|^2/2\sigma_s^2}\;e^{-(I_p-I_q)^2/2\sigma_r^2}`, "Close in space and similar in brightness. Drop the second factor and you have a Gaussian blur."],
+  trap: "Ignoring the cost. The weights depend on the picture, so the filter cannot be split into a row and a column pass. Real systems use approximations such as the bilateral grid or a guided filter.",
+  say: "The bilateral filter averages neighbors that are close in both position and value, so it smooths noise and keeps edges. I set the range sigma to roughly two or three times the noise level. The same idea, weights from similarity, comes back in non-local means and in attention.",
+};
 
 window.mountDemo(<BilateralDemo />);
