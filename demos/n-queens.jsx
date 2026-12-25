@@ -8,190 +8,84 @@
 // least one safe row — pruning placements that are already doomed and slashing
 // the nodes explored. The node/backtrack counters make the speedup concrete.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, TextField,
 } = window;
 
-const W = 540, H = 480;
+const W = 720, H = 430, VIOLET = "#c084fc", GREEN = "#34d399", RED = "#f87171", BLUE = "#60a5fa", SIZES = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+const MODES = { plain: { label: "Just try", color: "#94a3b8" }, look: { label: "Look ahead", color: BLUE }, few: { label: "Hardest column first", color: GREEN } };
+// Backtracking. frames keeps the board after every move, so that it can be replayed.
+function solve(N, mode, frames) {
+  const cols = new Array(N).fill(-1); let tries = 0, back = 0; const ok = (c, r) => cols.every((q, k) => q < 0 || (q !== r && Math.abs(q - r) !== Math.abs(k - c))), free = (c) => { let n = 0; for (let r = 0; r < N; r++) if (ok(c, r)) n++; return n; };
+  const note = (c, kind) => { if (frames) frames.push({ b: [...cols], c, kind }); };
+  const go = (d) => { if (d === N) return true; let c = d; if (mode === "few") { let low = 99; for (let k = 0; k < N; k++) if (cols[k] < 0) { const f = free(k); if (f < low) { low = f; c = k; } } } for (let r = 0; r < N; r++) { if (!ok(c, r)) continue; tries++; cols[c] = r; note(c, "place"); if (mode === "plain" || cols.every((q, k) => q >= 0 || free(k) > 0)) { if (go(d + 1)) return true; } cols[c] = -1; back++; note(c, "back"); } return false; };
+  go(0); return { tries, back };
+}
+const table = {}, effort = (N, mode) => (table[N + mode] = table[N + mode] || solve(N, mode).tries);
 
 function NQueensDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
   const [N, setN] = _useState(8);
-  const [forward, setForward] = _useState(true);
-  const [speed, setSpeed] = _useState(12);
+  const [mode, setMode] = _useState("plain");
+  const [step, setStep] = _useState(30);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-  const st = _useRef(null);
-
-  function reset() {
-    st.current = { N, cols: new Array(N).fill(-1), c: 0, tryRow: 0, nodes: 0, backtracks: 0, solutions: 0, done: false, lastEvent: "" };
-    force(x => x + 1);
-  }
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [N]);
-
-  function safe(s, col, row) {
-    for (let k = 0; k < col; k++) {
-      if (s.cols[k] < 0) continue;
-      if (s.cols[k] === row || Math.abs(s.cols[k] - row) === Math.abs(k - col)) return false;
-    }
-    return true;
-  }
-  function fcOk(s, col, row) {
-    s.cols[col] = row;
-    let ok = true;
-    for (let f = col + 1; f < s.N && ok; f++) {
-      let any = false;
-      for (let rr = 0; rr < s.N; rr++) if (safe(s, f, rr)) { any = true; break; }
-      if (!any) ok = false;
-    }
-    s.cols[col] = -1;
-    return ok;
-  }
-
-  function step() {
-    const s = st.current; if (!s || s.done) return;
-    if (s.c === s.N) {                       // full solution
-      s.solutions++; s.lastEvent = "solution found"; s.done = true; return;
-    }
-    let placed = false;
-    for (let r = s.tryRow; r < s.N; r++) {
-      s.nodes++;
-      if (safe(s, s.c, r) && (!forward || fcOk(s, s.c, r))) { s.cols[s.c] = r; s.c++; s.tryRow = 0; placed = true; s.lastEvent = "place col " + (s.c - 1); break; }
-    }
-    if (!placed) {
-      s.c--;
-      if (s.c < 0) { s.done = true; s.lastEvent = "no solution"; return; }
-      s.tryRow = s.cols[s.c] + 1; s.cols[s.c] = -1; s.backtracks++; s.lastEvent = "backtrack to col " + s.c;
-    }
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const s = st.current; if (!s) return;
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-
-    const boardPx = 360, cell = boardPx / s.N, bx = (W - boardPx) / 2, by = 46;
-    // attacked cells from placed queens
-    const attacked = Array.from({ length: s.N }, () => new Array(s.N).fill(false));
-    for (let c = 0; c < s.N; c++) {
-      const r = s.cols[c]; if (r < 0) continue;
-      for (let cc = 0; cc < s.N; cc++) for (let rr = 0; rr < s.N; rr++) {
-        if (cc === c && rr === r) continue;
-        if (rr === r || cc === c || Math.abs(rr - r) === Math.abs(cc - c)) attacked[cc][rr] = true;
-      }
-    }
-    for (let c = 0; c < s.N; c++) for (let r = 0; r < s.N; r++) {
-      const x = bx + c * cell, y = by + r * cell;
-      const light = (c + r) % 2 === 0;
-      ctx.fillStyle = light ? "rgba(96,165,250,0.10)" : "rgba(15,23,42,0.6)";
-      ctx.fillRect(x, y, cell - 1, cell - 1);
-      if (attacked[c][r]) { ctx.fillStyle = "rgba(248,113,113,0.10)"; ctx.fillRect(x, y, cell - 1, cell - 1); }
-    }
-    // current column highlight
-    if (!s.done && s.c >= 0 && s.c < s.N) {
-      ctx.strokeStyle = "rgba(251,191,36,0.7)"; ctx.lineWidth = 2;
-      ctx.strokeRect(bx + s.c * cell, by, cell - 1, boardPx);
-    }
-    // queens
-    for (let c = 0; c < s.N; c++) {
-      const r = s.cols[c]; if (r < 0) continue;
-      const cx = bx + c * cell + cell / 2, cy = by + r * cell + cell / 2, rad = cell * 0.3;
-      ctx.fillStyle = s.done && s.solutions > 0 ? "#34d399" : "#a855f7";
-      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "rgba(11,18,32,0.85)";
-      // little crown notches
-      ctx.fillRect(cx - rad * 0.6, cy - rad * 0.1, rad * 1.2, rad * 0.25);
-    }
-
-    // status
-    const sy = by + boardPx + 24;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("nodes tried: " + s.nodes + "    backtracks: " + s.backtracks, bx, sy);
-    ctx.fillStyle = s.solutions > 0 ? "#34d399" : s.done ? "#f87171" : "#64748b";
-    ctx.fillText(s.done ? (s.solutions > 0 ? "✓ solved" : "no solution") : (s.lastEvent || "searching…"), bx, sy + 18);
-  }
+  const run = _useMemo(() => { const frames = [{ b: new Array(N).fill(-1), c: -1, kind: "start" }], r = solve(N, mode, frames); return { frames, ...r }; }, [N, mode]), last = run.frames.length - 1, at = Math.min(step, last), now = run.frames[at], done = at === last, hop = Math.max(1, Math.round(last / 500));
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < last) setStep(Math.min(last, at + hop)); else setRunning(false); }, last < 60 ? 160 : 40); return () => clearTimeout(t); }, [running, at, last, hop]);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const S = 380, c = S / N, b = now.b, hit = (x, y) => b.some((q, k) => q >= 0 && (k === x || q === y || Math.abs(k - x) === Math.abs(q - y))); write("RED: ATTACKED BY A QUEEN. ONE QUEEN FOR EACH COLUMN", 0, 11); for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { ctx.fillStyle = (x + y) % 2 ? "#1e293b" : "#334155"; ctx.fillRect(x * c, 20 + y * c, c, c); if (b[x] < 0 && hit(x, y)) { ctx.fillStyle = "rgba(248,113,113,0.38)"; ctx.fillRect(x * c, 20 + y * c, c, c); } }
+    b.forEach((q, x) => { if (q < 0) { let n = 0; for (let y = 0; y < N; y++) if (!hit(x, y)) n++; write(n, (x + 0.5) * c, 414, n ? "#cbd5e1" : RED, "600 11px JetBrains Mono, monospace", "center"); return; } ctx.fillStyle = done ? GREEN : x === now.c ? "#fbbf24" : VIOLET; ctx.font = `${c * 0.82}px "Segoe UI Symbol", "Noto Sans Symbols2", "Apple Symbols", serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("♛", (x + 0.5) * c, 20 + (q + 0.54) * c); }); write("numbers below: free squares left in an empty column", 0, 428);
+    write("QUEENS ON THE BOARD, MOVE BY MOVE", 410, 11); const a = window.drawAxes(ctx, [440, 26, W - 8, 170], { x: [0, last], y: [0, N], xTicks: window.niceTicks(0, last, 4), yTicks: [0, Math.round(N / 2), N], xLabel: "moves" }); ctx.strokeStyle = VIOLET; ctx.lineWidth = last > 900 ? 1 : 1.8; ctx.beginPath(); const sk = Math.max(1, Math.floor(last / 1200)); for (let i = 0; i <= at; i += sk) ctx.lineTo(a.sx(i), a.sy(run.frames[i].b.filter((q) => q >= 0).length)); ctx.lineTo(a.sx(at), a.sy(b.filter((q) => q >= 0).length)); ctx.stroke(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(a.sx(at), a.sy(b.filter((q) => q >= 0).length), 4, 0, 7); ctx.fill();
+    write("QUEENS PLACED UNTIL THE FIRST SOLUTION, FOR EVERY BOARD", 410, 222); const lg = Math.log10, q = window.drawAxes(ctx, [440, 236, W - 8, 384], { x: [4, 16], y: [0, 4.2], xTicks: [4, 6, 8, 10, 12, 14, 16], yTicks: [0, 1, 2, 3, 4], yFmt: (v) => ["1", "10", "100", "1k", "10k"][v], xLabel: "size of the board" }); for (const [k, o] of Object.entries(MODES)) { ctx.strokeStyle = o.color; ctx.globalAlpha = k === mode ? 1 : 0.45; ctx.lineWidth = k === mode ? 2.6 : 1.6; ctx.beginPath(); SIZES.forEach((n) => ctx.lineTo(q.sx(n), q.sy(lg(effort(n, k))))); ctx.stroke(); } ctx.globalAlpha = 1; ctx.fillStyle = MODES[mode].color; ctx.beginPath(); ctx.arc(q.sx(N), q.sy(lg(run.tries)), 5, 0, 7); ctx.fill();
   });
 
-  _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => {
-      const iv = 1000 / speed;
-      if (now - lastRef.current >= iv) { lastRef.current = now; step(); if (st.current.done) setRunning(false); force(x => x + 1); }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, speed, forward]);
-
-  const s = st.current || { nodes: 0, backtracks: 0, solutions: 0, done: false };
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// BOARD SIZE (N)" min={4} max={12} step={1} value={N} onChange={setN}
-        help="Queens to place on an N×N board. The raw search space is N^N; backtracking + pruning is what makes even N=12 tractable. (N=2,3 have no solution; the search will exhaust and report it.)" />
-      <Toggle label="// FORWARD CHECKING" checked={forward} onChange={setForward} tone="violet"
-        help="Constraint propagation: before committing a queen, check that every remaining column still has a safe square. Off = plain chronological backtracking. Solve the same board both ways and compare the node counts. Propagation prunes enormous dead branches early." />
-      <Slider label="// SPEED (steps/sec)" min={1} max={60} step={1} value={speed} onChange={setSpeed}
-        help="Search steps per second. Slow it down to watch a single place/backtrack; speed up to race to the solution." />
-      <DemoButton onClick={() => { if (s.done) reset(); setRunning(r => !r); }} primary>{running ? "PAUSE" : (s.done ? "SOLVE AGAIN" : "SOLVE")}</DemoButton>
-      <DemoButton onClick={() => { step(); force(x => x + 1); }}>STEP</DemoButton>
-      <DemoButton onClick={reset}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="NODES" value={s.nodes} accent="#60a5fa" />
-        <StatReadout label="BACKTRACKS" value={s.backtracks} accent="#fbbf24" />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { if (!running && done) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "SOLVE"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(at + 1); }}>STEP</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(1e6); }}>TO THE END</DemoButton>
       </div>
-      <StatReadout label="STATUS" value={s.done ? (s.solutions > 0 ? "SOLVED" : "NONE") : "SEARCHING"} accent={s.solutions > 0 ? "#34d399" : "#94a3b8"} />
-      <Legend items={[
-        { color: "#a855f7", label: "placed queen" },
-        { color: "#fbbf24", label: "current column" },
-        { color: "#f87171", label: "attacked square" },
-        { color: "#34d399", label: "solution" },
-      ]} />
+      <SegmentedControl label="// STRATEGY" value={mode} onChange={(v) => { setRunning(false); setMode(v); }} options={Object.entries(MODES).map(([value, o]) => ({ value, label: o.label }))} help="Look ahead: take a queen back at once if any column has no free square left." />
+      <Slider label="// SIZE OF THE BOARD" min={4} max={16} step={1} value={N} onChange={(v) => { setRunning(false); setN(v); }} />
+      <Slider label="// MOVE" min={0} max={last} step={1} value={at} onChange={(v) => { setRunning(false); setStep(v); }} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="QUEENS PLACED IN ALL" value={run.tries.toLocaleString("en-US")} accent={MODES[mode].color} />
+        <StatReadout label="TAKEN BACK" value={run.back.toLocaleString("en-US")} accent={RED} />
+        <StatReadout label="JUST TRYING NEEDS" value={effort(N, "plain").toLocaleString("en-US")} accent="#94a3b8" />
+        <StatReadout label="STATE" value={done ? "solved" : now.kind === "back" ? "going back" : "searching"} accent={done ? GREEN : "#fbbf24"} />
+      </div>
+      <Legend items={Object.values(MODES).map((o) => ({ color: o.color, label: o.label.toLowerCase() }))} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        N-Queens is the classic constraint-satisfaction problem. The variables are the
-        columns, each variable's value is a row, and the constraints are that no two
-        queens share a row or diagonal.
+        Put N queens on the board so that none attacks another. Trying all boards is hopeless:
+        with 8 queens and one per column there are already 16 million. <b>Backtracking</b> is
+        smarter. It places one queen after the other and goes back as soon as it is stuck.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Backtracking solves it depth-first: place a queen in the leftmost open
-          column and move right.
+          <b>Just try</b> notices a dead end only when it reaches the column without a free
+          square.
         </DemoLI>
         <DemoLI>
-          The instant a column has no legal square, back up and try the previous queen
-          somewhere else.
+          <b>Look ahead</b> checks all empty columns after every queen, and goes back earlier.
         </DemoLI>
         <DemoLI>
-          The yellow outline is the column currently being filled, and red squares are
-          already under attack.
+          <b>Hardest column first</b> also chooses the column with the fewest free squares. If
+          something must fail, it fails soon.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Watch the NODES and BACKTRACKS counters, then toggle FORWARD CHECKING and
-        re-solve the same board. Plain backtracking only discovers a dead end when it
-        reaches the doomed column. Forward checking looks ahead after every placement
-        and refuses any move that empties a future column, pruning whole subtrees
-        before entering them. The node count typically drops several-fold on the same
-        problem, with far less wasted search.
+        The curve of the simple methods jumps up and down, because it depends on luck where the
+        first solution lies. But it climbs very fast. The order of the questions matters more
+        than the speed of the computer.
       </DemoP>
     </>
   );
@@ -222,12 +116,36 @@ function NQueensDemo() {
   );
 
   return (
-    <DemoLayout title="N-Queens (Backtracking)"
-      subtitle="Place N non-attacking queens by depth-first backtracking. Toggle forward checking and watch constraint propagation prune the search."
+    <DemoLayout
+      guide={GUIDE} title="N-Queens (Backtracking)"
+      subtitle="Place, get stuck, go back: the art of failing early"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Red squares are attacked. A new queen may only stand on a free square.","The numbers below the board show how many free squares each empty column has.","The upper chart shows how the number of queens rises and falls."],
+  tries: [
+    { ask: "How much work is simple trying?",
+      set: { "// STRATEGY": "Just try", "// SIZE OF THE BOARD": 8 }, do: ["TO THE END"], after: 500, check: ["QUEENS PLACED IN ALL > 100", "STATE = solved"],
+      see: "Eight queens stand on the board, but 113 were placed on the way.",
+      why: "Most of them turned out to be mistakes. Still, this is tiny compared with 16 million possible boards." },
+    { ask: "Does looking ahead help?",
+      set: { "// STRATEGY": "Look ahead", "// SIZE OF THE BOARD": 8 }, do: ["TO THE END"], after: 500, check: ["QUEENS PLACED IN ALL < 100"],
+      see: "A quarter less, no miracle.",
+      why: "It notices an empty column sooner, but it still fills the columns from left to right, even if the trouble is far to the right." },
+    { ask: "What about a big board?",
+      set: { "// STRATEGY": "Hardest column first", "// SIZE OF THE BOARD": 16 }, do: ["TO THE END"], after: 700, check: ["QUEENS PLACED IN ALL < 200", "JUST TRYING NEEDS > 5000"],
+      see: "44 queens instead of 10,052.",
+      why: "The column with the fewest free squares comes first. If a mistake was made, it shows up at once and not after ten more queens." },
+  ],
+  math: [String.raw`\text{boards: } N^N, \qquad \text{conflict: } r_i = r_j \;\text{ or }\; |r_i - r_j| = |i - j|`, "r is the row of the queen in column i. Two queens attack each other in the same row or on a diagonal. The columns are different from the start."],
+  trap: "Checking the board only when it is full. Check after every queen, so that a whole branch falls away at once.",
+  say: "Backtracking is depth-first search over partial solutions. In code, keep three sets: used columns and both kinds of diagonals, r + c and r − c. Then each check takes constant time.",
+};
 
 window.mountDemo(<NQueensDemo />);

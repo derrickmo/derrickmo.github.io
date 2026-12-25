@@ -6,147 +6,90 @@
 // safe). Each node carries key[v] = the cheapest known edge connecting it to the
 // current tree; settle the minimum, then relax. Real Prim's, stepped node by node.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile, SegmentedControl, Toggle, TextField,
 } = window;
 
-const CW = 300, CH = 250, INF = 1e9;
-
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-
-function buildGraph(seed) {
-  const rand = rng(seed); const N = 13; const nodes = [];
-  for (let i = 0; i < N; i++) {
-    let x, y, ok = false, tries = 0;
-    while (!ok && tries++ < 200) { x = 22 + rand() * (CW - 44); y = 22 + rand() * (CH - 44); ok = nodes.every(n => Math.hypot(n.x - x, n.y - y) > 48); }
-    nodes.push({ x, y });
-  }
-  const adj = Array.from({ length: N }, () => []); const has = new Set();
-  const addEdge = (i, j) => { const k = i < j ? i + "," + j : j + "," + i; if (has.has(k) || i === j) return; has.add(k); const w = Math.round(Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) / 7); adj[i].push({ to: j, w }); adj[j].push({ to: i, w }); };
-  for (let i = 0; i < N; i++) { const d = nodes.map((n, j) => [Math.hypot(n.x - nodes[i].x, n.y - nodes[i].y), j]).filter(([, j]) => j !== i).sort((a, b) => a[0] - b[0]); for (let t = 0; t < 4 && t < d.length; t++) addEdge(i, d[t][1]); }
-  return { N, nodes, adj };
+const W = 720, H = 440, N = 18, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", GROUPS = ["#34d399", "#60a5fa", "#fbbf24", "#f472b6", "#c084fc"];
+function makeGraph(seed) {
+  const r = window.repeatableRandom(seed * 17 + 2), centers = [[110, 120], [350, 110], [240, 330]], P = []; let tries = 0; while (P.length < N) { const c = centers[P.length % 3], p = [Math.max(20, Math.min(440, c[0] + 190 * (r() - 0.5))), Math.max(40, Math.min(418, c[1] + 170 * (r() - 0.5)))]; if (tries++ > 4000 || P.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 40)) P.push(p); }
+  const E = [], dist = (a, b) => Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]), add = (a, b) => { if (!E.some((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a))) E.push({ a, b, w: Math.round(dist(a, b) / 4) }); }; for (let i = 0; i < N; i++) for (const j of P.map((_, k) => k).filter((k) => k !== i).sort((a, b) => dist(i, a) - dist(i, b)).slice(0, 4)) add(i, j); for (;;) { const id = parts(E), a = P.map((_, k) => k).filter((k) => id[k] === id[0]), b = P.map((_, k) => k).filter((k) => id[k] !== id[0]); if (!b.length) break; const c = a.flatMap((x) => b.map((y) => [x, y])).sort((p, q) => dist(...p) - dist(...q)); c.slice(0, 3).forEach((p) => add(...p)); } return { P, E: E.sort((x, y) => x.w - y.w) };
 }
+// Which points belong together? A small union-find.
+function parts(E) { const up = Array.from({ length: N }, (_, i) => i), top = (i) => { while (up[i] !== i) i = up[i]; return i; }; for (const e of E) up[top(e.a)] = top(e.b); return up.map((_, i) => top(i)); }
+function kruskal(g) { const taken = [], log = []; for (const e of g.E) { if (taken.length === N - 1) break; const id = parts(taken), ok = id[e.a] !== id[e.b]; if (ok) taken.push(e); log.push({ e, ok }); } return log; }
+function prim(g, start) { const inside = new Set([start]), log = []; while (inside.size < N) { const e = g.E.find((q) => inside.has(q.a) !== inside.has(q.b)); inside.add(e.a); inside.add(e.b); log.push({ e, ok: true }); } return log; }
 
 function MSTDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-  const [seed, setSeed] = _useState(2);
-  const [speed, setSpeed] = _useState(3);
+  const canvasRef = _useRef(null);
+  const [mode, setMode] = _useState("prim");
+  const [seed, setSeed] = _useState(1);
+  const [start, setStart] = _useState(0);
+  const [cuts, setCuts] = _useState(0);
+  const [step, setStep] = _useState(6);
   const [running, setRunning] = _useState(false);
-  const [inCount, setInCount] = _useState(1);
-  const [total, setTotal] = _useState(0);
-  const [done, setDone] = _useState(false);
+  const g = _useMemo(() => makeGraph(seed), [seed]), log = _useMemo(() => (mode === "prim" ? prim(g, start) : kruskal(g)), [g, mode, start]), last = log.length, at = Math.min(step, last), done = at === last, now = log.slice(0, at), tree = now.filter((l) => l.ok).map((l) => l.e), total = tree.reduce((s, e) => s + e.w, 0), luck = _useMemo(() => { const r = window.repeatableRandom(seed + 9); let s = 0; for (let k = 0; k < 60; k++) { const E = [...g.E].map((e) => [r(), e]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), T = []; for (const e of E) { const id = parts(T); if (id[e.a] !== id[e.b]) T.push(e); } s += T.reduce((a, e) => a + e.w, 0) / 60; } return Math.round(s); }, [g]);
+  const long = done ? [...tree].sort((a, b) => b.w - a.w).slice(0, cuts) : [], rest = tree.filter((e) => !long.includes(e)), id = parts(rest), names = [...new Set(id)], inside = new Set(mode === "prim" ? [start, ...tree.flatMap((e) => [e.a, e.b])] : []), cross = mode === "prim" && !done ? g.E.filter((e) => inside.has(e.a) !== inside.has(e.b)) : [], cur = at ? log[at - 1] : null, next = cross[0];
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < last) setStep(at + 1); else setRunning(false); }, 380); return () => clearTimeout(t); }, [running, at, last]);
 
-  const gRef = _useRef(null), stRef = _useRef(null), spRef = _useRef(speed);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  function init() {
-    const g = buildGraph(seed * 733 + 11); gRef.current = g;
-    const inTree = new Array(g.N).fill(false), key = new Array(g.N).fill(INF), parent = new Array(g.N).fill(-1);
-    key[0] = 0;
-    stRef.current = { inTree, key, parent, total: 0, last: -1, finished: false };
-    setInCount(0); setTotal(0); setDone(false);
-  }
-
-  function step() {
-    const g = gRef.current, st = stRef.current; if (st.finished) return true;
-    let u = -1, best = INF;
-    for (let i = 0; i < g.N; i++) if (!st.inTree[i] && st.key[i] < best) { best = st.key[i]; u = i; }
-    if (u === -1) { st.finished = true; setDone(true); return true; }
-    st.inTree[u] = true; st.last = u; if (st.parent[u] !== -1) st.total += st.key[u];
-    for (const e of g.adj[u]) if (!st.inTree[e.to] && e.w < st.key[e.to]) { st.key[e.to] = e.w; st.parent[e.to] = u; }
-    setInCount(st.inTree.filter(Boolean).length); setTotal(st.total);
-    if (st.inTree.every(Boolean)) { st.finished = true; setDone(true); return true; }
-    return false;
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const g = gRef.current, st = stRef.current; if (!g) return;
-    const treeEdges = new Set();
-    if (st) for (let i = 0; i < g.N; i++) if (st.inTree[i] && st.parent[i] !== -1) { const j = st.parent[i]; treeEdges.add(i < j ? i + "," + j : j + "," + i); }
-    // all edges
-    const labels = [];
-    for (let i = 0; i < g.N; i++) for (const e of g.adj[i]) { if (e.to < i) continue; const k = i + "," + e.to; const inMST = treeEdges.has(k); const a = g.nodes[i], b = g.nodes[e.to]; ctx.strokeStyle = inMST ? "#34d399" : "rgba(148,163,184,0.22)"; ctx.lineWidth = inMST ? 3 : 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); labels.push({ a, b, text: e.w, color: inMST ? "#34d399" : "rgba(203,213,225,0.7)" }); }
-    // frontier candidate edges (cheapest connection of each non-tree node)
-    if (st && !st.finished) for (let i = 0; i < g.N; i++) if (!st.inTree[i] && st.parent[i] !== -1 && st.key[i] < INF) { const j = st.parent[i]; const a = g.nodes[i], b = g.nodes[j]; ctx.strokeStyle = "rgba(251,191,36,0.55)"; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); }
-    window.drawEdgeLabels(ctx, labels, g.nodes);
-    // nodes
-    for (let i = 0; i < g.N; i++) { const n = g.nodes[i]; let col = "#475569"; if (st && st.inTree[i]) col = "#34d399"; else if (st && st.key[i] < INF) col = "#fbbf24"; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(n.x, n.y, i === (st ? st.last : -1) ? 9 : 7, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1; ctx.stroke(); }
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, [seed]);
   _useEffect(() => {
-    if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => { if (!alive) return; if (t - last > 1000 / Math.max(1, spRef.current)) { last = t; const fin = step(); draw(); if (fin) setRunning(false); } raf = requestAnimationFrame(loop); };
-    raf = requestAnimationFrame(loop); return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  }, [running]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); }, line = (e, c, w, dash) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(...g.P[e.a]); ctx.lineTo(...g.P[e.b]); ctx.stroke(); ctx.setLineDash([]); };
+    write(mode === "prim" ? "DASHED: CABLES THAT LEAD OUT OF THE GREEN NET. CLICK A HOUSE TO START THERE" : "ALL CABLES ARE CHECKED FROM SHORT TO LONG", 0, 11); g.E.forEach((e) => line(e, "rgba(148,163,184,0.16)", 1)); cross.forEach((e) => line(e, e === next ? "#fff" : AMBER, e === next ? 2.6 : 1.4, [5, 4])); rest.forEach((e) => line(e, names.length > 1 && done ? GROUPS[names.indexOf(id[e.a]) % 5] : GREEN, 4)); long.forEach((e) => line(e, RED, 2, [3, 5])); if (cur && !cur.ok) line(cur.e, RED, 3);
+    for (const e of [...rest, ...cross, ...long, ...(cur && !cur.ok ? [cur.e] : [])]) { const x = (g.P[e.a][0] + g.P[e.b][0]) / 2, y = (g.P[e.a][1] + g.P[e.b][1]) / 2; ctx.fillStyle = "#0b1020"; ctx.fillRect(x - 8, y - 7, 16, 12); write(e.w, x, y + 3, "#e2e8f0", "10px JetBrains Mono, monospace", "center"); }
+    const deg = parts(tree); g.P.forEach(([x, y], i) => { const linked = mode === "prim" ? inside.has(i) : tree.some((e) => e.a === i || e.b === i), many = mode !== "prim" && !done && linked, kinds = [...new Set(deg)]; ctx.fillStyle = done ? GROUPS[names.indexOf(id[i]) % 5] : many ? `hsl(${kinds.indexOf(deg[i]) * 47 % 360},70%,65%)` : linked ? GREEN : "#475569"; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill(); ctx.strokeStyle = "#0b1020"; ctx.lineWidth = 2; ctx.stroke(); });
+    const X = 478, L = g.E.slice(0, 32); write("ALL CABLES, SHORT TO LONG", X, 11); L.forEach((e, k) => { const x = X + (k % 4) * 60, y = 22 + ((k / 4) | 0) * 27, l = now.find((q) => q.e === e), isNext = mode === "prim" ? e === next : !done && log[at] && log[at].e === e; ctx.fillStyle = l ? (l.ok ? "rgba(52,211,153,0.40)" : "rgba(248,113,113,0.25)") : "rgba(148,163,184,0.08)"; ctx.fillRect(x, y, 55, 22); if (isNext) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(x, y, 55, 22); } write(e.w, x + 27, y + 15, l ? "#fff" : "#94a3b8", "600 11px JetBrains Mono, monospace", "center"); });
+    write("green: built. red: would close a loop", X, 252); write("CABLE NEEDED", X, 284); [["this net", total, GREEN], ["a random net", luck, "#94a3b8"]].forEach(([t, v, c], k) => { const y = 294 + k * 34; write(t, X, y + 9, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = c; ctx.fillRect(X, y + 14, 190 * v / luck, 12); write(v, X + 196, y + 24, "#e2e8f0", "600 11px JetBrains Mono, monospace"); });
+    write(done ? (cuts ? `${cuts} longest cut: ${names.length} groups` : "All houses connected") : cur && !cur.ok ? "Refused: these two are already connected" : `${tree.length} of ${N - 1} cables built`, X, 392, done ? GREEN : cur && !cur.ok ? RED : "#e2e8f0", "600 11px JetBrains Mono, monospace");
+  });
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H), i = g.P.findIndex((p) => Math.hypot(p[0] - x, p[1] - y) < 16); if (i >= 0) { setStart(i); if (mode === "prim" && done) setStep(0); } };
 
-  const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef}
-        style={{ width: CW * (mobile ? 1.1 : 1.5), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "in tree", color: "#34d399" },
-        { label: "frontier", color: "#fbbf24" },
-        { label: "candidate edge", color: "rgba(251,191,36,0.7)" },
-        { label: "unused edge", color: "rgba(148,163,184,0.4)" },
-      ]} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// GRAPH" min={1} max={9} step={1} value={seed} onChange={setSeed} tone="blue"
-        help="Resample the weighted graph (nearest-neighbor edges, weights = distance). Prim's always starts from node 0 and grows outward." />
-      <Slider label="// SPEED" min={1} max={12} step={1} value={speed} onChange={setSpeed} suffix=" /s"
-        help="Nodes added per second. Each step adds the cheapest edge crossing from the tree to a new node. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet" disabled={done}>{running ? "PAUSE" : "GROW"}</DemoButton>
-        <DemoButton onClick={() => { if (!running && !done) { step(); draw(); } }} disabled={running || done}>STEP</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => { if (!running && done) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "BUILD"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(at + 1); }}>STEP</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(1e6); }}>TO THE END</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); setStart(0); }} tone="violet">NEW HOUSES</DemoButton>
       </div>
+      <SegmentedControl label="// METHOD" value={mode} onChange={(v) => { setRunning(false); setMode(v); }} options={[{ value: "prim", label: "Prim: grow one net" }, { value: "kruskal", label: "Kruskal: shortest first" }]} />
+      <Slider label="// CABLES CHECKED" min={0} max={last} step={1} value={at} onChange={(v) => { setRunning(false); setStep(v); }} />
+      <Slider label="// CUT THE LONGEST CABLES" min={0} max={4} step={1} value={cuts} onChange={setCuts} tone="violet" help="Works on the finished net. What remains are groups of near points." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="IN TREE" value={inCount + " / " + (gRef.current ? gRef.current.N : 0)} accent="#34d399" />
-        <StatReadout label="EDGES" value={Math.max(0, inCount - 1)} accent="var(--violet-lt)" />
-        <StatReadout label="TOTAL WEIGHT" value={total} accent="#fbbf24" />
-        <StatReadout label="STATUS" value={done ? "SPANNING" : "GROWING"} accent={done ? "#34d399" : "#fbbf24"} />
+        <StatReadout label="CABLES BUILT" value={tree.length + " of " + (N - 1)} accent={GREEN} />
+        <StatReadout label="TOTAL LENGTH" value={total} accent={GREEN} />
+        <StatReadout label="A RANDOM NET NEEDS" value={luck} accent="#94a3b8" />
+        <StatReadout label={mode === "prim" ? "GROUPS IN THE END" : "REFUSED"} value={mode === "prim" ? (done ? names.length : "—") : now.filter((l) => !l.ok).length} accent={mode === "prim" ? "#60a5fa" : RED} />
       </div>
+      <Legend items={[{ color: GREEN, label: "built" }, { color: AMBER, label: "could be next" }, { color: RED, label: "refused or cut" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        A spanning tree connects every node with no cycles, and the <b>minimum</b>{" "}
-        spanning tree does it for the least total edge weight. Prim's grows one tree
-        outward:
+        Connect all houses with as little cable as possible. The result is a <b>tree</b>: there
+        is exactly one way between any two houses, and no loop. A loop would mean one cable too
+        many.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Look at all the <b>candidate edges</b> crossing from the green tree to the
-          outside, drawn dashed amber.
+          <b>Prim</b> lets one net grow. It always builds the shortest cable that leads out of
+          the net.
         </DemoLI>
         <DemoLI>
-          Add the single cheapest one, pulling that node in.
+          <b>Kruskal</b> goes through all cables from short to long and refuses those that would
+          close a loop.
         </DemoLI>
         <DemoLI>
-          Repeat until everything is connected. The total weight climbs as nodes join
-          and freezes once the tree spans every node.
+          Both are greedy, and both are <b>always right</b>. Split the houses into two parts in
+          any way: the shortest cable between the parts belongs to a best net.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Why is greedily grabbing the cheapest crossing edge safe? The{" "}
-        <b>cut property</b>: for any split of the nodes, the lightest edge across that
-        cut must be in some MST, so it can never be a mistake. That one fact is what
-        makes both Prim's, which grows a tree, and Kruskal's, which adds
-        globally-cheapest edges that do not form a cycle, correct.
+        The tree is also useful for finding groups. Cut its longest cables, and the points fall
+        apart into clusters. This is the same as single-link clustering.
       </DemoP>
     </>
   );
@@ -174,12 +117,36 @@ function MSTDemo() {
   );
 
   return (
-    <DemoLayout title="Minimum Spanning Tree (Prim's)"
-      subtitle="Connect everything for the least total weight. Greedily add the cheapest edge crossing out of the growing tree; the cut property says that is always safe."
+    <DemoLayout
+      guide={GUIDE} title="Minimum Spanning Tree (Prim's)"
+      subtitle="Connect everything with the least cable"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Green cables are built. With Prim, dashed cables could be next, and the white one is the shortest.","The table lists all cables from short to long.","The bars compare the result with nets that were built at random."],
+  tries: [
+    { ask: "How does one net grow?",
+      set: { "// METHOD": "Prim: grow one net", "// CABLES CHECKED": 6, "// CUT THE LONGEST CABLES": 0 }, do: [], after: 400, check: ["CABLES BUILT has 6 of"],
+      see: "The net grows from one house. The white dashed cable comes next, because it is the shortest that leads out.",
+      why: "Sooner or later, some cable must cross from the net to the rest. The shortest one can never be a mistake." },
+    { ask: "Does another method give the same?",
+      set: { "// METHOD": "Kruskal: shortest first", "// CUT THE LONGEST CABLES": 0 }, do: ["TO THE END"], after: 400, check: ["CABLES BUILT has 17 of", "REFUSED > 5"],
+      see: "Small pieces appear everywhere and grow together. The total length is the same as with Prim.",
+      why: "Refused cables would connect two houses that are already connected. If all lengths differ, there is only one best net." },
+    { ask: "Can it find groups?",
+      set: { "// METHOD": "Prim: grow one net", "// CUT THE LONGEST CABLES": 2 }, do: ["TO THE END"], after: 400, check: ["GROUPS IN THE END = 3"],
+      see: "Without the two longest cables, the net falls into three groups.",
+      why: "Long cables bridge gaps between groups. But a single point far away also becomes a group of its own." },
+  ],
+  math: [String.raw`\min_{T \subseteq E} \sum_{e \in T} w(e), \quad T \text{ connects all points}, \qquad |T| = |V| - 1`, "T is the set of cables that are built, and w their length. A tree with |V| houses always has |V| − 1 cables."],
+  trap: "Mixing it up with shortest paths. The way between two houses inside the best net can be much longer than the direct cable.",
+  say: "Kruskal: sort and use union-find, O(E log E). Prim: use a heap, O(E log V). For dense graphs, Prim with an array takes O(V²). A classic use in ML is single-link clustering.",
+};
 
 window.mountDemo(<MSTDemo />);

@@ -8,175 +8,91 @@
 // BFS/DFS/A* demo, this is a general weighted node-link graph. Real Dijkstra,
 // stepped one settle at a time.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile, SegmentedControl, Toggle, TextField,
 } = window;
 
-const CW = 300, CH = 250, INF = 1e9;
-
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-
-function buildGraph(seed) {
-  const rand = rng(seed); const N = 12; const nodes = [];
-  for (let i = 0; i < N; i++) {
-    let x, y, ok = false, tries = 0;
-    while (!ok && tries++ < 200) { x = 24 + rand() * (CW - 48); y = 24 + rand() * (CH - 48); ok = nodes.every(n => Math.hypot(n.x - x, n.y - y) > 52); }
-    nodes.push({ x, y });
-  }
-  // k-nearest edges (undirected), weight = rounded distance
-  const adj = Array.from({ length: N }, () => []);
-  const has = new Set();
-  const addEdge = (i, j) => { const k = i < j ? i + "," + j : j + "," + i; if (has.has(k) || i === j) return; has.add(k); const w = Math.round(Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) / 8); adj[i].push({ to: j, w }); adj[j].push({ to: i, w }); };
-  for (let i = 0; i < N; i++) {
-    const d = nodes.map((n, j) => [Math.hypot(n.x - nodes[i].x, n.y - nodes[i].y), j]).filter(([, j]) => j !== i).sort((a, b) => a[0] - b[0]);
-    for (let t = 0; t < 3 && t < d.length; t++) addEdge(i, d[t][1]);
-  }
-  // source = leftmost, target = rightmost
-  let src = 0, tgt = 0; for (let i = 1; i < N; i++) { if (nodes[i].x < nodes[src].x) src = i; if (nodes[i].x > nodes[tgt].x) tgt = i; }
-  return { N, nodes, adj, has, src, tgt };
+const W = 720, H = 440, N = 14, GREEN = "#34d399", AMBER = "#fbbf24", RED = "#f87171", BLUE = "#60a5fa", LETTERS = "ABCDEFGHIJKLMN";
+function makeGraph(seed) {
+  for (let s = seed * 31; ; s++) { const r = window.repeatableRandom(s), P = []; while (P.length < N) { const p = [28 + 410 * r(), 44 + 350 * r()]; if (P.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 72)) P.push(p); } P.sort((a, b) => a[0] - b[0]); const E = [], has = (a, b) => E.some((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a)); P.forEach((p, i) => { P.map((q, j) => [j, Math.hypot(p[0] - q[0], p[1] - q[1])]).filter(([j]) => j !== i).sort((a, b) => a[1] - b[1]).slice(0, 3).forEach(([j, d]) => { if (!has(i, j)) E.push({ a: i, b: j, w: Math.max(2, Math.round(d / 14 + 7 * r() - 1)) }); }); }); const t = dijkstra({ P, E, neg: null }, 0, -1); if (t.d.every((v) => v < 1e9)) { const g = { P, E, neg: null }; g.neg = findRebate(g, t.d); if (g.neg) return g; } }
 }
+const roads = (g, i, neg) => { const o = []; for (const e of g.E) { if (e.a === i) o.push([e.b, e.w]); if (e.b === i) o.push([e.a, e.w]); } if (neg && g.neg && g.neg.a === i) o.push([g.neg.b, g.neg.w]); return o; };
+// Dijkstra: finish the nearest waiting town, then try all roads that leave it. A finished town is never changed again.
+function dijkstra(g, from, goal, neg = false, limit = 1e9) { const d = new Array(N).fill(Infinity), prev = new Array(N).fill(-1), done = [], hist = []; d[from] = 0; let steps = 0; while (steps < limit) { let i = -1; for (let k = 0; k < N; k++) if (!done.includes(k) && d[k] < Infinity && (i < 0 || d[k] < d[i])) i = k; if (i < 0) break; done.push(i); steps++; hist.length = 0; if (i === goal) break; for (const [j, w] of roads(g, i, neg)) if (!done.includes(j)) { const old = d[j], v = d[i] + w; hist.push([j, old, v]); if (v < old) { d[j] = v; prev[j] = i; } } } return { d, prev, done, hist }; }
+// Bellman-Ford: try every road again and again. Slower, but negative roads are fine.
+function honest(g, from) { const d = new Array(N).fill(Infinity); d[from] = 0; for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) if (d[i] < Infinity) for (const [j, w] of roads(g, i, true)) d[j] = Math.min(d[j], d[i] + w); return d; }
+// A one-way road that pays money, placed so that no round trip earns anything.
+function findRebate(g, d) { let best = null; for (let a = 1; a < N; a++) for (let b = 1; b < N; b++) { if (a === b || d[b] >= d[a] || roads(g, a).some(([j]) => j === b)) continue; const w = -(d[a] - d[b] + 5), len = Math.hypot(g.P[a][0] - g.P[b][0], g.P[a][1] - g.P[b][1]); if (dijkstra(g, b, -1).d[a] + w < 1 || len > 230) continue; if (!best || d[b] - len / 60 < best.q) best = { a, b, w, q: d[b] - len / 60 }; } return best; }
 
 function DijkstraDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-  const [seed, setSeed] = _useState(3);
-  const [speed, setSpeed] = _useState(3);
+  const canvasRef = _useRef(null);
+  const [seed, setSeed] = _useState(1);
+  const [goal, setGoal] = _useState(N - 1);
+  const [neg, setNeg] = _useState(false);
+  const [early, setEarly] = _useState(false);
+  const [step, setStep] = _useState(5);
   const [running, setRunning] = _useState(false);
-  const [done, setDone] = _useState(false);
-  const [settled, setSettled] = _useState(0);
-  const [cost, setCost] = _useState(0);
-  const [nodeCount, setNodeCount] = _useState(0);
-
-  const gRef = _useRef(null), stRef = _useRef(null), spRef = _useRef(speed);
-  _useEffect(() => { spRef.current = speed; }, [speed]);
-
-  function init() {
-    const g = buildGraph(seed * 911 + 5); gRef.current = g;
-    const dist = new Array(g.N).fill(INF), prev = new Array(g.N).fill(-1), vis = new Array(g.N).fill(false);
-    dist[g.src] = 0;
-    stRef.current = { dist, prev, vis, cur: -1, finished: false };
-    setDone(false); setSettled(0); setCost(0); setNodeCount(g.N);
-  }
-
-  function step() {
-    const g = gRef.current, st = stRef.current; if (st.finished) return true;
-    let u = -1, best = INF;
-    for (let i = 0; i < g.N; i++) if (!st.vis[i] && st.dist[i] < best) { best = st.dist[i]; u = i; }
-    if (u === -1) { st.finished = true; setDone(true); return true; }
-    st.vis[u] = true; st.cur = u;
-    for (const e of g.adj[u]) { const alt = st.dist[u] + e.w; if (alt < st.dist[e.to]) { st.dist[e.to] = alt; st.prev[e.to] = u; } }
-    setSettled(st.vis.filter(Boolean).length);
-    if (u === g.tgt) { st.finished = true; setDone(true); setCost(st.dist[g.tgt]); return true; }
-    return false;
-  }
-
-  function pathEdges() {
-    const g = gRef.current, st = stRef.current; const set = new Set();
-    if (!st || st.dist[g.tgt] >= INF) return set;
-    let v = g.tgt; while (st.prev[v] !== -1) { const u = st.prev[v]; set.add(u < v ? u + "," + v : v + "," + u); v = u; }
-    return set;
-  }
-
-  function draw() {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas(cv, CW, CH); ctx.clearRect(0, 0, CW, CH); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-    const g = gRef.current, st = stRef.current; if (!g) return;
-    const pe = (st && st.finished) ? pathEdges() : new Set();
-    // edges
-    const labels = [];
-    for (let i = 0; i < g.N; i++) for (const e of g.adj[i]) { if (e.to < i) continue; const k = i + "," + e.to; const onPath = pe.has(k); const a = g.nodes[i], b = g.nodes[e.to]; ctx.strokeStyle = onPath ? "#fbbf24" : "rgba(148,163,184,0.3)"; ctx.lineWidth = onPath ? 3 : 1; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); labels.push({ a, b, text: e.w, color: onPath ? "#fbbf24" : "rgba(203,213,225,0.8)" }); }
-    window.drawEdgeLabels(ctx, labels, g.nodes);
-    // nodes
-    for (let i = 0; i < g.N; i++) {
-      const n = g.nodes[i]; let col = "#475569";
-      if (st) { if (st.vis[i]) col = "#60a5fa"; else if (st.dist[i] < INF) col = "#fbbf24"; }
-      if (i === g.src) col = "#34d399"; if (i === g.tgt) col = "#f472b6";
-      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(n.x, n.y, i === (st ? st.cur : -1) ? 12 : 10, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = "#0a1428"; ctx.font = "bold 8px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(st && st.dist[i] < INF ? String(st.dist[i]) : "∞", n.x, n.y);
-    }
-    ctx.fillStyle = "#34d399"; ctx.font = "8px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.fillText("source", g.nodes[g.src].x, g.nodes[g.src].y - 14);
-    ctx.fillStyle = "#f472b6"; ctx.fillText("target", g.nodes[g.tgt].x, g.nodes[g.tgt].y - 14);
-  }
-
-  _useEffect(() => { init(); draw(); /* eslint-disable-next-line */ }, [seed]);
+  const g = _useMemo(() => makeGraph(seed), [seed]), end = _useMemo(() => dijkstra(g, 0, early ? goal : -1, neg), [g, neg, early, goal]), last = end.done.length, at = Math.min(step, last), now = dijkstra(g, 0, early ? goal : -1, neg, at), real = _useMemo(() => (neg ? honest(g, 0) : dijkstra(g, 0, -1).d), [g, neg]), over = at === last;
+  const cur = now.done[now.done.length - 1], path = [], shown = now.done.includes(goal); if (shown) for (let i = goal; i >= 0; i = now.prev[i]) path.unshift(i); const wrong = now.done.filter((i) => now.d[i] !== real[i]).length;
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < last) setStep(at + 1); else setRunning(false); }, 700); return () => clearTimeout(t); }, [running, at, last]);
 
   _useEffect(() => {
-    if (!running) return;
-    let alive = true, raf, last = 0;
-    const loop = (t) => {
-      if (!alive) return;
-      if (t - last > 1000 / Math.max(1, spRef.current)) { last = t; const fin = step(); draw(); if (fin) setRunning(false); }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
-    /* eslint-disable-next-line */
-  }, [running]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const line = (a, b, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(...g.P[a]); ctx.lineTo(...g.P[b]); ctx.stroke(); }, tag = (a, b, t, c) => { const x = (g.P[a][0] + g.P[b][0]) / 2, y = (g.P[a][1] + g.P[b][1]) / 2; ctx.fillStyle = "#0b1020"; ctx.fillRect(x - 9, y - 8, 18, 14); write(t, x, y + 3.5, c, "11px JetBrains Mono, monospace", "center"); }, on = (a, b) => path.some((v, k) => k && ((path[k - 1] === a && v === b) || (path[k - 1] === b && v === a)));
+    write("NUMBERS IN A TOWN: SHORTEST WAY FROM A SO FAR. CLICK A TOWN TO MAKE IT THE GOAL", 0, 11); g.E.forEach((e) => { const tree = now.prev[e.a] === e.b || now.prev[e.b] === e.a; line(e.a, e.b, on(e.a, e.b) ? AMBER : tree ? "rgba(96,165,250,0.75)" : "rgba(148,163,184,0.28)", on(e.a, e.b) ? 5 : tree ? 2.4 : 1.2); }); if (neg) { const { a, b, w } = g.neg, [x1, y1] = g.P[a], [x2, y2] = g.P[b], q = Math.atan2(y2 - y1, x2 - x1), x = x2 - 19 * Math.cos(q), y = y2 - 19 * Math.sin(q); ctx.setLineDash([6, 4]); line(a, b, on(a, b) ? AMBER : RED, 2.4); ctx.setLineDash([]); ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 11 * Math.cos(q - 0.45), y - 11 * Math.sin(q - 0.45)); ctx.lineTo(x - 11 * Math.cos(q + 0.45), y - 11 * Math.sin(q + 0.45)); ctx.fill(); } g.E.forEach((e) => tag(e.a, e.b, e.w, "#cbd5e1")); if (neg) tag(g.neg.a, g.neg.b, "−" + -g.neg.w, RED);
+    g.P.forEach(([x, y], i) => { const fin = now.done.includes(i), bad = fin && now.d[i] !== real[i], wait = !fin && now.d[i] < Infinity; ctx.fillStyle = bad ? RED : fin ? BLUE : wait ? AMBER : "#334155"; ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.fill(); if (i === cur || i === goal) { ctx.strokeStyle = i === goal ? GREEN : "#fff"; ctx.lineWidth = 3; ctx.stroke(); } write(now.d[i] < Infinity ? String(now.d[i]).replace("-", "−") : "∞", x, y + 4, fin || wait ? "#0b1020" : "#cbd5e1", "700 12px JetBrains Mono, monospace", "center"); write(LETTERS[i] + (i === goal ? " goal" : ""), x, y - 21, i === goal ? GREEN : "#94a3b8", "600 10px JetBrains Mono, monospace", "center"); });
+    const X = 490; write("THE WAITING LIST, NEAREST FIRST", X, 11); const wait = now.d.map((d, i) => [i, d]).filter(([i, d]) => d < Infinity && !now.done.includes(i)).sort((a, b) => a[1] - b[1]); wait.slice(0, 6).forEach(([i, d], k) => { ctx.fillStyle = k ? "rgba(251,191,36,0.10)" : "rgba(251,191,36,0.32)"; ctx.fillRect(X, 20 + k * 23, 140, 20); write(LETTERS[i], X + 10, 34 + k * 23, "#fff", "600 11px JetBrains Mono, monospace"); write(String(d).replace("-", "−"), X + 130, 34 + k * 23, "#e2e8f0", "11px JetBrains Mono, monospace", "right"); if (!k) write("next", X + 148, 34, AMBER); }); if (!wait.length) write("empty", X, 34);
+    write(cur === undefined ? "START" : `WHAT ${LETTERS[cur]} CHANGED`, X, 188); if (cur !== undefined) { now.hist.slice(0, 6).forEach(([j, old, v], k) => { const y = 206 + k * 18, win = v < old; write(`${LETTERS[j]}: ${now.d[cur]} + ${v - now.d[cur]} = ${v}`.replace(/-/g, "−"), X, y, win ? GREEN : "#64748b", "11px JetBrains Mono, monospace"); write(win ? (old < Infinity ? `was ${old}` : "new") : `keeps ${old}`, W, y, win ? GREEN : "#64748b", "10px JetBrains Mono, monospace", "right"); }); if (!now.hist.length) write("nothing: all neighbors are finished", X, 206); }
+    if (shown) { write(`FROM A TO ${LETTERS[goal]}`, X, 336); write(path.map((i) => LETTERS[i]).join(" "), X, 354, AMBER, "700 13px JetBrains Mono, monospace"); write(`length ${now.d[goal]}`.replace("-", "−"), X, 372, "#e2e8f0", "11px JetBrains Mono, monospace"); } if (wrong) { write(`${wrong} finished ${wrong > 1 ? "towns are" : "town is"} wrong`, X, 402, RED, "600 12px JetBrains Mono, monospace"); write(`right for ${LETTERS[goal]}: ${real[goal]}`, X, 420, "#94a3b8", "11px JetBrains Mono, monospace"); }
+  });
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H), i = g.P.findIndex((p) => Math.hypot(p[0] - x, p[1] - y) < 20); if (i > 0) setGoal(i); };
 
-  const reset = () => { setRunning(false); init(); setTimeout(draw, 0); };
-
-  const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <canvas ref={cvRef}
-        style={{ width: CW * (mobile ? 1.1 : 1.5), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "source", color: "#34d399" },
-        { label: "target", color: "#f472b6" },
-        { label: "settled", color: "#60a5fa" },
-        { label: "frontier", color: "#fbbf24" },
-      ]} />
-    </div>
-  );
-
+  const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// GRAPH" min={1} max={9} step={1} value={seed} onChange={setSeed} tone="blue"
-        help="Resample the weighted graph (nodes placed in the plane, edges to nearest neighbors, weights = distance). Source is the leftmost node, target the rightmost." />
-      <Slider label="// SPEED" min={1} max={12} step={1} value={speed} onChange={setSpeed} suffix=" /s"
-        help="Settles per second. Each step finalizes the closest unsettled node and relaxes its neighbors. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} primary tone="violet" disabled={done}>{running ? "PAUSE" : "RUN"}</DemoButton>
-        <DemoButton onClick={() => { if (!running && !done) { step(); draw(); } }} disabled={running || done}>STEP</DemoButton>
-        <DemoButton onClick={reset}>RESET</DemoButton>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => { if (!running && over) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(at + 1); }}>STEP</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(N); }}>TO THE END</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); setGoal(N - 1); }} tone="violet">NEW MAP</DemoButton>
       </div>
+      <Slider label="// TOWNS FINISHED" min={0} max={last} step={1} value={at} onChange={(v) => { setRunning(false); setStep(v); }} />
+      <Toggle label="// STOP AT THE GOAL" value={early} onChange={setEarly} />
+      <Toggle label="// ONE ROAD PAYS YOU MONEY" value={neg} onChange={setNeg} tone="violet" />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="SETTLED" value={settled + " / " + nodeCount} accent="#60a5fa" />
-        <StatReadout label="STATUS" value={done ? "DONE" : settled || running ? "SEARCHING" : "READY"} accent={done ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="PATH COST" value={done && cost ? cost : "—"} accent="#fbbf24" />
-        <StatReadout label="NODE LABELS" value="dist" accent="var(--dim)" />
+        <StatReadout label="WAY TO THE GOAL" value={shown ? now.d[goal] : "—"} accent={AMBER} />
+        <StatReadout label="TOWNS FINISHED" value={at + " of " + N} accent={BLUE} />
+        <StatReadout label="WAITING" value={now.d.filter((d, i) => d < Infinity && !now.done.includes(i)).length} accent={AMBER} />
+        <StatReadout label="FINISHED BUT WRONG" value={wrong} accent={wrong ? RED : GREEN} />
       </div>
+      <Legend items={[{ color: BLUE, label: "finished" }, { color: AMBER, label: "waiting, or the way" }, { color: "#334155", label: "not seen yet" }, { color: GREEN, label: "goal" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Dijkstra grows a circle of certainty outward from the <b>source</b>. Each
-        step is the same three moves:
+        What is the shortest way to every town? Dijkstra&apos;s idea: the <b>nearest</b> waiting
+        town can be finished at once. Every other way to it would lead through a town that is
+        already farther away.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Pick the <b>frontier</b> node with the smallest tentative distance.
+          Take the nearest town from the <b>waiting list</b>. Its number is now final.
         </DemoLI>
         <DemoLI>
-          Declare it <b>settled</b>, in blue, meaning its distance is now final.
+          Try all its roads. If a neighbor can be reached on a shorter way than before, write
+          down the new number.
         </DemoLI>
         <DemoLI>
-          <b>Relax</b> its neighbors: if reaching them through this node is cheaper
-          than their current best, update it. The numbers on the nodes are those
-          running distances, starting at ∞.
+          Remember for each town where you came from. Follow this back to get the way.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The key fact is that because every edge weight is non-negative, the closest
-        unsettled node can never be improved later, so settling it greedily is safe,
-        which is why one pass gives every shortest distance. Following the
-        predecessor pointers back from the <b>target</b> traces the gold shortest
-        path. Add negative edges and this breaks, so you would need Bellman-Ford; add
-        a goal-directed heuristic and you get A*.
+        This only works if <b>no road is negative</b>. A road that pays you money can make a town
+        cheaper after it was finished. Then you need Bellman-Ford, which tries all roads again
+        and again. If you also have a guess of the remaining distance, Dijkstra becomes A*.
       </DemoP>
     </>
   );
@@ -205,12 +121,36 @@ function DijkstraDemo() {
   );
 
   return (
-    <DemoLayout title="Dijkstra's Shortest Path"
-      subtitle="Grow certainty outward from the source: always settle the closest frontier node and relax its neighbors. Non-negative weights make the greedy choice optimal."
+    <DemoLayout
+      guide={GUIDE} title="Dijkstra's Shortest Path"
+      subtitle="The nearest town is always finished first"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["The number in a town is the shortest way from A found so far.","Blue towns are finished. Yellow ones are waiting, and the nearest comes next.","Thick yellow roads are the way to the goal. Click a town to choose another goal."],
+  tries: [
+    { ask: "What happens in one step?",
+      set: { "// TOWNS FINISHED": 5, "// ONE ROAD PAYS YOU MONEY": false, "// STOP AT THE GOAL": false }, do: [], after: 400, check: ["TOWNS FINISHED has 5 of", "FINISHED BUT WRONG = 0"],
+      see: "Town H is finished. It offers a way to G and I, but both already have a shorter one.",
+      why: "A new way is written down only if it is better. In the end, each town keeps its best offer." },
+    { ask: "Can it stop earlier?",
+      set: { "// ONE ROAD PAYS YOU MONEY": false, "// STOP AT THE GOAL": true }, do: ["TO THE END"], after: 400, check: ["WAY TO THE GOAL = 39", "FINISHED BUT WRONG = 0"],
+      see: "As soon as the goal is finished, its number is final.",
+      why: "All other waiting towns are at least as far away. A way through them cannot be shorter. Here the goal is the farthest town, so little is saved. Click a nearer one." },
+    { ask: "What if a road pays you money?",
+      set: { "// ONE ROAD PAYS YOU MONEY": true, "// STOP AT THE GOAL": false }, do: ["TO THE END"], after: 400, check: ["FINISHED BUT WRONG > 2"],
+      see: "Seven towns are finished with a wrong number. Nobody corrects them.",
+      why: "The red road makes a town cheaper that was already finished. The rule that the nearest town is final no longer holds." },
+  ],
+  math: [String.raw`d[v] \leftarrow \min\big(d[v],\; d[u] + w(u, v)\big), \qquad w \ge 0`, "u is the town that was just finished, and w the length of the road to v. With negative w the proof breaks down."],
+  trap: "Adding a constant to all roads to get rid of negative ones. Ways with many roads then get longer than ways with few, so the best way can change.",
+  say: "With a binary heap: O((V + E) log V). Negative edges: Bellman-Ford, O(V · E), which also finds negative cycles. All pairs: Floyd-Warshall. With a guess of the rest: A*.",
+};
 
 window.mountDemo(<DijkstraDemo />);

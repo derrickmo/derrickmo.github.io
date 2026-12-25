@@ -8,186 +8,84 @@
 // value comes from), then backtrack from the bottom-right to recover which items
 // were chosen — overlapping subproblems + optimal substructure made visible.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
+const W = 720, H = 440, GREEN = "#34d399", AMBER = "#fbbf24", BLUE = "#60a5fa", RED = "#f87171", NAMES = ["tent", "stove", "coat", "food", "map", "lamp"], TINT = ["#60a5fa", "#fb923c", "#c084fc", "#34d399", "#f472b6", "#fbbf24"];
+// The first list is chosen so that taking the best value per kilogram goes wrong.
+const FIRST = [[6, 13], [5, 10], [5, 9], [3, 4], [1, 1], [2, 2]];
+const makeItems = (seed, n) => { if (seed === 1) return FIRST.slice(0, n).map(([w, v]) => ({ w, v })); const r = window.repeatableRandom(seed); return Array.from({ length: n }, () => { const w = 1 + ((r() * 6) | 0); return { w, v: Math.max(1, Math.round(w * (1 + 1.4 * r()))) }; }); };
+function solve(items, C) { const T = [new Array(C + 1).fill(0)]; items.forEach((t, i) => T.push(Array.from({ length: C + 1 }, (_, c) => Math.max(T[i][c], c >= t.w ? T[i][c - t.w] + t.v : 0)))); const take = [], path = [[items.length, C]]; let c = C; for (let i = items.length; i > 0; i--) { if (T[i][c] !== T[i - 1][c]) { take.unshift(i - 1); c -= items[i - 1].w; } path.push([i - 1, c]); } return { T, take, path }; }
+function greedy(items, C) { const take = []; let left = C; for (const i of items.map((_, k) => k).sort((a, b) => items[b].v / items[b].w - items[a].v / items[a].w)) if (items[i].w <= left) { take.push(i); left -= items[i].w; } return take; }
 
 function KnapsackDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
+  const [n, setN] = _useState(5);
   const [C, setC] = _useState(10);
-  const [Nit, setNit] = _useState(5);
-  const [speed, setSpeed] = _useState(12);
+  const [seed, setSeed] = _useState(1);
+  const [step, setStep] = _useState(32);
   const [running, setRunning] = _useState(false);
-  const [step, setStep] = _useState(0);
-  const stRef = _useRef(null);
+  const items = _useMemo(() => makeItems(seed, n), [seed, n]), { T, take, path } = _useMemo(() => solve(items, C), [items, C]), quick = _useMemo(() => greedy(items, C), [items, C]), sum = (l, k) => l.reduce((s, i) => s + items[i][k], 0);
+  const last = n * (C + 1), at = Math.min(step, last), done = at === last, i = done ? 0 : 1 + ((at / (C + 1)) | 0), c = done ? 0 : at % (C + 1), item = done ? null : items[i - 1], fits = item && c >= item.w;
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < last) setStep(at + 1); else setRunning(false); }, 170); return () => clearTimeout(t); }, [running, at, last]);
 
-  function build() {
-    const items = Array.from({ length: Nit }, () => ({ w: 1 + ((Math.random() * Math.min(6, C - 1)) | 0), v: 2 + ((Math.random() * 8) | 0) }));
-    const dp = Array.from({ length: Nit + 1 }, () => new Array(C + 1).fill(0));
-    const cells = []; // fill order with source info
-    for (let i = 1; i <= Nit; i++) {
-      for (let c = 0; c <= C; c++) {
-        const skip = dp[i - 1][c];
-        let take = -1, src = "skip";
-        if (items[i - 1].w <= c) { take = dp[i - 1][c - items[i - 1].w] + items[i - 1].v; }
-        dp[i][c] = Math.max(skip, take);
-        if (take > skip) src = "take";
-        cells.push({ i, c, src, w: items[i - 1].w });
-      }
-    }
-    // backtrack chosen items
-    const chosen = new Set(); let c = C;
-    for (let i = Nit; i >= 1; i--) { if (dp[i][c] !== dp[i - 1][c]) { chosen.add(i - 1); c -= items[i - 1].w; } }
-    stRef.current = { items, dp, cells, chosen, best: dp[Nit][C] };
-    setStep(0); setRunning(false);
-  }
-  _useEffect(() => { build(); /* eslint-disable-next-line */ }, [C, Nit]);
-
-  const s = stRef.current;
-  const totalCells = s ? s.cells.length : 0;
-  const done = step >= totalCells;
-
+  const cw = Math.min(42, 600 / (C + 1)), ch = 29, x0 = 112, y0 = 40;
   _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => {
-      if (now - lastRef.current >= 1000 / speed) { lastRef.current = now; setStep(v => { if (v >= totalCells) { setRunning(false); return v; } return v + 1; }); }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, speed, totalCells]);
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !s) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
-
-    // table geometry
-    const cols = C + 1, rows = Nit + 1;
-    const tx = 70, ty = 56, cw = Math.min(34, (W - tx - 16) / cols), chh = Math.min(30, (300 - ty) / rows);
-    // filled set
-    const filled = new Set();
-    for (let k = 0; k < step; k++) { const e = s.cells[k]; filled.add(e.i * (C + 1) + e.c); }
-    const cur = step > 0 && step <= totalCells ? s.cells[step - 1] : null;
-    // max value for color
-    const maxV = s.best || 1;
-    // header
-    ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("capacity →", tx + cols * cw / 2, ty - 14);
-    ctx.save(); ctx.translate(tx - 40, ty + rows * chh / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("items →", 0, 0); ctx.restore();
-    for (let c = 0; c <= C; c++) { ctx.fillStyle = "#64748b"; ctx.fillText(String(c), tx + c * cw + cw / 2, ty - 4); }
-    for (let i = 0; i <= Nit; i++) { ctx.fillStyle = "#64748b"; ctx.fillText(i === 0 ? "∅" : String(i), tx - 12, ty + i * chh + chh / 2); }
-
-    for (let i = 0; i <= Nit; i++) for (let c = 0; c <= C; c++) {
-      const x = tx + c * cw, y = ty + i * chh, key = i * (C + 1) + c;
-      const isFilled = i === 0 || filled.has(key);
-      ctx.fillStyle = isFilled ? `rgba(96,165,250,${0.08 + 0.5 * (s.dp[i][c] / maxV)})` : "rgba(30,41,59,0.4)";
-      if (cur && cur.i === i && cur.c === c) ctx.fillStyle = "rgba(251,191,36,0.6)";
-      ctx.fillRect(x + 1, y + 1, cw - 2, chh - 2);
-      if (isFilled) { ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText(String(s.dp[i][c]), x + cw / 2, y + chh / 2); }
-    }
-    // highlight the two source cells of the current fill
-    if (cur) {
-      const hi = (i, c) => { if (c < 0) return; ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.strokeRect(tx + c * cw + 1, ty + i * chh + 1, cw - 2, chh - 2); };
-      hi(cur.i - 1, cur.c);
-      if (cur.src === "take") hi(cur.i - 1, cur.c - cur.w);
-    }
-    // backtrack outline at completion
-    if (done) {
-      let c = C;
-      for (let i = Nit; i >= 1; i--) {
-        ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.strokeRect(tx + c * cw + 1, ty + i * chh + 1, cw - 2, chh - 2);
-        if (s.chosen.has(i - 1)) c -= s.items[i - 1].w;
-      }
-    }
-
-    // items list
-    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    const iy = ty + rows * chh + 28;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ITEMS  (w = weight, v = value) · green = chosen at completion", tx - 50, iy - 6);
-    s.items.forEach((it, idx) => {
-      const x = tx - 50 + (idx % 5) * 96, y = iy + Math.floor(idx / 5) * 26;
-      const chosen = done && s.chosen.has(idx);
-      ctx.fillStyle = chosen ? "rgba(52,211,153,0.18)" : "rgba(148,163,184,0.08)";
-      ctx.fillRect(x, y, 88, 20);
-      ctx.fillStyle = chosen ? "#34d399" : "#cbd5e1"; ctx.font = "10px JetBrains Mono, monospace";
-      ctx.fillText("#" + (idx + 1) + " w" + it.w + " v" + it.v, x + 6, y + 14);
-    });
-    // best value
-    if (done) {
-      ctx.fillStyle = "#34d399"; ctx.font = "600 22px Space Grotesk, sans-serif";
-      ctx.fillText("best value: " + s.best, tx - 50, iy + 26 * Math.ceil(Nit / 5) + 24);
-    }
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, col = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = col; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("BEST VALUE WITH THE FIRST ITEMS (ROW) IN A BACKPACK FOR SO MANY KILOGRAMS (COLUMN). CLICK A CELL", 0, 11); for (let k = 0; k <= C; k++) write(k + " kg", x0 + (k + 0.5) * cw, 33, undefined, undefined, "center"); const top = T[n][C] || 1; for (let r = 0; r <= n; r++) { const y = y0 + r * ch, on = done && take.includes(r - 1); write(r ? `+ ${NAMES[r - 1]}` : "nothing", 0, y + 13, r ? TINT[r - 1] : "#94a3b8", (on ? "700 " : "") + "11px JetBrains Mono, monospace"); if (r) write(`${items[r - 1].w} kg, value ${items[r - 1].v}`, 0, y + 25); for (let k = 0; k <= C; k++) { const seen = r === 0 || (r - 1) * (C + 1) + k < at, x = x0 + k * cw; ctx.fillStyle = seen ? `rgba(96,165,250,${0.06 + 0.5 * T[r][k] / top})` : "rgba(148,163,184,0.04)"; ctx.fillRect(x + 1, y + 1, cw - 2, ch - 2); if (seen) write(T[r][k], x + cw / 2, y + 19, "#e2e8f0", "11px JetBrains Mono, monospace", "center"); } }
+    const ring = (r, k, col, w = 2.4) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.strokeRect(x0 + k * cw + 1.5, y0 + r * ch + 1.5, cw - 3, ch - 3); }, ty = y0 + (n + 1) * ch + 18; if (!done) { ring(i - 1, c, "#94a3b8"); if (fits) ring(i - 1, c - item.w, GREEN); ring(i, c, AMBER, 3); const a = T[i - 1][c], b = fits ? T[i - 1][c - item.w] + item.v : 0; write(`Up to ${c} kg, ${NAMES[i - 1]} allowed:`, 0, ty, "#e2e8f0", "600 12px JetBrains Mono, monospace"); write(`leave it: ${a}`, 230, ty, "#94a3b8", "600 12px JetBrains Mono, monospace"); write(fits ? `take it: ${items[i - 1].v} + ${b - item.v} = ${b}` : "too heavy to take", 350, ty, fits ? GREEN : RED, "600 12px JetBrains Mono, monospace"); write(`best: ${Math.max(a, b)}`, 590, ty, AMBER, "600 12px JetBrains Mono, monospace"); }
+    else { ctx.strokeStyle = AMBER; ctx.lineWidth = 2.6; ctx.beginPath(); path.forEach(([r, k]) => ctx.lineTo(x0 + (k + 0.5) * cw, y0 + (r + 0.5) * ch)); ctx.stroke(); path.forEach(([r, k]) => ring(r, k, AMBER)); write("The path back: where the value changes from the row above, the item was taken.", 0, ty, "#e2e8f0", "600 12px JetBrains Mono, monospace"); }
+    const pack = (y, list, t, show) => { const u = 470 / C; write(t, 0, y + 20, "#cbd5e1", "10px JetBrains Mono, monospace"); ctx.fillStyle = "rgba(148,163,184,0.10)"; ctx.fillRect(x0, y, 470, 30); let x = x0; if (show) for (const k of list) { ctx.fillStyle = TINT[k]; ctx.fillRect(x + 1, y + 1, items[k].w * u - 2, 28); if (items[k].w * u > 38) write(NAMES[k], x + items[k].w * u / 2, y + 19, "#0b1020", "700 11px JetBrains Mono, monospace", "center"); x += items[k].w * u; } write(show ? `value ${sum(list, "v")}` : "fill the table first", x0 + 480, y + 20, show ? "#e2e8f0" : "#94a3b8", show ? "600 13px JetBrains Mono, monospace" : undefined); }, y1 = Math.max(ty + 24, 318); write(`THE BACKPACK, ${C} KILOGRAMS WIDE`, 0, y1 - 1); pack(y1 + 10, take, "table", done); pack(y1 + 48, quick, "greedy", true); write("greedy: again and again the item with the best value per kilogram that still fits", x0, y1 + 94);
   });
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H), k = Math.floor((x - x0) / cw), r = Math.floor((y - y0) / ch); if (k >= 0 && k <= C && r > 0 && r <= n) { setRunning(false); setStep((r - 1) * (C + 1) + k); } };
 
-  const chosenW = s ? [...s.chosen].reduce((a, i) => a + s.items[i].w, 0) : 0;
-  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
+  const best = T[n][C], stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CAPACITY (C)" min={6} max={14} step={1} value={C} onChange={setC} tone="violet"
-        help="The weight budget, which is the number of table columns. The DP runs in O(N·C) time and space, which is pseudo-polynomial: linear in the numeric capacity, not in its bit-length. That subtlety is why knapsack is NP-hard despite this neat table." />
-      <Slider label="// ITEMS (N)" min={3} max={6} step={1} value={Nit} onChange={setNit}
-        help="Number of items, each with a random weight and value, which are the table rows. Each row decides one item: take it or skip it, reusing the row above." />
-      <Slider label="// SPEED (cells/sec)" min={2} max={40} step={2} value={speed} onChange={setSpeed}
-        help="Table-fill speed. Slow it down to watch each cell take the max of 'skip this item' (cell directly above) and 'take it' (cell above, shifted left by its weight, plus its value)." />
-      <DemoButton onClick={() => { if (done) setStep(0); setRunning(r => !r); }} primary>{running ? "PAUSE" : (done ? "REPLAY" : "FILL TABLE")}</DemoButton>
-      <DemoButton onClick={() => setStep(v => Math.min(totalCells, v + 1))}>STEP</DemoButton>
-      <DemoButton onClick={build}>NEW ITEMS</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="BEST VALUE" value={done && s ? s.best : "—"} accent="#34d399" />
-        <StatReadout label="WEIGHT USED" value={done && s ? chosenW + "/" + C : "—"} accent="#60a5fa" />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => { if (!running && done) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "FILL THE TABLE"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(at + 1); }}>STEP</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(1e6); }}>TO THE END</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">NEW ITEMS</DemoButton>
       </div>
-      <Legend items={[
-        { color: "#fbbf24", label: "current cell / solution path" },
-        { color: "#34d399", label: "source cells / chosen item" },
-        { color: "#60a5fa", label: "filled value (brighter = higher)" },
-      ]} />
+      <Slider label="// THE BACKPACK HOLDS" min={4} max={14} step={1} value={C} onChange={(v) => { setRunning(false); setC(v); }} suffix=" kg" />
+      <Slider label="// ITEMS" min={3} max={6} step={1} value={n} onChange={(v) => { setRunning(false); setN(v); }} />
+      <Slider label="// CELL" min={0} max={last} step={1} value={at} onChange={(v) => { setRunning(false); setStep(v); }} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="BEST VALUE" value={done ? best : "—"} accent={AMBER} />
+        <StatReadout label="VALUE OF GREEDY" value={sum(quick, "v")} accent={sum(quick, "v") < best ? RED : GREEN} />
+        <StatReadout label="CELLS TO FILL" value={last} accent={BLUE} />
+        <StatReadout label="POSSIBLE PACKINGS" value={2 ** n} accent="#94a3b8" />
+      </div>
+      <Legend items={[{ color: AMBER, label: "this cell" }, { color: "#94a3b8", label: "leave the item" }, { color: GREEN, label: "take the item" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Brute-forcing 0/1 knapsack means trying all 2ᴺ subsets. Dynamic programming
-        does far better by noticing the subproblems overlap: the best you can do with
-        the first i items and capacity c only depends on smaller versions of the same
-        question.
+        Which items give the most value without making the backpack too heavy? Trying all
+        combinations doubles the work with <b>every</b> further item. Dynamic programming solves
+        many small backpacks instead and reuses the answers.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Each cell takes the max of two already-computed cells, and the green
-          outlines show exactly which two.
+          Every cell asks: what is the best value with <b>these</b> items and <b>this</b> weight?
         </DemoLI>
         <DemoLI>
-          <b>Skip item i</b> is the cell directly above.
+          For the newest item there are two choices. <b>Leave</b> it: take the value from the row
+          above. <b>Take</b> it: add its value to the best packing of the remaining weight.
         </DemoLI>
         <DemoLI>
-          <b>Take item i</b> is the cell above shifted left by the item's weight, plus
-          its value.
+          At the end, walk <b>back</b> from the last cell to see which items were taken.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Once the table is full, the bottom-right cell holds the optimal value but not
-        which items to pack, so we backtrack along the yellow path. At each row, if
-        the value changed from the row above, that item was taken. Step left by its
-        weight and continue, and the chosen items light up green. Fill order and
-        backtracking are the two halves every DP shares: compute the values bottom-up,
-        then trace the decisions back down.
+        Taking the best value per kilogram first is quick and often good, but not always best.
+        With few items, trying everything is even less work than the table. The table wins when
+        there are many items and the weights are small whole numbers.
       </DemoP>
     </>
   );
@@ -215,12 +113,36 @@ function KnapsackDemo() {
   );
 
   return (
-    <DemoLayout title="Knapsack (DP)"
-      subtitle="Pack the most value into a weight budget. Watch the DP table fill from its sub-answers, then backtrack to recover which items to take."
+    <DemoLayout
+      guide={GUIDE} title="Knapsack (DP)"
+      subtitle="Solve many small backpacks to solve the big one"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each row allows one more item, each column one more kilogram.","The yellow cell compares two older cells: leaving the item (gray) and taking it (green).","Below: the packing from the table, and the one from the greedy rule."],
+  tries: [
+    { ask: "How is one cell computed?",
+      set: { "// THE BACKPACK HOLDS": 10, "// ITEMS": 5, "// CELL": 32 }, do: [], after: 400, check: ["CELLS TO FILL = 55"],
+      see: "With the coat, 10 kilograms are worth 19: 9 for the coat, and 10 for the best use of the other 5 kilograms.",
+      why: "The best packing for 5 kilograms is already in the table. It never has to be computed again." },
+    { ask: "Is greedy good enough?",
+      set: { "// THE BACKPACK HOLDS": 10, "// ITEMS": 5 }, do: ["TO THE END"], after: 500, check: ["BEST VALUE = 19", "VALUE OF GREEDY = 18"],
+      see: "Greedy takes the tent, because it has the best value per kilogram. The table shows that stove and coat are better.",
+      why: "After the tent, 4 kilograms are left, and nothing valuable fits exactly. Greedy never takes a decision back." },
+    { ask: "When does greedy catch up?",
+      set: { "// THE BACKPACK HOLDS": 14, "// ITEMS": 5 }, do: ["TO THE END"], after: 500, check: ["VALUE OF GREEDY > 25"],
+      see: "With more room, both find the same value.",
+      why: "The more fits in, the less a single bad gap matters. If items could be cut, greedy would even always be best." },
+  ],
+  math: [String.raw`B[i][c] = \max\big(B[i-1][c],\; v_i + B[i-1][c - w_i]\big)`, "B is the best value with the first i items and c kilograms. v and w are value and weight of item i. The second part is allowed only if it fits."],
+  trap: "Calling this fast in general. The table has n · C cells, and C can be huge. The time grows with the number itself, not with its digits (pseudo-polynomial).",
+  say: "With one row and c running from high to low, you need only C + 1 numbers. From low to high, each item may be used several times. That is the unbounded version.",
+};
 
 window.mountDemo(<KnapsackDemo />);

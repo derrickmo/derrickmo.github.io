@@ -7,182 +7,99 @@
 // The selected algorithm's expansion replays cell by cell; a results panel
 // compares nodes expanded, path length, and optimality across all three.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, SegmentedControl, Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480, COLS = 15, ROWS = 9;
-const idx = (c, r) => r * COLS + c;
-const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const W = 720, H = 440, COLS = 26, ROWS = 21, CELL = 19, TOTAL = COLS * ROWS, START = 10 * COLS + 2, GOAL = 10 * COLS + 23, GREEN = "#34d399", AMBER = "#fbbf24", BLUE = "#60a5fa";
+const KINDS = { bfs: { label: "BFS", text: "the cell nearest to the start comes first" }, dfs: { label: "DFS", text: "the newest cell comes first" }, greedy: { label: "Greedy", text: "the cell nearest to the goal comes first" }, astar: { label: "A*", text: "the shortest whole trip comes first" } };
+const guess = (i) => Math.abs((i % COLS) - (GOAL % COLS)) + Math.abs(((i / COLS) | 0) - ((GOAL / COLS) | 0));
+const nextTo = (i) => { const c = i % COLS, r = (i / COLS) | 0, o = []; if (c < COLS - 1) o.push(i + 1); if (r > 0) o.push(i - COLS); if (r < ROWS - 1) o.push(i + COLS); if (c > 0) o.push(i - 1); return o; };
+const MAPS = {
+  random: { label: "Random walls", f: (r) => Array.from({ length: TOTAL }, () => r() < 0.3) },
+  trap: { label: "Dead end", f: () => Array.from({ length: TOTAL }, (_, i) => { const c = i % COLS, y = (i / COLS) | 0; return (c === 18 && y >= 5 && y <= 19) || (y === 5 && c >= 7 && c <= 18); }) },
+  open: { label: "Open field", f: () => new Array(TOTAL).fill(false) },
+};
+function makeMap(kind, seed) { for (let s = seed; ; s++) { const w = MAPS[kind].f(window.repeatableRandom(s)); w[START] = w[GOAL] = false; if (search(w, "bfs", 1, 1e9).found) return w; } }
+// One loop for all four methods. They differ only in which waiting cell is taken next.
+function search(walls, kind, trust, limit) {
+  const g = new Array(TOTAL).fill(Infinity), from = new Array(TOTAL).fill(-1), done = new Array(TOTAL).fill(false), order = []; let open = [START], found = false; g[START] = 0; const f = (i) => (kind === "greedy" ? guess(i) : g[i] + (kind === "astar" ? trust * guess(i) : 0));
+  while (open.length && order.length < limit && !found) {
+    let k = open.length - 1; if (kind !== "dfs") { k = 0; for (let j = 1; j < open.length; j++) if (f(open[j]) < f(open[k]) || (f(open[j]) === f(open[k]) && kind === "astar" && guess(open[j]) < guess(open[k]))) k = j; } const i = open.splice(k, 1)[0]; if (done[i]) continue; done[i] = true; order.push(i); if (i === GOAL) { found = true; break; }
+    for (const n of nextTo(i)) if (!walls[n] && !done[n]) { if (kind === "dfs") { from[n] = i; g[n] = g[i] + 1; open.push(n); } else if (g[i] + 1 < g[n]) { if (g[n] === Infinity) open.push(n); g[n] = g[i] + 1; from[n] = i; } }
+  }
+  const path = []; if (found) for (let i = GOAL; i >= 0; i = from[i]) path.push(i); return { order, open: open.filter((i) => !done[i]), found, path };
+}
 
 function BFSDFSAStarDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-  const [algo, setAlgo] = _useState("astar");
-  const [density, setDensity] = _useState(0.28);
-  const [speed, setSpeed] = _useState(30);
+  const canvasRef = _useRef(null), drag = _useRef(null);
+  const [kind, setKind] = _useState("bfs");
+  const [map, setMap] = _useState("random");
+  const [seed, setSeed] = _useState(18);
+  const [trust, setTrust] = _useState(1);
+  const [step, setStep] = _useState(60);
   const [running, setRunning] = _useState(false);
-  const [step, setStep] = _useState(0);
-  const [, setBuilt] = _useState(0);   // the readouts come from refs, so a new maze has to ask for a render
-  const stRef = _useRef(null);
-
-  const start = idx(0, ROWS - 1), goal = idx(COLS - 1, 0);
-
-  function search(walls, kind) {
-    const parent = new Array(COLS * ROWS).fill(-1);
-    const seen = new Array(COLS * ROWS).fill(false);
-    const order = [];
-    const h = (n) => { const c = n % COLS, r = (n / COLS) | 0; return Math.abs(c - (goal % COLS)) + Math.abs(r - ((goal / COLS) | 0)); };
-    let frontier = [{ n: start, g: 0 }]; seen[start] = true;
-    let found = false;
-    while (frontier.length) {
-      let cur;
-      if (kind === "bfs") cur = frontier.shift();
-      else if (kind === "dfs") cur = frontier.pop();
-      else { let bi = 0; for (let i = 1; i < frontier.length; i++) if (frontier[i].g + h(frontier[i].n) < frontier[bi].g + h(frontier[bi].n)) bi = i; cur = frontier.splice(bi, 1)[0]; }
-      order.push(cur.n);
-      if (cur.n === goal) { found = true; break; }
-      const c = cur.n % COLS, r = (cur.n / COLS) | 0;
-      for (const [dc, dr] of NB) {
-        const nc = c + dc, nr = r + dr; if (nc < 0 || nc >= COLS || nr < 0 || nr >= ROWS) continue;
-        const nn = idx(nc, nr); if (seen[nn] || walls.has(nn)) continue;
-        seen[nn] = true; parent[nn] = cur.n; frontier.push({ n: nn, g: cur.g + 1 });
-      }
-    }
-    const path = [];
-    if (found) { let n = goal; while (n !== -1) { path.push(n); n = parent[n]; } path.reverse(); }
-    return { order, path, expanded: order.length };
-  }
-
-  function build() {
-    let walls;
-    for (let tries = 0; tries < 50; tries++) {
-      walls = new Set();
-      for (let i = 0; i < COLS * ROWS; i++) if (i !== start && i !== goal && Math.random() < density) walls.add(i);
-      if (search(walls, "bfs").path.length) break;     // ensure reachable
-    }
-    stRef.current = { walls, bfs: search(walls, "bfs"), dfs: search(walls, "dfs"), astar: search(walls, "astar") };
-    setStep(0); setRunning(false);
-  }
-  _useEffect(() => { build(); setBuilt((b) => b + 1); /* eslint-disable-next-line */ }, [density]);
-
-  const s = stRef.current;
-  const res = s ? s[algo] : null;
-  const total = res ? res.order.length : 0;
-  const done = step >= total;
+  const [flips, setFlips] = _useState([]);
+  const base = _useMemo(() => makeMap(map, seed), [map, seed]), walls = _useMemo(() => { const w = [...base]; for (const i of flips) w[i] = !w[i]; return w; }, [base, flips]), all = _useMemo(() => Object.fromEntries(Object.keys(KINDS).map((k) => [k, search(walls, k, trust, 1e9)])), [walls, trust]), last = all[kind].order.length, at = Math.min(step, last), now = search(walls, kind, trust, at), best = all.bfs.path.length - 1;
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (at < last) setStep(at + 1); else setRunning(false); }, 28); return () => clearTimeout(t); }, [running, at, last]);
 
   _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => { if (now - lastRef.current >= 1000 / speed) { const n = Math.max(1, Math.min(8, Math.floor((now - lastRef.current) * speed / 1000))); lastRef.current = now; setStep(v => { if (v >= total) { setRunning(false); return v; } return Math.min(total, v + n); }); } rafRef.current = requestAnimationFrame(loop); };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, speed, total]);
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv || !s) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText(({ bfs: "BFS: uniform-cost frontier", dfs: "DFS: dives deep", astar: "A*: goal-directed (g + Manhattan h)" })[algo], 22, 24);
-
-    const cell = Math.min((W - 44) / COLS, 300 / ROWS), ox = (W - cell * COLS) / 2, oy = 36;
-    const visitedRank = new Map(); for (let k = 0; k < Math.min(step, total); k++) visitedRank.set(res.order[k], k);
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-      const n = idx(c, r), x = ox + c * cell, y = oy + r * cell;
-      if (s.walls.has(n)) ctx.fillStyle = "#0b1220";
-      else if (visitedRank.has(n)) { const t = visitedRank.get(n) / Math.max(1, total); ctx.fillStyle = `rgba(96,165,250,${0.15 + 0.45 * (1 - t)})`; }
-      else ctx.fillStyle = "rgba(30,41,59,0.4)";
-      ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
-    }
-    // path (when revealed enough)
-    if (done && res.path.length) {
-      ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 3; ctx.beginPath();
-      res.path.forEach((n, i) => { const x = ox + (n % COLS) * cell + cell / 2, y = oy + ((n / COLS) | 0) * cell + cell / 2; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke();
-    }
-    // start/goal
-    const mark = (n, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ox + (n % COLS) * cell + cell / 2, oy + ((n / COLS) | 0) * cell + cell / 2, cell * 0.28, 0, Math.PI * 2); ctx.fill(); };
-    mark(start, "#34d399"); mark(goal, "#a855f7");
-
-    // results panel
-    const py = oy + ROWS * cell + 28;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("NODES EXPANDED  ·  fewer = more efficient · optimal = shortest path", 22, py - 6);
-    const maxExp = Math.max(s.bfs.expanded, s.dfs.expanded, s.astar.expanded, 1);
-    const bfsLen = s.bfs.path.length;
-    [["bfs", "BFS"], ["dfs", "DFS"], ["astar", "A*"]].forEach(([k, label], i) => {
-      const y = py + 6 + i * 26, r = s[k];
-      ctx.fillStyle = k === algo ? "#e2e8f0" : "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(label, 22, y + 12);
-      ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(70, y, W - 250, 16);
-      ctx.fillStyle = k === "dfs" ? "rgba(248,113,113,0.7)" : "rgba(96,165,250,0.75)"; ctx.fillRect(70, y, (W - 250) * (r.expanded / maxExp), 16);
-      ctx.fillStyle = "#cbd5e1"; ctx.fillText(r.expanded + " exp", 74 + (W - 250) * (r.expanded / maxExp) + 6, y + 12);
-      const opt = r.path.length === bfsLen;
-      ctx.fillStyle = opt ? "#34d399" : "#f87171"; ctx.fillText("len " + (r.path.length - 1) + (opt ? " ✓opt" : " ✗"), W - 110, y + 12);
-    });
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const box = (i, c) => { ctx.fillStyle = c; ctx.fillRect((i % COLS) * CELL + 0.5, 20 + ((i / COLS) | 0) * CELL + 0.5, CELL - 1, CELL - 1); }; write(`${KINDS[kind].label.toUpperCase()}: ${KINDS[kind].text.toUpperCase()}. CLICK TO DRAW WALLS`, 0, 11); walls.forEach((w, i) => box(i, w ? "#64748b" : "rgba(148,163,184,0.07)")); now.order.forEach((i, k) => box(i, `rgba(96,165,250,${0.2 + 0.5 * k / Math.max(1, now.order.length)})`)); now.open.forEach((i) => box(i, "rgba(251,191,36,0.6)"));
+    if (now.found) { ctx.strokeStyle = GREEN; ctx.lineWidth = 5; ctx.lineJoin = "round"; ctx.beginPath(); now.path.forEach((i) => ctx.lineTo((i % COLS + 0.5) * CELL, 20 + (((i / COLS) | 0) + 0.5) * CELL)); ctx.stroke(); } for (const [i, t, c] of [[START, "S", "#fff"], [GOAL, "G", GREEN]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc((i % COLS + 0.5) * CELL, 20 + (((i / COLS) | 0) + 0.5) * CELL, 8, 0, 7); ctx.fill(); write(t, (i % COLS + 0.5) * CELL, 24 + (((i / COLS) | 0) + 0.5) * CELL, "#0b1020", "700 11px JetBrains Mono, monospace", "center"); }
+    const x0 = 516, m = Math.max(...Object.values(all).map((a) => a.order.length)), p = Math.max(...Object.values(all).map((a) => a.path.length)); write("AT THE GOAL", x0, 11); Object.entries(KINDS).forEach(([k, o], i) => { const y = 34 + i * 92, a = all[k], on = k === kind, opt = a.path.length - 1 === best; write(o.label, x0, y, on ? "#fff" : "#94a3b8", "600 13px JetBrains Mono, monospace"); [["looked at", a.order.length, m, BLUE], ["path", a.path.length - 1, p, opt ? GREEN : "#f87171"]].forEach(([t, v, top, c], j) => { const q = y + 10 + j * 26; write(t, x0, q + 8); ctx.globalAlpha = on ? 1 : 0.5; ctx.fillStyle = c; ctx.fillRect(x0, q + 12, Math.max(0, 150 * v / top), 9); ctx.globalAlpha = 1; write(v, x0 + 156, q + 20, "#e2e8f0", "600 11px JetBrains Mono, monospace"); }); });
+    write(all[kind].found ? (now.found ? `Path found after looking at ${last} cells` : `${at} cells so far`) : "No way to the goal", x0, 410, now.found ? GREEN : "#e2e8f0", "600 9px JetBrains Mono, monospace");
   });
+  const paint = (e) => { const [x, y] = window.pixelAt(e, W, H), c = Math.floor(x / CELL), r = Math.floor((y - 20) / CELL), i = r * COLS + c; if (c < 0 || r < 0 || c >= COLS || r >= ROWS || i === START || i === GOAL) return; if (!drag.current) drag.current = { to: !walls[i] }; if (walls[i] !== drag.current.to) { setRunning(false); setFlips((f) => (f.includes(i) ? f.filter((v) => v !== i) : [...f, i])); } };
 
-  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
+  const stage = <canvas ref={canvasRef} onPointerDown={(e) => { drag.current = null; paint(e); }} onPointerMove={(e) => { if (drag.current && e.buttons) paint(e); }} onPointerUp={() => { drag.current = null; }} style={{ maxWidth: "100%", borderRadius: 4, cursor: "crosshair" }} />;
+  const clear = () => { setRunning(false); setFlips([]); };
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// ALGORITHM" tone="violet" value={algo} onChange={(v) => { setAlgo(v); setStep(0); }}
-        options={[{ value: "bfs", label: "BFS" }, { value: "dfs", label: "DFS" }, { value: "astar", label: "A*" }]}
-        help="Which search to animate. BFS and A* return shortest paths here; DFS returns whatever it stumbles into first. Switch between them on the same maze and compare the explored region and the node counts below." />
-      <Slider label="// WALL DENSITY" min={0.1} max={0.4} step={0.02} value={density} onChange={setDensity}
-        help="Fraction of cells that are walls (mazes are regenerated until start can reach goal). Denser mazes force more exploration and widen the gap between A* and the uninformed searches." />
-      <Slider label="// SPEED (cells/sec)" min={5} max={120} step={5} value={speed} onChange={setSpeed}
-        help="Replay speed of the expansion. Slow it to watch BFS's ring, DFS's snaking dive, and A*'s beeline toward the goal." />
-      <DemoButton onClick={() => { if (done) setStep(0); setRunning(r => !r); }} primary>{running ? "PAUSE" : (done ? "REPLAY" : "SEARCH")}</DemoButton>
-      <DemoButton onClick={() => setStep(v => Math.min(total, v + 1))}>STEP</DemoButton>
-      <DemoButton onClick={build}>NEW MAZE</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="EXPANDED" value={res ? res.expanded : "—"} accent="#60a5fa" />
-        <StatReadout label="PATH LEN" value={res && res.path.length ? res.path.length - 1 : "—"} accent="#fbbf24" />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <DemoButton onClick={() => { if (!running && at >= last) setStep(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "SEARCH"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep(TOTAL); }}>TO THE END</DemoButton>
+        <DemoButton onClick={() => { clear(); setMap("random"); setSeed((v) => v + 7); }} tone="violet">NEW MAZE</DemoButton>
       </div>
-      <Legend items={[
-        { color: "#34d399", label: "start" },
-        { color: "#a855f7", label: "goal" },
-        { color: "#60a5fa", label: "expanded" },
-        { color: "#fbbf24", label: "path" },
-      ]} />
+      <SegmentedControl label="// METHOD" value={kind} onChange={(v) => { setKind(v); }} options={Object.entries(KINDS).map(([value, o]) => ({ value, label: o.label }))} />
+      <SegmentedControl label="// MAP" value={map} onChange={(v) => { clear(); setMap(v); }} options={Object.entries(MAPS).map(([value, o]) => ({ value, label: o.label }))} help="You can add and remove walls in the picture." />
+      <Slider label="// CELLS LOOKED AT" min={0} max={last} step={1} value={at} onChange={(v) => { setRunning(false); setStep(v); }} />
+      <Slider label="// TRUST IN THE GUESS (A*)" min={0} max={4} step={0.5} value={trust} onChange={setTrust} tone="violet" help="A* adds the steps so far and the guessed rest. At 0 it is like BFS. Above 1 it hurries, and the path may get longer." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="LOOKED AT, THIS METHOD" value={last} accent={BLUE} />
+        <StatReadout label="LOOKED AT, BFS" value={all.bfs.order.length} accent="#94a3b8" />
+        <StatReadout label="LENGTH OF ITS PATH" value={all[kind].found ? all[kind].path.length - 1 : "none"} accent={all[kind].path.length - 1 === best ? GREEN : "#f87171"} />
+        <StatReadout label="SHORTEST POSSIBLE" value={all.bfs.found ? best : "none"} accent={GREEN} />
+      </div>
+      <Legend items={[{ color: BLUE, label: "looked at" }, { color: AMBER, label: "waiting" }, { color: GREEN, label: "path" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        All three searches solve the same maze, but how they explore tells the story.
+        All four methods do the same: take a waiting cell, look at it, and put its neighbors on
+        the waiting list. They differ only in <b>which cell comes next</b>.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          <b>BFS</b> expands outward in even rings, so the first time it reaches the
-          goal it has used the fewest steps, a shortest path. But it explores almost
-          everything closer than the goal first.
+          <b>BFS</b> takes the cell nearest to the start. It spreads like water and always finds
+          a shortest path.
         </DemoLI>
         <DemoLI>
-          <b>DFS</b> commits to one direction and dives until it is stuck,
-          backtracking only when forced. Cheap on memory, but the path it returns is
-          usually far from shortest.
+          <b>DFS</b> takes the newest cell. It runs ahead until it gets stuck. It needs little
+          memory, but its path can be very long.
         </DemoLI>
         <DemoLI>
-          <b>A*</b> is the informed one. It orders the frontier by g + h, the steps
-          taken so far plus a Manhattan-distance guess of steps remaining.
+          <b>Greedy</b> takes the cell that seems nearest to the goal. Fast, but easy to fool.{" "}
+          <b>A*</b> adds the steps already made to this guess.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Because the heuristic points at the goal, A* drives a narrow corridor of
-        exploration straight toward it. Watch the EXPANDED bars: A* typically
-        explores a fraction of what BFS does while still returning an optimal path,
-        since h here never overestimates. Crank up wall density and the gap widens.
+        A* is sure to find a shortest path as long as its guess is <b>never too high</b>. Here
+        the guess is the distance without walls, and walls can only make it longer. Move the
+        trust above 1 and this promise is gone.
       </DemoP>
     </>
   );
@@ -222,12 +139,36 @@ function BFSDFSAStarDemo() {
   );
 
   return (
-    <DemoLayout title="BFS vs DFS vs A*"
-      subtitle="Three searches, one maze. Watch uninformed rings and dives against the heuristic beeline of A*, then compare nodes expanded and path optimality."
+    <DemoLayout
+      guide={GUIDE} title="BFS vs DFS vs A*"
+      subtitle="Four ways to look for a path through a maze"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Blue cells were looked at, darker ones earlier. Yellow cells are waiting.","S is the start, G the goal, and the green line is the path.","The bars on the right compare all four methods on this map."],
+  tries: [
+    { ask: "How does BFS search?",
+      set: { "// METHOD": "BFS", "// MAP": "Random walls" }, do: ["TO THE END"], after: 500, check: ["LOOKED AT, THIS METHOD > 150"],
+      see: "It spreads in all directions and looks into every corner before it reaches the goal.",
+      why: "It takes the cells in the order of their distance. So the first path it finds is a shortest one." },
+    { ask: "What does a guess change?",
+      set: { "// METHOD": "A*", "// MAP": "Random walls", "// TRUST IN THE GUESS (A*)": 1 }, do: ["TO THE END"], after: 500, check: ["LOOKED AT, THIS METHOD < 160", "LENGTH OF ITS PATH = 33"],
+      see: "Less than half of the cells, and a path of the same length.",
+      why: "Cells that lead away from the goal have a longer whole trip. They stay on the waiting list." },
+    { ask: "Why not run straight for the goal?",
+      set: { "// METHOD": "Greedy", "// MAP": "Dead end" }, do: ["TO THE END"], after: 500, check: ["LENGTH OF ITS PATH > 35", "SHORTEST POSSIBLE = 33"],
+      see: "It runs into the dead end and leaves it on the wrong side. The path has 41 steps instead of 33.",
+      why: "Greedy forgets how far it has already come. A* counts those steps and finds the shorter way out." },
+  ],
+  math: [String.raw`f(n) = g(n) + w \cdot h(n), \qquad h(n) \le h^*(n) \;\Rightarrow\; \text{shortest path for } w = 1`, "g is the number of steps so far, h the guess of the rest and h* the true rest. w = 0 is BFS here, and a very large w is greedy."],
+  trap: "Calling DFS a way to find short paths. It finds some path. Use it to visit everything, to find loops, or to sort tasks by their dependencies.",
+  say: "BFS uses a queue, DFS a stack, A* a priority queue. All take O(V + E) time on a grid, plus a logarithm for the priority queue. The memory for the waiting list is usually the limit.",
+};
 
 window.mountDemo(<BFSDFSAStarDemo />);
