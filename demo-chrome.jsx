@@ -373,7 +373,7 @@ window.__dmCheck = (check, stats) => {
     const row = stats.find((s) => __norm(s.slice(0, s.indexOf(": "))) === __norm(m[1]));
     if (!row) return { ok: false, why: "no readout " + m[1] };
     const text = row.slice(row.indexOf(": ") + 2), num = parseFloat((text.replace(/,/g, "").match(/-?\d*\.?\d+(e[-+]?\d+)?/i) || [])[0]), v = parseFloat(m[3]);
-    const ok = m[2] === "has" ? text.toLowerCase().includes(m[3].toLowerCase()) : m[2] === "<" ? num < v : m[2] === ">" ? num > v : m[2] === "<=" ? num <= v : m[2] === ">=" ? num >= v : num === v;
+    const ok = m[2] === "has" ? text.toLowerCase().includes(m[3].toLowerCase()) : m[2] === "<" ? num < v : m[2] === ">" ? num > v : m[2] === "<=" ? num <= v : m[2] === ">=" ? num >= v : isNaN(Number(m[3].replace(/[%x×,]/g, ""))) ? text.trim().toLowerCase() === m[3].trim().toLowerCase() : num === v;
     if (!ok) return { ok: false, why: c + " but it reads " + text };
   }
   return { ok: true };

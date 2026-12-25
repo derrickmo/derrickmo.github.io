@@ -10,120 +10,76 @@
 // tokens made salient) and compare a query token's last-layer attention to its
 // rollout — the rollout spreads credit to the true upstream sources.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle,
 } = window;
 
-const W = 540, H = 480, D = 8;
-const TOKENS = ["[CLS]", "the", "cat", "sat", "on", "mat", "."];
-const N = TOKENS.length;
-function randn() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-function softmax(a) { const m = Math.max(...a); const e = a.map(x => Math.exp(x - m)); const s = e.reduce((p, q) => p + q, 0); return e.map(x => x / s); }
-function matmul(A, B) { const r = A.length, c = B[0].length, k = B.length, out = Array.from({ length: r }, () => new Array(c).fill(0)); for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) { let s = 0; for (let t = 0; t < k; t++) s += A[i][t] * B[t][j]; out[i][j] = s; } return out; }
+const W = 720, H = 470;
+const TOKENS = ["[CLS]", "the", "cat", "sat", "on", "mat", "."], N = TOKENS.length, MAXL = 6;
+const matmul = (A, B) => A.map((r) => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
+const eye = () => TOKENS.map((_, i) => TOKENS.map((_, j) => +(i === j)));
+
+// Attention maps with one planted route: in three steps "cat" is copied to "sat", then to "on", then to [CLS].
+// All other words mostly look at themselves.
+// gain: how large the vector is that each word hands over. Attention weights do not show this number.
+function makeNet(seed, layers, uneven) {
+  const r = window.repeatableRandom(seed), A = [], G = [], ROUTE = [[0, 4], [4, 3], [3, 2]], hop = (l, i) => { const h = ROUTE[layers - 1 - l]; return h && h[0] === i ? h[1] : i; };
+  for (let l = 0; l < layers; l++) {
+    A.push(TOKENS.map((_, i) => { const e = TOKENS.map((_, j) => Math.exp(r() * 1.6 + (hop(l, i) === j ? 3.6 : 0))), z = e.reduce((a, b) => a + b, 0); return e.map((v) => v / z); }));
+    G.push(TOKENS.map(() => Math.exp((r() - 0.5) * 4.4 * uneven)));
+  }
+  return { A, G };
+}
+const mixIn = (A, w, g) => A.map((r, i) => r.map((v, j) => w * v * (g ? g[j] : 1) + (i === j ? 1 - w : 0)));
+const norm = (r) => { const s = r.reduce((a, b) => a + b, 0); return r.map((v) => v / s); };
+function corr(a, b) { const m = 1 / N; let x = 0, y = 0, z = 0; for (let i = 0; i < N; i++) { x += (a[i] - m) * (b[i] - m); y += (a[i] - m) ** 2; z += (b[i] - m) ** 2; } return x / Math.sqrt(y * z + 1e-12); }
 
 function AttentionRolloutDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
   const [layers, setLayers] = _useState(4);
   const [sel, setSel] = _useState(0);
-  const [res, setRes] = _useState(0.5);
-  const [, force] = _useState(0);
-  const dataRef = _useRef(null);
-
-  function gen() {
-    // token embeddings; make "cat" and "mat" salient (larger norm)
-    const X = TOKENS.map((t, i) => { const v = Array.from({ length: D }, () => randn()); const sc = (i === 2 || i === 5) ? 1.7 : 1; return v.map(x => x * sc); });
-    const Wq = [], Wk = [];
-    for (let l = 0; l < 6; l++) {
-      Wq.push(Array.from({ length: D }, () => Array.from({ length: D }, () => randn() * 0.5)));
-      Wk.push(Array.from({ length: D }, () => Array.from({ length: D }, () => randn() * 0.5)));
-    }
-    dataRef.current = { X, Wq, Wk };
-  }
-  if (!dataRef.current) gen();
-  function resample() { gen(); force(v => v + 1); }
-
-  const { X, Wq, Wk } = dataRef.current;
-  function attnLayer(l) {
-    const Q = matmul(X, Wq[l]), K = matmul(X, Wk[l]);
-    const A = [];
-    for (let i = 0; i < N; i++) { const sc = []; for (let j = 0; j < N; j++) { let d = 0; for (let t = 0; t < D; t++) d += Q[i][t] * K[j][t]; sc.push(d / Math.sqrt(D)); } A.push(softmax(sc)); }
-    return A;
-  }
-  const Alayers = Array.from({ length: layers }, (_, l) => attnLayer(l));
-  // rollout
-  let R = Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => i === j ? 1 : 0));
-  Alayers.forEach(A => {
-    const hat = A.map(row => { const m = row.map((v, j) => res * v + (1 - res) * (0 /*I added below*/)); return m; });
-    for (let i = 0; i < N; i++) hat[i][i] += (1 - res);
-    // row-normalize
-    for (let i = 0; i < N; i++) { const s = hat[i].reduce((p, q) => p + q, 0) || 1; for (let j = 0; j < N; j++) hat[i][j] /= s; }
-    R = matmul(hat, R);
-  });
-  const lastA = Alayers[layers - 1][sel];
-  const rollRow = R[sel];
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("ROLLOUT MATRIX R  ·  row = token's attribution back to input tokens", 20, 22);
-
-    // matrix heatmap
-    const ox = 90, oy = 40, cell = 30;
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
-    for (let j = 0; j < N; j++) { ctx.fillStyle = "#64748b"; ctx.save(); ctx.translate(ox + j * cell + cell / 2, oy - 6); ctx.rotate(-0.5); ctx.fillText(TOKENS[j], 0, 0); ctx.restore(); }
-    for (let i = 0; i < N; i++) { ctx.fillStyle = i === sel ? "#a855f7" : "#64748b"; ctx.textAlign = "right"; ctx.fillText(TOKENS[i], ox - 6, oy + i * cell + cell / 2 + 3); ctx.textAlign = "center"; }
-    let mx = 0; R.forEach(r => r.forEach(v => mx = Math.max(mx, v)));
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-      const t = R[i][j] / (mx || 1);
-      ctx.fillStyle = `rgba(168,85,247,${0.08 + 0.85 * t})`;
-      ctx.fillRect(ox + j * cell + 1, oy + i * cell + 1, cell - 2, cell - 2);
-      if (i === sel) { ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 1.5; ctx.strokeRect(ox + j * cell + 1, oy + i * cell + 1, cell - 2, cell - 2); }
-    }
-
-    // compare bars for selected token
-    const by = oy + N * cell + 30;
-    ctx.textAlign = "left"; ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("token \"" + TOKENS[sel] + "\":  last-layer attention (slate) vs rollout (violet)", 20, by - 4);
-    const bx = 30, bw = (W - 60) / N;
-    for (let j = 0; j < N; j++) {
-      const x = bx + j * bw;
-      const hL = lastA[j] * 70, hR = rollRow[j] * 70;
-      ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.fillRect(x + 4, by + 80 - hL, bw / 2 - 5, hL);
-      ctx.fillStyle = "rgba(168,85,247,0.85)"; ctx.fillRect(x + bw / 2 + 1, by + 80 - hR, bw / 2 - 5, hR);
-      ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono, monospace"; ctx.textAlign = "center"; ctx.fillText(TOKENS[j], x + bw / 2, by + 92); ctx.textAlign = "left";
-    }
-  }
+  const [w, setW] = _useState(0.8);
+  const [uneven, setUneven] = _useState(0);
+  const [seed, setSeed] = _useState(3);
+  const { hats, last, roll, truth } = _useMemo(() => {
+    const { A, G } = makeNet(seed, layers, uneven), hats = A.map((a) => mixIn(a, w)), R = hats.reduce((R, a) => matmul(a, R), eye()), Tr = A.reduce((R, a, l) => matmul(mixIn(a, w, G[l]), R), eye());
+    return { hats, last: A[layers - 1][sel], roll: norm(R[sel]), truth: norm(Tr[sel]) };
+  }, [seed, layers, uneven, w, sel]);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-  });
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (s, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "middle"; ctx.fillText(s, x, y); };
+    const x0 = 62, cw = (W - x0) / N, X = (j) => x0 + (j + 0.5) * cw, top = 34, bot = 268, Y = (l) => bot - (l / layers) * (bot - top);
+    write(`WHERE THE OUTPUT OF "${TOKENS[sel]}" COMES FROM. THICK LINES CARRY MORE`, 0, 7);
+    // follow the share backward through the layers
+    let flow = TOKENS.map((_, i) => +(i === sel)); const nodes = [flow];
+    for (let l = layers; l > 0; l--) { const h = hats[l - 1], next = new Array(N).fill(0); for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const f = flow[i] * h[i][j]; next[j] += f; if (f > 0.004) { ctx.strokeStyle = `rgba(168,85,247,${Math.min(1, 0.15 + f * 2.4)})`; ctx.lineWidth = Math.max(0.6, f * 22); ctx.beginPath(); ctx.moveTo(X(i), Y(l)); ctx.lineTo(X(j), Y(l - 1)); ctx.stroke(); } } flow = next; nodes.push(flow); }
+    nodes.forEach((f, k) => { const l = layers - k; write(l === 0 ? "input" : l === layers ? "output" : "layer " + l, 0, Y(l)); f.forEach((v, j) => { ctx.fillStyle = "#0a1022"; ctx.strokeStyle = v > 0.004 ? "#c084fc" : "rgba(148,163,184,0.3)"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(X(j), Y(l), 5 + 9 * Math.sqrt(v), 0, 7); ctx.fill(); ctx.fillStyle = `rgba(168,85,247,${Math.min(1, v * 1.6)})`; ctx.fill(); ctx.stroke(); }); });
+    // three answers to the same question
+    const y0 = 446, h = 128, mx = Math.max(...last, ...roll, ...truth); write("WHICH INPUT WORDS MATTER, ACCORDING TO THREE METHODS", 0, 298);
+    TOKENS.forEach((t, j) => { write(t, X(j), y0 + 12, "#e2e8f0", "12px JetBrains Mono, monospace", "center"); [[last, "#94a3b8"], [roll, "#a855f7"], [truth, "#34d399"]].forEach(([d, c], k) => { const v = d[j] / mx * h; ctx.fillStyle = c; ctx.fillRect(X(j) - 30 + k * 21, y0 - v, 18, v); if (d[j] > 0.03) write(Math.round(d[j] * 100), X(j) - 21 + k * 21, y0 - v - 7, c, undefined, "center"); }); });
+  }, [hats, last, roll, truth, sel]);
 
+  const topOf = (d) => TOKENS[d.indexOf(Math.max(...d))];
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// LAYERS" min={1} max={6} step={1} value={layers} onChange={setLayers} tone="violet"
-        help="How many attention layers to roll up. At 1 the rollout is just that layer's attention; add layers and attribution flows multiple hops, so a token's credit reaches input tokens it never attended to directly." />
-      <Slider label="// QUERY TOKEN" min={0} max={N - 1} step={1} value={sel} onChange={setSel}
-        help="Which token's attribution to inspect (the highlighted row). [CLS] is the usual choice, because its rollout row is the classic 'what did the pooled representation read from the input' explanation." />
-      <Slider label="// RESIDUAL WEIGHT" min={0.1} max={0.9} step={0.1} value={res} onChange={setRes}
-        help="The mix in Â = w·A + (1−w)·I. Residual connections carry a token's own value forward, so rollout adds identity before composing. More identity (lower w) keeps attribution near the diagonal; more attention (higher w) lets it travel." />
-      <DemoButton onClick={resample} primary>RESAMPLE</DemoButton>
+      <Slider label="// LAYERS" min={1} max={MAXL} step={1} value={layers} onChange={setLayers} tone="violet" help="How many attention layers the word passes through." />
+      <SegmentedControl label="// EXPLAIN THE OUTPUT OF" value={String(sel)} onChange={(v) => setSel(+v)} options={[0, 2, 4, 5].map((i) => ({ value: String(i), label: TOKENS[i] }))}
+        help="The word whose final vector is traced back. [CLS] is the one a classifier reads." />
+      <Slider label="// ATTENTION SHARE" min={0.1} max={0.9} step={0.1} value={w} onChange={setW}
+        help="How much of each layer's output comes from attention. The rest is the skip connection, which keeps the word itself." />
+      <Slider label="// UNEVEN VALUES" min={0} max={1} step={0.1} value={uneven} onChange={setUneven} tone="violet"
+        help="How much the size of the handed-over vectors varies. Attention weights do not show it, and rollout ignores it." />
+      <DemoButton onClick={() => setSeed((s) => s + 1)} primary>NEW WEIGHTS</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="QUERY" value={TOKENS[sel]} accent="#a855f7" />
-        <StatReadout label="LAYERS" value={layers} />
+        <StatReadout label="LAST LAYER POINTS TO" value={topOf(last)} accent="#94a3b8" />
+        <StatReadout label="ROLLOUT POINTS TO" value={topOf(roll)} accent="#c084fc" />
+        <StatReadout label="LAST LAYER AGREES WITH THE TRUTH" value={corr(last, truth).toFixed(2)} accent="#94a3b8" />
+        <StatReadout label="ROLLOUT AGREES WITH THE TRUTH" value={corr(roll, truth).toFixed(2)} accent="#c084fc" />
       </div>
-      <Legend items={[
-        { color: "#a855f7", label: "rollout attribution" },
-        { color: "#94a3b8", label: "last-layer attention" },
-      ]} />
+      <Legend items={[{ color: "#94a3b8", label: "last layer only" }, { color: "#a855f7", label: "rollout" }, { color: "#34d399", label: "true effect" }]} />
     </ControlGroup>
   );
   const explainer = (
@@ -133,24 +89,26 @@ function AttentionRolloutDemo() {
         one step back, not what it ultimately depends on in the input. By layer 4 the
         representation of a token is a blend of blends of blends. Attention rollout
         composes the layers, multiplying their attention matrices, to trace that flow
-        all the way back to the input tokens. The heatmap is the rolled-up matrix R,
-        and the highlighted row is the attribution of your query token.
+        all the way back to the input tokens. The upper picture shows this flow.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The bars compare raw last-layer attention (slate) with rollout (violet).
+          The gray bar is what you get from the <b>last layer</b> alone.
         </DemoLI>
         <DemoLI>
-          Rollout redistributes credit toward the genuinely influential tokens, here
-          the salient "cat" and "mat", often ones the last layer barely attended to.
+          The violet bar is <b>rollout</b>. It also counts the skip connections, which
+          carry every word past the attention.
         </DemoLI>
         <DemoLI>
-          The residual-weight knob matters because skip connections carry the value
-          of each token forward, and rollout models that by mixing in the identity
-          before composing, which is why attribution stays partly on the diagonal.
+          The green bar is the <b>true effect</b>. This little network is linear, so we
+          can calculate exactly how much each input word contributes.
         </DemoLI>
       </DemoUL>
-      <DemoP>Add layers and watch the credit spread further from that diagonal.</DemoP>
+      <DemoP>
+        Rollout is exact as long as all words hand over vectors of the same size. In real
+        models they do not, and there are also MLP layers in between. Then rollout is only
+        an estimate.
+      </DemoP>
     </>
   );
 
@@ -185,12 +143,36 @@ function AttentionRolloutDemo() {
   );
 
   return (
-    <DemoLayout title="Attention Rollout"
-      subtitle="One attention layer shows one hop; compose them to trace a token's attribution back to the input. Watch rollout spread credit beyond the last layer."
+    <DemoLayout
+      guide={GUIDE} title="Attention Rollout"
+      subtitle="The last layer points at one word, but the information came from somewhere else. Trace it back."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/transformers/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: follow the lines from the output down to the input. Thick lines carry more. Bottom: three answers to the question of which input words mattered. The green one is exact.",
+  tries: [
+    { ask: "The last layer looks at “on”. Is that the word that counts?",
+      set: { "// LAYERS": 4, "// EXPLAIN THE OUTPUT OF": "[CLS]", "// ATTENTION SHARE": 0.8, "// UNEVEN VALUES": 0 }, do: [], after: 300, check: ["LAST LAYER POINTS TO = on", "ROLLOUT POINTS TO = cat"],
+      see: "No, it is “cat”. Its content was handed on from word to word.",
+      why: "In the last layer the position “on” no longer contains just “on”. It has collected from “sat”, which had collected from “cat”." },
+    { ask: "Use a single layer.",
+      set: { "// LAYERS": 1, "// EXPLAIN THE OUTPUT OF": "[CLS]", "// ATTENTION SHARE": 0.8, "// UNEVEN VALUES": 0 }, do: [], after: 300, check: ["LAST LAYER POINTS TO = on", "ROLLOUT POINTS TO = on"],
+      see: "Now both agree.",
+      why: "With one layer there is no detour. The deeper the model, the less a single attention map tells you about the input." },
+    { ask: "Make the values uneven.",
+      set: { "// LAYERS": 4, "// EXPLAIN THE OUTPUT OF": "[CLS]", "// ATTENTION SHARE": 0.8, "// UNEVEN VALUES": 1 }, do: [], after: 300, check: ["ROLLOUT AGREES WITH THE TRUTH < 0.95"],
+      see: "Rollout stays the same, but the true effect changes. They no longer match.",
+      why: "What arrives is weight times value. A word with a small weight and a large value can matter most. Rollout looks at the weights only." },
+  ],
+  math: [String.raw`R=\hat A_L\cdots\hat A_2\,\hat A_1,\qquad \hat A_l=w A_l+(1-w)I`, "Multiply the attention maps of all layers. The identity I stands for the skip connection, which keeps each word where it is."],
+  trap: "Presenting attention maps to customers as an explanation. They show where the model looked, not why it decided. Check by removing the word and measuring the change.",
+  say: "Raw attention of one layer is not an explanation, because information has been mixed in the layers before. Rollout multiplies the maps including the skip connections. It is better, but ignores the size of the values and the MLPs. For a claim about cause I would use ablation, integrated gradients or activation patching.",
+};
 
 window.mountDemo(<AttentionRolloutDemo />);

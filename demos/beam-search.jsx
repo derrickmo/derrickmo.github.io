@@ -3,211 +3,106 @@
 // small vocab; we draw the search frontier as a tree, then compare what each
 // decoding rule keeps.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
 } = window;
 
-// A toy LM. Each "context" is the last token; the model returns a dist over
-// next tokens. Carefully crafted so beam search finds a high-prob sentence
-// that greedy misses.
-const VOCAB = ["the", "cat", "dog", "ran", "slept", "fast", "well", "."];
-const LM = {
-  // <s>: start
-  "<s>":  { the: 0.85, cat: 0.05, dog: 0.10 },
-  "the":  { cat: 0.55, dog: 0.40, ran: 0.02, slept: 0.03 },
-  "cat":  { ran: 0.45, slept: 0.50, ".": 0.05 },
-  "dog":  { ran: 0.65, slept: 0.25, ".": 0.10 },
-  "ran":  { fast: 0.70, well: 0.20, ".": 0.10 },
-  "slept": { well: 0.60, ".": 0.35, fast: 0.05 },
-  "fast": { ".": 0.95, well: 0.05 },
-  "well": { ".": 0.95, fast: 0.05 },
-  ".":    { ".": 1.0 }, // terminal
+const W = 720, H = 372;
+
+// Two toy language models. The next word depends only on the last one, so every sentence can be checked by hand.
+const MODELS = {
+  cat: {
+    "<s>": { the: 0.85, dog: 0.1, cat: 0.05 }, the: { cat: 0.55, dog: 0.4, slept: 0.03, ran: 0.02 }, cat: { slept: 0.5, ran: 0.45, ".": 0.05 }, dog: { ran: 0.65, slept: 0.25, ".": 0.1 },
+    ran: { fast: 0.7, well: 0.2, ".": 0.1 }, slept: { well: 0.6, ".": 0.35, fast: 0.05 }, fast: { ".": 0.95, well: 0.05 }, well: { ".": 0.95, fast: 0.05 },
+  },
+  short: {
+    "<s>": { yes: 0.52, I: 0.48 }, yes: { ".": 0.36, sure: 0.34, please: 0.3 }, sure: { ".": 0.5, please: 0.5 }, please: { ".": 1 }, I: { agree: 0.9, see: 0.1 }, see: { ".": 1 },
+    agree: { with: 0.7, ".": 0.3 }, with: { you: 0.9, that: 0.1 }, you: { fully: 0.6, ".": 0.4 }, that: { ".": 1 }, fully: { ".": 1 },
+  },
 };
+const MAXLEN = 7;
+const score = (b, alpha) => b.logp / Math.pow(Math.max(1, b.seq.length), alpha);
 
-function nextDist(last) { return LM[last] || { ".": 1 }; }
-
-function greedyDecode(maxLen = 8) {
-  let tok = "<s>"; const seq = []; let logp = 0;
-  for (let t = 0; t < maxLen; t++) {
-    const d = nextDist(tok);
-    let best = null, bp = -1;
-    for (const k of Object.keys(d)) if (d[k] > bp) { bp = d[k]; best = k; }
-    seq.push(best); logp += Math.log(bp); tok = best;
-    if (best === ".") break;
-  }
-  return { seq, logp };
-}
-
-function sample(d, T = 1) {
-  const keys = Object.keys(d);
-  const ps = keys.map(k => Math.pow(d[k], 1 / T));
-  const Z = ps.reduce((s, x) => s + x, 0);
-  const r = Math.random() * Z; let acc = 0;
-  for (let i = 0; i < keys.length; i++) { acc += ps[i]; if (r <= acc) return keys[i]; }
-  return keys[keys.length - 1];
-}
-function samplingDecode(T, maxLen = 8) {
-  let tok = "<s>"; const seq = []; let logp = 0;
-  for (let t = 0; t < maxLen; t++) {
-    const d = nextDist(tok);
-    const next = sample(d, T);
-    seq.push(next); logp += Math.log(d[next] || 1e-6); tok = next;
-    if (next === ".") break;
-  }
-  return { seq, logp };
-}
-
-// Beam search. Returns the final beams + a tree (node = beam at depth t).
-function beamDecode(K, maxLen = 8) {
-  let beams = [{ seq: [], tok: "<s>", logp: 0, done: false, parent: null }];
-  const layers = [beams.slice()];
-  for (let t = 0; t < maxLen; t++) {
+// Every round: extend all open beams by every possible word, sort, keep the best K.
+function beamDecode(LM, K, alpha) {
+  let beams = [{ seq: [], tok: "<s>", logp: 0, done: false, parent: null, kept: true }], scored = 0;
+  const rounds = [beams];
+  for (let t = 0; t < MAXLEN && !beams.every((b) => b.done); t++) {
     const cands = [];
     for (const b of beams) {
-      if (b.done) { cands.push(b); continue; }
-      const d = nextDist(b.tok);
-      for (const k of Object.keys(d)) {
-        cands.push({
-          seq: b.seq.concat(k),
-          tok: k,
-          logp: b.logp + Math.log(d[k]),
-          done: k === ".",
-          parent: b,
-        });
-      }
+      if (b.done) { cands.push({ ...b, parent: b, again: true }); continue; }
+      for (const [w, p] of Object.entries(LM[b.tok])) { scored++; cands.push({ seq: b.seq.concat(w), tok: w, logp: b.logp + Math.log(p), done: w === ".", parent: b, p }); }
     }
-    cands.sort((a, b) => b.logp - a.logp);
-    beams = cands.slice(0, K);
-    layers.push(beams.slice());
-    if (beams.every(b => b.done)) break;
+    cands.sort((a, b) => score(b, alpha) - score(a, alpha)); cands.forEach((c, i) => { c.kept = i < K; });
+    beams = cands.slice(0, K); rounds.push(cands);
   }
-  beams.sort((a, b) => b.logp - a.logp);
-  return { beams, layers };
+  return { best: beams[0], rounds, scored };
 }
+// every complete sentence, to know what the best possible answer is
+function bestOf(LM, alpha) { let best = null; const walk = (b) => { if (b.done) { if (!best || score(b, alpha) > score(best, alpha)) best = b; return; } if (b.seq.length >= MAXLEN) return; for (const [w, p] of Object.entries(LM[b.tok])) walk({ seq: b.seq.concat(w), tok: w, logp: b.logp + Math.log(p), done: w === "." }); }; walk({ seq: [], tok: "<s>", logp: 0 }); return best; }
+const say = (b) => b.seq.join(" ").replace(" .", ".");
 
 function BeamSearchDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [beamW, setBeamW] = _useState(3);
-  const [temp, setTemp] = _useState(1.0);
-  const [sampleSeed, setSampleSeed] = _useState(0);
-
-  const beam = beamDecode(beamW);
-  const greedy = greedyDecode();
-  // sampleSeed dep forces re-roll
-  // eslint-disable-next-line no-unused-vars
-  const _ = sampleSeed;
-  const sampled = samplingDecode(temp);
-
-  const W = 520, H = 460;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
-    // Build node positions: each layer is a column. Within a layer, beams stacked top→down.
-    const layers = beam.layers;
-    const padL = 32, padR = 62, padT = 32, padB = 32;
-    const cw = (W - padL - padR) / Math.max(1, layers.length - 1);
-    const rowMax = beamW;
-    const rh = (H - padT - padB) / Math.max(2, rowMax);
-
-    // Assign positions by walking layers
-    const posOf = new Map();
-    layers.forEach((bs, t) => {
-      bs.forEach((b, idx) => {
-        const y = padT + (idx + 0.5) * rh + (rowMax - bs.length) * rh / 2;
-        const x = padL + t * cw;
-        posOf.set(b, { x, y });
-      });
-    });
-
-    // Edges
-    layers.forEach((bs, t) => {
-      if (t === 0) return;
-      bs.forEach(b => {
-        if (!b.parent) return;
-        const p1 = posOf.get(b.parent), p2 = posOf.get(b);
-        if (!p1 || !p2) return;
-        ctx.strokeStyle = b.done ? "rgba(52,211,153,0.55)" : "rgba(96,165,250,0.35)";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-      });
-    });
-
-    // Highlight top beam path
-    const top = beam.beams[0];
-    if (top) {
-      let cur = top;
-      ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.4;
-      while (cur && cur.parent) {
-        const p1 = posOf.get(cur.parent), p2 = posOf.get(cur);
-        if (p1 && p2) { ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke(); }
-        cur = cur.parent;
-      }
-    }
-
-    // Nodes
-    layers.forEach((bs, t) => {
-      bs.forEach(b => {
-        const p = posOf.get(b);
-        if (!p) return;
-        ctx.fillStyle = b === top ? "#fbbf24" : b.done ? "#34d399" : "#0f172a";
-        ctx.strokeStyle = b === top ? "#fbbf24" : b.done ? "#34d399" : "#60a5fa";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#e2e8f0"; ctx.font = "9px JetBrains Mono, monospace";
-        ctx.fillText(b.tok || "<s>", p.x + 12, p.y + 3);
-        ctx.fillStyle = "#64748b"; ctx.font = "8px JetBrains Mono, monospace";
-        ctx.fillText("lp=" + b.logp.toFixed(2), p.x + 12, p.y + 14);
-      });
-    });
-  }
+  const [model, setModel] = _useState("cat");
+  const [K, setK] = _useState(2);
+  const [alpha, setAlpha] = _useState(0);
+  const [step, setStep] = _useState(null);          // null = finished, otherwise rounds shown
+  const LM = MODELS[model];
+  const { best, rounds, scored } = _useMemo(() => beamDecode(LM, K, alpha), [LM, K, alpha]);
+  const greedy = _useMemo(() => beamDecode(LM, 1, 0).best, [LM]), ideal = _useMemo(() => bestOf(LM, alpha), [LM, alpha]);
+  const n = step == null ? rounds.length - 1 : Math.min(step, rounds.length - 1), over = n === rounds.length - 1;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
-  }, [beamW, temp, sampleSeed]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const text = (s, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.fillText(s, x, y); };
+    const cols = rounds.length - 1, cw = W / cols, bw = Math.min(100, cw - 30), rh = 44, top = 26, SHOW = 8;
+    const pos = (t, i) => [(t - 1) * cw + (cw - bw) / 2, top + i * rh], win = new Set(); if (over) for (let b = best; b; b = b.parent) win.add(b);
+    for (let t = 1; t <= n; t++) {
+      text("WORD " + t, (t - 1) * cw + cw / 2, 11, "#94a3b8", undefined, "center");
+      rounds[t].slice(0, SHOW).forEach((b, i) => {
+        const [x, y] = pos(t, i), gold = win.has(b), col = gold ? "#fbbf24" : b.kept ? (b.done ? "#34d399" : "#60a5fa") : "#64748b";
+        const pi = t > 1 ? rounds[t - 1].indexOf(b.parent) : -1;
+        if (pi >= 0 && pi < SHOW) { const [px, py] = pos(t - 1, pi); ctx.strokeStyle = col; ctx.globalAlpha = b.kept ? 0.9 : 0.35; ctx.lineWidth = gold ? 2.6 : 1; ctx.beginPath(); ctx.moveTo(px + bw, py + 16); ctx.bezierCurveTo(px + bw + 16, py + 16, x - 16, y + 16, x, y + 16); ctx.stroke(); ctx.globalAlpha = 1; }
+        ctx.globalAlpha = b.kept ? 1 : 0.8; ctx.fillStyle = b.kept ? col + "26" : "rgba(15,23,42,0.6)"; ctx.strokeStyle = col; ctx.lineWidth = gold ? 2 : 1; ctx.beginPath(); ctx.roundRect(x, y, bw, 33, 5); ctx.fill(); ctx.stroke();
+        text(b.again ? (say(b).length > 13 ? "…" + say(b).slice(-11) : say(b)) : b.tok, x + 7, y + 14, b.kept ? "#f1f5f9" : "#94a3b8", (b.again ? "" : "600 ") + (b.again ? "10px" : "12px") + " JetBrains Mono, monospace");
+        if (!b.again) text(`${(b.p * 100).toFixed(0)}%`, x + bw - 6, y + 14, "#94a3b8", undefined, "right");
+        text(alpha ? "score " + score(b, alpha).toFixed(2) : "all: " + (Math.exp(b.logp) * 100).toFixed(1) + "%", x + 7, y + 27, col); ctx.globalAlpha = 1;
+      });
+      if (rounds[t].length > SHOW) text(`+${rounds[t].length - SHOW} more dropped`, (t - 1) * cw + cw / 2, top + SHOW * rh + 6, "#64748b", undefined, "center");
+    }
+  }, [rounds, best, n, over, alpha]);
 
-  const top = beam.beams[0];
+  const pct = (b) => (Math.exp(b.logp) * 100).toFixed(1) + "%";
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// BEAM WIDTH (K)" min={1} max={5} step={1} value={beamW} onChange={setBeamW}
-        help="How many partial sequences survive each step. K=1 = greedy; bigger K explores more but multiplies compute. Diminishing returns past ~5 on most LMs." />
-      <Slider label="// SAMPLE TEMP (T)" min={0.4} max={2.0} step={0.05} value={temp} onChange={setTemp} tone="violet"
-        help="Temperature for the sampling decoder (rightmost output). T<1 sharpens the distribution (close to greedy); T>1 flattens it (more variety, more risk of nonsense)." />
-      <DemoButton onClick={() => setSampleSeed(s => s + 1)} primary>RE-SAMPLE</DemoButton>
+      <SegmentedControl label="// MODEL" value={model} onChange={(v) => { setModel(v); setStep(null); }} options={[{ value: "cat", label: "Cat and dog" }, { value: "short", label: "Short or long answer" }]} />
+      <Slider label="// BEAM WIDTH" min={1} max={5} step={1} value={K} onChange={(v) => { setK(v); setStep(null); }}
+        help="How many unfinished sentences are kept after each word. 1 is the same as greedy." />
+      <Slider label="// LENGTH NORMALIZATION" min={0} max={1.2} step={0.1} value={alpha} onChange={(v) => { setAlpha(v); setStep(null); }} tone="violet"
+        help="Divide the log-probability by length to this power. 0 switches it off, and 0.6 to 1 is usual." />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => setStep((s) => (s == null || s >= rounds.length - 1 ? 1 : s + 1))} primary>NEXT WORD</DemoButton>
+        <DemoButton onClick={() => setStep(null)}>SHOW ALL</DemoButton>
+      </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="BEAM logp" value={top ? top.logp.toFixed(2) : "—"} accent="#fbbf24" />
-        <StatReadout label="GREEDY logp" value={greedy.logp.toFixed(2)} />
+        <StatReadout label="BEAM SEARCH SAYS" value={over ? say(best) : "..."} accent="#fbbf24" />
+        <StatReadout label="ITS PROBABILITY" value={over ? pct(best) : "..."} accent="#fbbf24" />
+        <StatReadout label="GREEDY SAYS" value={say(greedy)} />
+        <StatReadout label="GREEDY PROBABILITY" value={pct(greedy)} />
+        <StatReadout label="FOUND THE BEST SENTENCE" value={over ? (say(best) === say(ideal) ? "yes" : "no") : "..."} accent={say(best) === say(ideal) ? "#34d399" : "#f87171"} />
+        <StatReadout label="WORDS SCORED" value={scored} accent="#c084fc" />
       </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "ACTIVE" },
-        { color: "#34d399", label: "FINISHED" },
-        { color: "#fbbf24", label: "BEST BEAM" },
-      ]} />
-      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10 }}>GREEDY</div>
-        <div className="t-body" style={{ color: "#e2e8f0", fontSize: 13 }}>{greedy.seq.join(" ")}</div>
-        <div className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10 }}>BEAM (K={beamW})</div>
-        <div className="t-body" style={{ color: "#fbbf24", fontSize: 13 }}>{top ? top.seq.join(" ") : "—"}</div>
-        <div className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10 }}>SAMPLE (T={temp.toFixed(2)})</div>
-        <div className="t-body" style={{ color: "#c084fc", fontSize: 13 }}>{sampled.seq.join(" ")}</div>
-      </div>
+      <Legend items={[{ color: "#60a5fa", label: "kept" }, { color: "#475569", label: "dropped" }, { color: "#34d399", label: "finished" }, { color: "#fbbf24", label: "winner" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
         Each step, a language model gives you a probability distribution over the
-        next token. Two ways to walk that tree:
+        next word. Two ways to walk through that tree:
       </DemoP>
       <DemoUL>
         <DemoLI>
@@ -219,16 +114,14 @@ function BeamSearchDemo() {
           log-probability and expands all of them in parallel.
         </DemoLI>
         <DemoLI>
-          The yellow path is the surviving top beam, and green nodes are finished
-          sequences, the ones that ended with a full stop.
+          The yellow path is the winner. Gray boxes were scored and dropped.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Drop the beam width to 1 and beam search collapses into greedy. Crank the
-        sampling temperature on the right and the sampled sequence drifts from "the
-        cat slept well" toward unlikelier sentences. That is how creativity gets
-        injected without retraining the model. Beam search is deterministic;
-        sampling is the source of variety in generative LMs.
+        With a beam width of 1 both are the same. A wider beam costs more time and finds
+        sentences with a higher probability, but that is not always what you want. The
+        probability of a sentence is a product, so it shrinks with every word and{" "}
+        <b>short answers win</b>. Dividing by the length corrects this.
       </DemoP>
     </>
   );
@@ -264,12 +157,36 @@ function BeamSearchDemo() {
   );
 
   return (
-    <DemoLayout title="Beam Search Tree"
-      subtitle="Greedy against beam against sampling on a toy language model. See the search frontier expand and prune step by step."
+    <DemoLayout
+      guide={GUIDE} title="Beam Search Tree"
+      subtitle="Keep the second-best idea alive for a while. It may turn out to be the best sentence."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/advanced-nlp/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each column is one more word. A box shows the word, its probability after the previous word, and below that the probability of the whole sentence so far. Gray boxes were scored and dropped.",
+  tries: [
+    { ask: "Beam width 1 always takes the best next word. Is the result the best sentence?",
+      set: { "// MODEL": "Cat and dog", "// BEAM WIDTH": 1, "// LENGTH NORMALIZATION": 0 }, do: [], after: 300, check: ["ITS PROBABILITY < 14%", "FOUND THE BEST SENTENCE = no"],
+      see: "No. “The cat slept well” has 13.3%, and there is a better sentence.",
+      why: "“Cat” looked better than “dog” at first. Greedy search can never go back on an early choice." },
+    { ask: "Keep two candidates instead of one.",
+      set: { "// MODEL": "Cat and dog", "// BEAM WIDTH": 2, "// LENGTH NORMALIZATION": 0 }, do: [], after: 300, check: ["ITS PROBABILITY > 14%", "FOUND THE BEST SENTENCE = yes"],
+      see: "“The dog ran fast” wins with 14.7%.",
+      why: "The dog stays in the race as runner-up and catches up later. That costs less than twice the work." },
+    { ask: "Other model, beam width 4. Does a wider beam give the better answer?",
+      set: { "// MODEL": "Short or long answer", "// BEAM WIDTH": 4, "// LENGTH NORMALIZATION": 0 }, do: [], after: 300, check: ["BEAM SEARCH SAYS = yes."],
+      see: "It only says “yes.” Now set the length normalization to 0.8: “I agree with you fully.”",
+      why: "Every word multiplies by a number below 1, so short sentences have an advantage. Dividing by the length makes the comparison fair." },
+  ],
+  math: [String.raw`\text{score}(y)=\frac{1}{|y|^{\alpha}}\sum_t\log p(y_t\mid y_{<t})`, "Add up the log-probabilities and divide by the length to the power α. Without that division, short sentences win."],
+  trap: "Using a wide beam for open-ended text. The most probable text is dull and tends to repeat itself. For chat and stories, sample instead.",
+  say: "Beam search keeps the k best partial sequences by total log-probability. I use it when there is one right output, such as translation or speech recognition, with k around 4 and length normalization. For open generation I sample. The cost grows with k, because every beam needs its own forward pass and its own KV cache.",
+};
 
 window.mountDemo(<BeamSearchDemo />);

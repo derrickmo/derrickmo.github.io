@@ -14,190 +14,66 @@
 //   - right: a heatmap of attention(m, n) over all (m,n) pairs to confirm
 //     the diagonal-banded structure RoPE produces.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
 } = window;
 
-const W = 540, H = 460;
-const SEQ = 20;       // visible sequence length
-
-// Base frequency for the position-rotation schedule. The real RoPE uses 10000.
-function theta(m, i, base) {
-  // i is the rotation-band index in [0, d/2)
-  return m * Math.pow(base, -2 * i / Math.max(1, 8));
-}
-
-function rotate2(vx, vy, ang) {
-  const c = Math.cos(ang), s = Math.sin(ang);
-  return [c * vx - s * vy, s * vx + c * vy];
-}
-
-function ropeScore(q, k, mq, mk, base, dPairs) {
-  // Sum the dot products of the rotated q and k across all rotation bands.
-  // q and k each get rotated by theta(m, i, base) in pair i.
-  let s = 0;
-  for (let i = 0; i < dPairs; i++) {
-    const [qx, qy] = rotate2(q[2 * i], q[2 * i + 1], theta(mq, i, base));
-    const [kx, ky] = rotate2(k[2 * i], k[2 * i + 1], theta(mk, i, base));
-    s += qx * kx + qy * ky;
-  }
-  return s / Math.sqrt(2 * dPairs);
-}
+const W = 720, H = 440, MAXP = 256, BANDS = 8;
+// Each band is a pair of numbers that is turned by position × speed. Band 0 is the fastest.
+const speed = (i, base) => Math.pow(base, -i / BANDS);
+// Two vectors that match perfectly when they stand at the same place. Their score depends on the distance only.
+const rate = (delta, base, squeeze) => { let s = 0; for (let i = 0; i < BANDS; i++) s += Math.cos(delta * squeeze * speed(i, base)); return s / BANDS; };
 
 function RopeDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [mq, setMq] = _useState(8);
-  const [base, setBase] = _useState(10000);
-  const [dPairs, setDPairs] = _useState(4);
-  const [band, setBand] = _useState(0);
-
-  // Random fixed Q, K vectors of dim 2*dPairs (max 8).
-  const Q = _useRef([0.7, 0.4, 0.3, -0.5, 0.6, 0.2, -0.4, 0.5]).current;
-  const K = _useRef([0.6, 0.5, 0.4, -0.4, 0.3, 0.6, -0.5, 0.3]).current;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
-    // ── Left: 2-D rotation panel for the selected band ──
-    const lx0 = 14, ly0 = 14, lW = 170, lH = 170;
-    const cx = lx0 + lW / 2, cy = ly0 + lH / 2;
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.lineWidth = 1;
-    ctx.strokeRect(lx0, ly0, lW, lH);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("BAND " + band + " (2D)", lx0, ly0 - 4);
-    // axes
-    ctx.strokeStyle = "rgba(96,165,250,0.22)";
-    ctx.beginPath(); ctx.moveTo(lx0, cy); ctx.lineTo(lx0 + lW, cy); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx, ly0); ctx.lineTo(cx, ly0 + lH); ctx.stroke();
-
-    const scale = 55;
-    // K rotated at every position (faint trail)
-    for (let m = 0; m < SEQ; m++) {
-      const [kx, ky] = rotate2(K[2 * band], K[2 * band + 1], theta(m, band, base));
-      const isQpos = m === mq;
-      ctx.strokeStyle = isQpos ? "#fbbf24" : "rgba(192,132,252,0.25)";
-      ctx.lineWidth = isQpos ? 2 : 1;
-      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + kx * scale, cy - ky * scale); ctx.stroke();
-    }
-    // Q rotated at mq
-    const [qx, qy] = rotate2(Q[2 * band], Q[2 * band + 1], theta(mq, band, base));
-    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + qx * scale, cy - qy * scale); ctx.stroke();
-    ctx.fillStyle = "#60a5fa"; ctx.beginPath(); ctx.arc(cx + qx * scale, cy - qy * scale, 4, 0, Math.PI * 2); ctx.fill();
-
-    // ── Middle: attention score curve over k-positions ──
-    const mx0 = 200, my0 = 14, mW = 200, mH = 170;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("q · k vs key position", mx0, my0 - 4);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(mx0, my0, mW, mH);
-    // compute scores at each k position
-    const scores = [];
-    for (let n = 0; n < SEQ; n++) scores.push(ropeScore(Q, K, mq, n, base, dPairs));
-    const sMax = Math.max(...scores.map(Math.abs), 1e-9);
-    // zero line
-    ctx.strokeStyle = "rgba(96,165,250,0.22)";
-    ctx.beginPath(); ctx.moveTo(mx0, my0 + mH / 2); ctx.lineTo(mx0 + mW, my0 + mH / 2); ctx.stroke();
-    // curve
-    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let n = 0; n < SEQ; n++) {
-      const x = mx0 + (n + 0.5) * (mW / SEQ);
-      const y = my0 + mH / 2 - (scores[n] / sMax) * (mH / 2 - 6);
-      if (n === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    // mq marker
-    {
-      const x = mx0 + (mq + 0.5) * (mW / SEQ);
-      ctx.strokeStyle = "rgba(96,165,250,0.6)"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(x, my0); ctx.lineTo(x, my0 + mH); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = "#60a5fa"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText("m_q=" + mq, x + 3, my0 + 10);
-    }
-
-    // ── Right: full attention(m, n) heatmap ──
-    const hx0 = 420, hy0 = 14, hW = 110, hH = 170;
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("attn(m,n)", hx0, hy0 - 4);
-    const cs = Math.min(hW, hH) / SEQ;
-    for (let m = 0; m < SEQ; m++) {
-      for (let n = 0; n < SEQ; n++) {
-        const s = ropeScore(Q, K, m, n, base, dPairs);
-        const mag = Math.min(1, Math.abs(s) / sMax);
-        ctx.fillStyle = s >= 0
-          ? `rgba(96,165,250,${0.08 + 0.82 * mag})`
-          : `rgba(192,132,252,${0.08 + 0.82 * mag})`;
-        ctx.fillRect(hx0 + n * cs, hy0 + m * cs, cs - 0.5, cs - 0.5);
-      }
-    }
-    ctx.strokeStyle = "rgba(96,165,250,0.25)";
-    ctx.strokeRect(hx0, hy0, SEQ * cs, SEQ * cs);
-
-    // ── Bottom: schedule of theta_i(m) for visible bands ──
-    const px0 = 14, py0 = 220, pW = W - 28, pH = 200;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillText("rotation angle theta_i(m) per band (low band = fast, high band = slow)", px0, py0 - 4);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(px0, py0, pW, pH);
-    // zero line
-    ctx.strokeStyle = "rgba(96,165,250,0.22)";
-    ctx.beginPath(); ctx.moveTo(px0, py0 + pH / 2); ctx.lineTo(px0 + pW, py0 + pH / 2); ctx.stroke();
-    const palette = ["#fbbf24", "#60a5fa", "#c084fc", "#34d399"];
-    for (let i = 0; i < dPairs; i++) {
-      ctx.strokeStyle = palette[i % palette.length];
-      ctx.lineWidth = 1.6; ctx.beginPath();
-      for (let m = 0; m < SEQ; m++) {
-        const ang = theta(m, i, base);
-        // wrap to [-pi, pi] for visibility
-        const wrapped = Math.atan2(Math.sin(ang), Math.cos(ang));
-        const x = px0 + (m + 0.5) * (pW / SEQ);
-        const y = py0 + pH / 2 - (wrapped / Math.PI) * (pH / 2 - 6);
-        if (m === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      // band legend
-      ctx.fillStyle = palette[i % palette.length];
-      ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText("band " + i, px0 + pW - 60, py0 + 14 + i * 12);
-    }
-  }
+  const [q, setQ] = _useState(20);
+  const [k, setK] = _useState(12);
+  const [exp, setExp] = _useState(4);
+  const [trained, setTrained] = _useState(64);
+  const [squeeze, setSqueeze] = _useState(false);
+  const base = Math.pow(10, exp), sq = squeeze ? trained / MAXP : 1, delta = q - k, now = rate(delta, base, sq);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
-  }, [mq, base, dPairs, band]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (s, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(s, x, y); };
+    write("FOUR OF THE EIGHT PAIRS OF NUMBERS. BLUE = QUERY, AMBER = KEY, EACH TURNED BY ITS POSITION", 0, 11);
+    [0, 2, 4, 6].forEach((i, c) => {
+      const cw = W / 4, cx = (c + 0.5) * cw, cy = 100, R = 62, w = speed(i, base) * sq, aq = q * w + 0.6, ak = k * w + 0.6, d = delta * w;
+      ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+      const wrap = Math.atan2(Math.sin(d), Math.cos(d)); ctx.fillStyle = "rgba(52,211,153,0.22)"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, 30, -ak, -(ak + wrap), wrap > 0); ctx.fill();
+      for (const [a, col] of [[ak, "#fbbf24"], [aq, "#60a5fa"]]) { const x = cx + Math.cos(a) * R, y = cy - Math.sin(a) * R; ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); }
+      write(`pair ${i + 1}: ${w > 0.01 ? "one turn per " + Math.round(2 * Math.PI / w) : "almost still"}`, cx, cy + R + 18, "#cbd5e1", undefined, "center"); write("match " + Math.cos(d).toFixed(2), cx, cy + R + 32, "#34d399", "10px JetBrains Mono, monospace", "center");
+    });
+    write("SCORE BETWEEN THE QUERY AND A KEY AT EVERY POSITION", 0, 222);
+    const a = window.drawAxes(ctx, [34, 234, W - 6, H - 30], { x: [0, MAXP], y: [-0.4, 1.05], xTicks: [0, 32, 64, 96, 128, 160, 192, 224, 256], yTicks: [0, 0.5, 1], yFmt: (v) => v.toFixed(1), xLabel: "position of the key" });
+    // distances that never occurred in training
+    const lim = trained / sq; ctx.fillStyle = "rgba(248,113,113,0.10)"; for (const [l, r] of [[0, q - lim], [q + lim, MAXP]]) if (r > l) { const x1 = a.sx(Math.max(0, l)), x2 = a.sx(Math.min(MAXP, r)); ctx.fillRect(x1, 234, x2 - x1, H - 264); if (x2 - x1 > 120) write("distance never seen in training", (x1 + x2) / 2, 246, "#fca5a5", undefined, "center"); }
+    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); for (let p = 0; p <= MAXP; p += 0.5) ctx.lineTo(a.sx(p), a.sy(rate(q - p, base, sq))); ctx.stroke();
+    for (const [p, col, s] of [[q, "#60a5fa", "query"], [k, "#fbbf24", "key"]]) { const y = a.sy(p === q && s === "query" ? 1 : now); ctx.strokeStyle = col; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a.sx(p), 234); ctx.lineTo(a.sx(p), H - 30); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(a.sx(p), y, 5, 0, 7); ctx.fill(); }
+  }, [q, k, base, trained, sq]);
 
-  // Verify the relative-position property numerically: attn(mq, n) should
-  // equal attn(mq+1, n+1) up to floating point.
-  const probe = Math.abs(ropeScore(Q, K, mq, mq + 3, base, dPairs) - ropeScore(Q, K, 0, 3, base, dPairs));
-
+  const move = (n) => { const m = Math.max(-Math.min(q, k), Math.min(MAXP - Math.max(q, k), n)); setQ(q + m); setK(k + m); };
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// QUERY POSITION m_q" min={0} max={SEQ - 1} step={1} value={mq} onChange={setMq}
-        help="Position of the query token. Slide this and watch the attention curve translate. The SHAPE stays identical, only its peak moves. That visual identity is the relative-position invariance RoPE provides for free." />
-      <Slider label="// BASE freq" min={100} max={50000} step={100} value={base} onChange={setBase} tone="violet"
-        help="The 10000 in theta = m * 10000^(-2i/d). Larger base = slower-rotating high bands = longer position context before aliasing. Llama uses 10000 (or 500000+ for long-context fine-tunes)." />
-      <Slider label="// d (pair count)" min={1} max={4} step={1} value={dPairs} onChange={setDPairs}
-        help="Number of 2-D rotation bands used. Each band rotates at its own frequency; together they form a position fingerprint. Real models use 32-64+." />
-      <SegmentedControl label="// VIEW BAND" value={String(band)} onChange={(v) => setBand(parseInt(v))}
-        options={Array.from({ length: dPairs }, (_, i) => ({ value: String(i), label: `${i}` }))} tone="violet"
-        help="Which rotation band to draw in the 2-D panel on the left. Low bands rotate fast (high frequency), good for nearby tokens. High bands rotate slowly and encode coarse position." />
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="attn(m_q, m_q+3)" value={ropeScore(Q, K, mq, mq + 3, base, dPairs).toFixed(3)} />
-        <StatReadout label="| attn(m,m+3) − attn(0,3) |" value={probe.toFixed(4)} accent="#fbbf24" />
+      <Slider label="// QUERY AT POSITION" min={0} max={MAXP} step={1} value={q} onChange={setQ} help="Where the asking word stands in the text." />
+      <Slider label="// KEY AT POSITION" min={0} max={MAXP} step={1} value={k} onChange={setK} tone="violet" help="Where the other word stands." />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => move(50)} primary>MOVE BOTH BY 50</DemoButton>
+        <DemoButton onClick={() => move(-50)}>BACK BY 50</DemoButton>
       </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "Q vector" },
-        { color: "#fbbf24", label: "K at m_q" },
-        { color: "#c084fc", label: "K elsewhere" },
-      ]} />
+      <Slider label="// BASE, POWER OF TEN" min={2} max={6} step={0.5} value={exp} onChange={setExp} tone="violet"
+        help="A larger base makes the slow pairs even slower. 4 means 10,000, the original value. Models for long texts use up to a million." />
+      <Slider label="// TRAINED UP TO" min={32} max={256} step={32} value={trained} onChange={setTrained} help="The longest text in training. Larger distances have never been seen by the model." />
+      <Toggle label="// SQUEEZE POSITIONS" value={squeeze} onChange={setSqueeze} help="Position interpolation: shrink all positions so that 256 fits into the trained range." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="SCORE" value={now.toFixed(3)} accent="#34d399" />
+        <StatReadout label="DISTANCE" value={Math.abs(delta)} />
+        <StatReadout label="POSITIONS" value={q + " and " + k} accent="#fbbf24" />
+        <StatReadout label="SEEN IN TRAINING" value={Math.abs(delta) * sq <= trained ? "yes" : "no"} accent={Math.abs(delta) * sq <= trained ? "#34d399" : "#f87171"} />
+      </div>
+      <Legend items={[{ color: "#60a5fa", label: "query" }, { color: "#fbbf24", label: "key" }, { color: "#34d399", label: "score" }]} />
     </ControlGroup>
   );
   const explainer = (
@@ -211,18 +87,23 @@ function RopeDemo() {
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The magic property is in the right-hand readout: <i>attn(m, n)</i> depends
-          only on <i>(m − n)</i>, not on m and n individually.
+          When both words move by the same amount, both vectors turn by the same angle.
+          The score depends only on their <b>distance</b>.
         </DemoLI>
         <DemoLI>
-          Slide the query position <i>m_q</i> and the orange attention curve
-          translates and never changes shape.
+          Fast pairs tell neighbors apart. Slow pairs tell apart words that are far from
+          each other.
         </DemoLI>
         <DemoLI>
-          That is why RoPE generalizes beyond the training-time context length while
-          learned absolute embeddings do not.
+          Nothing has to be added to the word vectors and there is no table to learn.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        RoPE does not make a model work on longer texts by itself. Distances that never
+        occurred in training produce angles the model has never seen, and quality drops
+        sharply. Two remedies are common: <b>squeezing</b> the positions into the trained
+        range, and a larger <b>base</b>, both followed by some more training.
+      </DemoP>
     </>
   );
 
@@ -249,12 +130,36 @@ function RopeDemo() {
   );
 
   return (
-    <DemoLayout title="RoPE Explorer"
-      subtitle="Rotary position embeddings. See relative-position invariance fall out of pair-wise rotations."
+    <DemoLayout
+      guide={GUIDE} title="RoPE Explorer"
+      subtitle="Turn each vector by its position, and the score between two words depends only on their distance."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/transformers/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: pairs of numbers inside the query and the key, turned by their position. The left pair turns fast, the right one slowly. Below: how well the query matches a key at every position.",
+  tries: [
+    { ask: "Move both words by 100 positions. What happens to the score?",
+      set: { "// QUERY AT POSITION": 20, "// KEY AT POSITION": 12, "// BASE, POWER OF TEN": 4, "// SQUEEZE POSITIONS": false }, do: ["MOVE BOTH BY 50", 300, "MOVE BOTH BY 50"], after: 300, check: ["DISTANCE = 8", "POSITIONS has 120"],
+      see: "All arrows turn, but the angle between blue and amber stays the same, and so does the score.",
+      why: "The dot product of two vectors depends on the angle between them, and that depends only on the distance." },
+    { ask: "Put 208 positions between them. The model was trained up to 64.",
+      set: { "// QUERY AT POSITION": 220, "// KEY AT POSITION": 12, "// TRAINED UP TO": 64, "// SQUEEZE POSITIONS": false }, do: [], after: 300, check: ["SEEN IN TRAINING = no"],
+      see: "The key lies in the red zone.",
+      why: "The slow pairs take on angles that never occurred in training. RoPE can compute them, but the model never learned what they mean." },
+    { ask: "Squeeze the positions.",
+      set: { "// QUERY AT POSITION": 220, "// KEY AT POSITION": 12, "// TRAINED UP TO": 64, "// SQUEEZE POSITIONS": true }, do: [], after: 300, check: ["SEEN IN TRAINING = yes"],
+      see: "Everything fits into the known range. The curve gets wider, and close neighbors are harder to tell apart.",
+      why: "Position 256 is treated like 64. After a little more training this works well. Newer methods squeeze only the slow pairs, so that neighbors stay distinct." },
+  ],
+  math: [String.raw`(R_m q)\cdot(R_n k)=q\cdot R_{\,n-m}\,k,\qquad \theta_i=\text{base}^{-2i/d}`, "Turning q by m and k by n is the same as turning k by the distance n − m. Each pair i has its own speed θ."],
+  trap: "Rotating the values as well, or the embedding once at the start. RoPE is applied to queries and keys only, in every layer.",
+  say: "RoPE rotates pairs of query and key dimensions by an angle proportional to the position. The dot product then depends on relative distance, without extra parameters. It does not extrapolate by itself. To extend the context I would interpolate positions or use YaRN and fine-tune, or train with a larger base from the start.",
+};
 
 window.mountDemo(<RopeDemo />);
