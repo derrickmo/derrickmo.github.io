@@ -12,187 +12,84 @@
 // The whole point: self-correction is bounded by the verifier. A great critic
 // makes reflection shine; a weak one wastes calls or ships the wrong thing.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const PAD = 44;
-const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const W = 720, H = 430, RUNS = 1500, GREEN = "#34d399", RED = "#f87171", AMBER = "#fbbf24";
+const gauss = (r) => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }, clamp = (v) => Math.max(0.02, Math.min(0.99, v));
+// Draft, then: the critic says pass or revise. Good advice closes part of the gap, bad advice shakes the answer.
+function runOnce(r, { judge, advice, need, most }) {
+  let q = clamp(0.55 + 0.14 * gauss(r)); const log = [];
+  for (let k = 0; ; k++) { const pass = (r() < judge) === (q >= need); log.push([q, pass]); if (pass || k === most) return { log, q, good: q >= need, out: !pass, calls: 1 + 2 * k + (k < most || pass ? 1 : 0) }; q = clamp(r() < advice ? q + 0.4 * (1 - q) + 0.03 * gauss(r) : q - 0.04 + 0.08 * gauss(r)); }
+}
 
 function ReflectionDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
-  const [info, setInfo] = _useState(0.6);     // critic informativeness -> convergence speed
-  const [acc, setAcc] = _useState(0.85);      // critic accuracy -> false pass/fail rate
-  const [thresh, setThresh] = _useState(0.75); // quality bar
-  const [budget, setBudget] = _useState(6);    // max revisions
+  const [judge, setJudge] = _useState(0.85);
+  const [advice, setAdvice] = _useState(0.6);
+  const [need, setNeed] = _useState(0.7);
+  const [most, setMost] = _useState(4);
+  const [seed, setSeed] = _useState(3);
+  const [shown, setShown] = _useState(99);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
+  const set = { judge, advice, need, most }, one = runOnce(window.repeatableRandom(seed), set), end = Math.min(shown, one.log.length), done = end === one.log.length;
+  const all = _useMemo(() => Array.from({ length: 11 }, (_, m) => { const r = window.repeatableRandom(500), c = { good: 0, bad: 0, outGood: 0, outBad: 0, calls: 0 }; for (let k = 0; k < RUNS; k++) { const v = runOnce(r, { ...set, most: m }); c[v.out ? (v.good ? "outGood" : "outBad") : v.good ? "good" : "bad"]++; c.calls += v.calls; } return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v / RUNS])); }), [judge, advice, need]), now = all[most], better = now.good + now.outGood, before = all[0].good + all[0].outGood;
 
-  const fresh = () => ({ attempts: [{ q: 0.3 + Math.random() * 0.15, verdict: null }], done: false, outcome: null, oColor: "#94a3b8" });
-  const st = _useRef(fresh());
-  function reset() { st.current = fresh(); force(x => x + 1); }
-
-  function step() {
-    const s = st.current; if (s.done) return;
-    const i = s.attempts.length - 1;
-    const a = s.attempts[i];
-    if (a.verdict === null) {
-      const trueBar = a.q >= thresh;
-      const verdict = Math.random() < acc ? trueBar : !trueBar;  // critic may be wrong
-      a.verdict = verdict ? "pass" : "fail";
-      if (verdict) {
-        s.done = true;
-        if (trueBar) { s.outcome = "✓ shipped: meets the bar"; s.oColor = "#34d399"; }
-        else { s.outcome = "⚠ shipped BELOW the bar: critic false-passed"; s.oColor = "#f87171"; }
-        return;
-      }
-    }
-    // failed -> revise (if budget remains)
-    if (s.attempts.length - 1 >= budget) {
-      s.done = true;
-      const last = s.attempts[s.attempts.length - 1].q;
-      if (last >= thresh) { s.outcome = "↯ budget spent: answer met the bar but the critic kept false-failing"; s.oColor = "#fbbf24"; }
-      else { s.outcome = "✗ gave up at budget: still below the bar"; s.oColor = "#f87171"; }
-      return;
-    }
-    const qn = clamp01(a.q + 0.55 * (1 - a.q) * info + (Math.random() - 0.5) * 0.06);
-    s.attempts.push({ q: qn, verdict: null });
-  }
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const s = st.current;
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("ANSWER QUALITY across revisions  ·  attempt → critique → revise", PAD, 28);
-
-    const pX = PAD, pY = 44, pW = W - 2 * PAD, pH = 240;
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(pX, pY, pW, pH);
-    const N = Math.max(budget, s.attempts.length - 1, 1);
-    const xOf = (i) => pX + (N === 0 ? 0.5 : i / N) * pW;
-    const yOf = (q) => pY + pH - q * (pH - 12) - 6;
-    // threshold line
-    ctx.strokeStyle = "rgba(52,211,153,0.4)"; ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.moveTo(pX, yOf(thresh)); ctx.lineTo(pX + pW, yOf(thresh)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(52,211,153,0.8)"; ctx.fillText("quality bar", pX + pW - 80, yOf(thresh) - 5);
-    // quality polyline
-    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath();
-    s.attempts.forEach((a, i) => { const x = xOf(i), y = yOf(a.q); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-    ctx.stroke();
-    // attempt dots + verdicts
-    s.attempts.forEach((a, i) => {
-      const x = xOf(i), y = yOf(a.q);
-      ctx.fillStyle = a.verdict === "pass" ? "#34d399" : a.verdict === "fail" ? "#f87171" : "#64748b";
-      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText("#" + i, x - 6, pY + pH + 14);
-    });
-    // y labels
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("100%", pX - 30, yOf(1) + 4); ctx.fillText("0%", pX - 20, yOf(0) + 4);
-
-    // critique log for the latest evaluated attempt
-    const lastEval = [...s.attempts].reverse().find(a => a.verdict !== null);
-    let cy = pY + pH + 44;
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText("CRITIC", PAD, cy);
-    if (lastEval) {
-      ctx.fillStyle = lastEval.verdict === "pass" ? "#34d399" : "#f87171";
-      ctx.fillText(lastEval.verdict === "pass" ? "verdict: PASS" : "verdict: REVISE", PAD + 60, cy);
-    }
-    cy += 22;
-    ctx.font = "600 30px Space Grotesk, sans-serif";
-    const cur = s.attempts[s.attempts.length - 1].q;
-    ctx.fillStyle = cur >= thresh ? "#34d399" : "#fbbf24";
-    ctx.fillText((cur * 100).toFixed(0) + "%", PAD, cy + 6);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText("current quality  ·  revision " + (s.attempts.length - 1) + " / " + budget, PAD + 88, cy + 2);
-    if (s.done && s.outcome) {
-      cy += 30; ctx.fillStyle = s.oColor; ctx.font = "12px JetBrains Mono, monospace";
-      ctx.fillText(s.outcome, PAD, cy);
-    }
-  }
-
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (shown < one.log.length) setShown(shown + 1); else setRunning(false); }, 700); return () => clearTimeout(t); }, [running, shown, one.log.length]);
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const pct = (v) => Math.round(v * 100) + "%";
+    const write = (t, x, y, col = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = col; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write("ONE ANSWER ON ITS WAY", 0, 11); const m = Math.max(4, most), a = window.drawAxes(ctx, [36, 24, W - 8, 188], { x: [-0.6, m + 0.4], y: [0, 1], xTicks: Array.from({ length: m + 1 }, (_, i) => i), xFmt: (v) => (v ? v : "draft"), yTicks: [0, 0.5, 1], yFmt: pct, xLabel: "revisions" }); ctx.fillStyle = "rgba(52,211,153,0.07)"; ctx.fillRect(36, 24, W - 44, a.sy(need) - 24); ctx.strokeStyle = GREEN; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(36, a.sy(need)); ctx.lineTo(W - 8, a.sy(need)); ctx.stroke(); ctx.setLineDash([]); write("good enough", W - 12, a.sy(need) - 5, GREEN, undefined, "right");
+    const L = one.log.slice(0, end); ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 2.4; ctx.beginPath(); L.forEach(([q], i) => ctx.lineTo(a.sx(i), a.sy(q))); ctx.stroke(); L.forEach(([q, pass], i) => { const x = a.sx(i), y = a.sy(q), wrong = pass !== (q >= need); ctx.fillStyle = pass ? GREEN : AMBER; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill(); if (wrong) { ctx.strokeStyle = RED; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.stroke(); } const low = y > 130; write(pass ? "critic: pass" : "critic: revise", x, low ? y - 16 : y + 23, wrong ? RED : "#cbd5e1", undefined, "center"); });
+    if (done) write(one.out ? (one.good ? "Out of rounds. The answer was good all along." : "Out of rounds. The answer is still not good.") : one.good ? "Delivered, and good." : "Delivered, but not good enough.", 44, 39, one.good ? GREEN : RED, "600 12px JetBrains Mono, monospace");
+    write("WHAT HAPPENS TO 1,500 ANSWERS, FOR EVERY LIMIT ON THE ROUNDS", 0, 226); const b = window.drawAxes(ctx, [36, 240, W - 8, H - 26], { x: [-0.5, 10.5], y: [0, 1], xTicks: Array.from({ length: 11 }, (_, i) => i), yTicks: [0, 0.5, 1], yFmt: pct, xLabel: "most revisions allowed" }), bw = (W - 44) / 11; all.forEach((v, k) => { let y = 0; for (const [key, col, al] of [["good", GREEN, 0.95], ["outGood", GREEN, 0.4], ["outBad", AMBER, 0.6], ["bad", RED, 0.9]]) { const y0 = b.sy(y), y1 = b.sy(y + v[key]); ctx.fillStyle = col; ctx.globalAlpha = al * (k === most ? 1 : 0.55); ctx.fillRect(b.sx(k) - bw * 0.38, y1, bw * 0.76, y0 - y1); y += v[key]; } ctx.globalAlpha = 1; if (k === most) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.strokeRect(b.sx(k) - bw * 0.38, b.sy(1), bw * 0.76, b.sy(0) - b.sy(1)); } });
   });
 
-  _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => {
-      if (now - lastRef.current >= 650) { lastRef.current = now; step(); if (st.current.done) setRunning(false); force(x => x + 1); }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, info, acc, thresh, budget]);
-
-  const s = st.current;
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CRITIC INFORMATIVENESS" min={0.05} max={0.95} step={0.05} value={info} onChange={setInfo} tone="violet"
-        help="How useful the feedback of the critic is, meaning how much each revision actually improves the answer. High = quality climbs fast toward the bar; low = revisions barely move it and the loop plateaus, spending calls for nothing." />
-      <Slider label="// CRITIC ACCURACY" min={0.5} max={1} step={0.05} value={acc} onChange={setAcc}
-        help="How often the critic's pass/fail verdict is correct. Below 1 it makes mistakes: false-passing a sub-bar answer (you ship garbage) or false-failing a good one (you loop and burn budget). Self-correction can't beat a bad verifier." />
-      <Slider label="// QUALITY BAR" min={0.4} max={0.95} step={0.05} value={thresh} onChange={setThresh}
-        help="The quality the answer must reach to be acceptable. A higher bar needs more revisions, and is more likely to exhaust the budget if the critic isn't informative enough to get there." />
-      <Slider label="// BUDGET (max revisions)" min={1} max={12} step={1} value={budget} onChange={setBudget}
-        help="How many revise cycles you'll pay for before giving up. Each one is another full model call, the cost side of the reflection tradeoff." />
-      <DemoButton onClick={() => { if (s.done) reset(); setRunning(r => !r); }} primary>{running ? "PAUSE" : (s.done ? "RUN AGAIN" : "RUN")}</DemoButton>
-      <DemoButton onClick={() => { step(); force(x => x + 1); }}>STEP</DemoButton>
-      <DemoButton onClick={reset}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="REVISION" value={(s.attempts.length - 1) + "/" + budget} />
-        <StatReadout label="QUALITY" value={(s.attempts[s.attempts.length - 1].q * 100).toFixed(0) + "%"} accent={s.attempts[s.attempts.length - 1].q >= thresh ? "#34d399" : "#fbbf24"} />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { if (running) { setRunning(false); return; } if (done) { setSeed((v) => v + 1); setShown(1); } setRunning(true); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); setShown(99); }} tone="violet">NEW ANSWER</DemoButton>
       </div>
-      <Legend items={[
-        { color: "#a855f7", label: "true quality" },
-        { color: "#34d399", label: "critic: pass" },
-        { color: "#f87171", label: "critic: revise" },
-      ]} />
+      <Slider label="// THE CRITIC JUDGES RIGHT" min={0.5} max={1} step={0.05} value={judge} onChange={setJudge} help="0.5 is a coin flip. 1 is a perfect test, for example code that either runs or not." />
+      <Slider label="// THE ADVICE IS USEFUL" min={0} max={1} step={0.05} value={advice} onChange={setAdvice} help="How often a revision really improves the answer. Otherwise it only changes it, sometimes for the worse." />
+      <Slider label="// QUALITY NEEDED" min={0.4} max={0.95} step={0.05} value={need} onChange={setNeed} tone="violet" help="From here on, an answer counts as good." />
+      <Slider label="// MOST REVISIONS" min={0} max={10} step={1} value={most} onChange={setMost} tone="violet" help="After this many rounds the current answer is used." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="GOOD WITHOUT THE LOOP" value={Math.round(before * 100) + "%"} accent="#94a3b8" />
+        <StatReadout label="GOOD WITH THE LOOP" value={Math.round(better * 100) + "%"} accent={GREEN} />
+        <StatReadout label="BAD, BUT PASSED" value={Math.round(now.bad * 100) + "%"} accent={RED} />
+        <StatReadout label="CALLS PER ANSWER" value={now.calls.toFixed(1)} accent="#c084fc" />
+      </div>
+      <Legend items={[{ color: GREEN, label: "good" }, { color: AMBER, label: "out of rounds, not good" }, { color: RED, label: "bad, but passed" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Reflection turns one shot into a loop. The agent drafts an answer, a critic
-        scores it and says what is wrong, the agent revises, and round on.
+        Instead of using the first draft, let a <b>critic</b> read it. The critic says pass or
+        revise, and gives advice. The writer improves the answer, and the critic reads again.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The violet line is the answer's true quality climbing across revisions.
+          The critic has two jobs: to <b>judge</b> whether the answer is good, and to{" "}
+          <b>help</b> improve it. Each can fail on its own.
         </DemoLI>
         <DemoLI>
-          The green dashed line is the bar it needs to clear.
+          A weak judge lets bad answers pass, or sends good ones back until the rounds are
+          used up.
         </DemoLI>
         <DemoLI>
-          Each dot is a critic verdict. Red "revise" keeps the loop going, green "pass"
-          ships it.
+          Weak advice costs calls without making the answer better.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        With an informative critic the quality curve bends up to the bar in a couple of
-        rounds. Then break the critic. Drop CRITIC INFORMATIVENESS and the curve
-        flattens below the bar, so the loop keeps revising, never improves, and you pay
-        for every call. Drop CRITIC ACCURACY and two new failure modes appear: a green
-        "pass" dot below the bar means it <i>false-passed</i> and shipped a bad answer,
-        while an answer clearly over the bar that keeps getting red dots is being{" "}
-        <i>false-failed</i> until the budget runs out. Self-correction is only ever as
-        good as the thing doing the correcting.
+        A model that checks its own work often misses its own mistakes, because it believes
+        the same wrong things twice. The loop is strongest when the critic knows something new:
+        a test that runs, a source to compare with, or another model.
       </DemoP>
     </>
   );
@@ -221,12 +118,36 @@ function ReflectionDemo() {
   );
 
   return (
-    <DemoLayout title="Self-Correction (Reflection)"
-      subtitle="Draft, critique, revise, repeat. Watch quality climb to the bar, then weaken the critic and see reflection stall, ship garbage, or burn the budget."
+    <DemoLayout
+      guide={GUIDE} title="Self-Correction (Reflection)"
+      subtitle="Write, criticize, improve, and know when to stop"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Top: one answer and its quality after each revision. The dots are the verdicts of the critic.","A red ring marks a wrong verdict.","Bottom: what happens to many answers. Green is good, red is bad but passed."],
+  tries: [
+    { ask: "How much does a decent critic help?",
+      set: { "// THE CRITIC JUDGES RIGHT": 0.85, "// THE ADVICE IS USEFUL": 0.6, "// MOST REVISIONS": 4, "// QUALITY NEEDED": 0.7 }, do: [], after: 400, check: ["GOOD WITH THE LOOP > 60", "GOOD WITHOUT THE LOOP < 25"],
+      see: "The share of good answers rises from 14% to about 70%. Every answer costs about five calls.",
+      why: "Most bad drafts are sent back, and most revisions improve them." },
+    { ask: "What if the critic only guesses?",
+      set: { "// THE CRITIC JUDGES RIGHT": 0.55, "// THE ADVICE IS USEFUL": 0.6, "// MOST REVISIONS": 4, "// QUALITY NEEDED": 0.7 }, do: [], after: 400, check: ["BAD, BUT PASSED > 45"],
+      see: "More than half of the answers are bad and pass anyway. More rounds do not help.",
+      why: "Nearly every second bad draft gets a pass at once. This happens when a model checks its own work and shares its own blind spots." },
+    { ask: "And with perfect tests?",
+      set: { "// THE CRITIC JUDGES RIGHT": 1, "// THE ADVICE IS USEFUL": 0.6, "// MOST REVISIONS": 8, "// QUALITY NEEDED": 0.7 }, do: [], after: 400, check: ["GOOD WITH THE LOOP > 90", "BAD, BUT PASSED = 0%"],
+      see: "Nothing bad gets through, and almost every answer becomes good in the end.",
+      why: "A test that really runs cannot be talked into a pass. Then the loop only needs enough rounds." },
+  ],
+  math: [String.raw`q_{k+1} = q_k + \alpha\,(1 - q_k) \;\text{ with useful advice}, \qquad \text{stop when the critic passes or } k = K`, "A useful revision closes a share α of the gap to a perfect answer. The number of rounds K limits the cost."],
+  trap: "Asking the same model “are you sure?” and calling it a check. It may even talk itself out of a right answer.",
+  say: "Self-Refine and Reflexion are the known names. The loop needs a signal from outside, such as tests, tools or sources. Always set a limit on the rounds and keep the best version, not the last one.",
+};
 
 window.mountDemo(<ReflectionDemo />);

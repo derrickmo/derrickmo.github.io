@@ -7,158 +7,94 @@
 // it falls back to the general model. Keyword matching stands in for the learned
 // classifier / function-calling a real router uses; the dispatch logic is the same.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, Slider, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, SegmentedControl, Slider, StatReadout, Legend, ControlGroup, Toggle, DemoButton, TextField,
 } = window;
 
-const W = 540, H = 480;
+const W = 720, H = 140;
 const TOOLS = [
-  { name: "CALC", color: "#60a5fa", kw: ["calculate", "percent", "%", "plus", "minus", "times", "multiply", "divide", "sum", "average", "compute", "square root"] },
-  { name: "WEATHER", color: "#34d399", kw: ["weather", "rain", "temperature", "forecast", "sunny", "snow", "tokyo", "cold", "hot", "umbrella"] },
-  { name: "CODE", color: "#a855f7", kw: ["run", "python", "code", "function", "script", "execute", "debug", "compile", "javascript"] },
-  { name: "CALENDAR", color: "#fbbf24", kw: ["schedule", "meeting", "calendar", "appointment", "remind", "book", "friday", "monday", "3pm", "tomorrow"] },
-  { name: "SEARCH", color: "#f472b6", kw: ["who", "when", "where", "latest", "news", "world cup", "capital", "wikipedia", "invented", "founded", "2019", "2023"] },
+  ["Calculator", "#60a5fa", "Does math.", "Calculator for numbers: percent of an amount, plus, minus, times, divided, sum, average, square root"],
+  ["Weather", "#34d399", "Gets the weather.", "Weather forecast for a city: rain, snow, sun, wind, temperature, cold, hot, umbrella, jacket"],
+  ["Code runner", "#c084fc", "Runs code.", "Runs code: execute a Python script, test a function, loop, find the bug or error in a program"],
+  ["Calendar", "#fbbf24", "Manages the calendar.", "Calendar: schedule or move a meeting, appointment, reminder, free time on Monday to Friday"],
+  ["Web search", "#f472b6", "Searches the web.", "Web search for facts and news: who, when, latest, won, president, price, founded, invented, world cup"],
 ];
-const QUERIES = [
-  { value: "math", q: "what is 17% of 240?" },
-  { value: "weather", q: "will it rain in Tokyo tomorrow?" },
-  { value: "code", q: "run this Python function for me" },
-  { value: "cal", q: "schedule a meeting Friday at 3pm" },
-  { value: "search", q: "who won the 2019 world cup?" },
-  { value: "chat", q: "tell me a fun thought about otters" },
-];
+// The second value is the right tool, -1 means: no tool, just answer.
+const ASK = [["What is 17 percent of 240?", 0], ["What is the average of 3, 8 and 13?", 0], ["Split a sum of 96 dollars by 4", 0], ["Will it rain in Tokyo today?", 1], ["Do I need a jacket in Oslo?", 1], ["Run this Python function for me", 2], ["Why does my loop never stop?", 2], ["Move my meeting to Friday", 3], ["Am I free on Monday?", 3], ["Who won the last world cup?", 4], ["Latest price of the new phone", 4], ["Tell me a joke about otters", -1], ["Thanks, that was a great help!", -1], ["I had a cold week and feel sad", -1], ["Write a poem about time", -1]];
+const SEARCH = { short: window.wordSearch(TOOLS.map((t) => t[2])), long: window.wordSearch(TOOLS.map((t) => t[3])) };
+const route = (q, how) => { const s = SEARCH[how](q), best = window.rankOf(s)[0]; return { s, best: s[best] > 0 ? best : -1, top: s[best] }; };
+function count(how, limit) { const c = { ok: 0, wrong: 0, missed: 0 }; for (const [q, a] of ASK) { const r = route(q, how), pick = r.top >= limit ? r.best : -1; if (pick === a) c.ok++; else if (pick === -1) c.missed++; else c.wrong++; } return c; }
 
 function AgentRouterDemo() {
-  const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [qid, setQid] = _useState("math");
-  const [thresh, setThresh] = _useState(0.35);
-  const [temp, setTemp] = _useState(0.6);
-  const [, force] = _useState(0);
-
-  const query = QUERIES.find(q => q.value === qid).q;
-  const ql = query.toLowerCase();
-  const raw = TOOLS.map(t => {
-    let s = t.kw.reduce((a, k) => a + (ql.includes(k) ? 1 : 0), 0);
-    if (t.name === "CALC" && /\d/.test(ql)) s += 1;
-    return s;
-  });
-  // softmax over scores (temperature)
-  const ex = raw.map(s => Math.exp(s / temp)), z = ex.reduce((a, b) => a + b, 0);
-  const probs = ex.map(e => e / z);
-  let best = 0; for (let i = 1; i < probs.length; i++) if (probs[i] > probs[best]) best = i;
-  const conf = probs[best];
-  const fallback = raw[best] === 0 || conf < thresh;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
-
-    // query box
-    ctx.fillStyle = "rgba(168,85,247,0.06)"; ctx.strokeStyle = "var(--border)";
-    ctx.fillRect(20, 36, W - 40, 40); ctx.strokeStyle = "rgba(168,85,247,0.4)"; ctx.lineWidth = 1; ctx.strokeRect(20, 36, W - 40, 40);
-    ctx.fillStyle = "#a855f7"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("INCOMING QUERY", 28, 52);
-    ctx.fillStyle = "#e2e8f0"; ctx.font = "14px JetBrains Mono, monospace"; ctx.fillText('"' + query + '"', 28, 70);
-
-    // router label
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ROUTER  ·  confidence per tool (softmax of keyword match)", 20, 108);
-
-    // tool cards
-    const n = TOOLS.length, cw = (W - 40) / n, cy = 120, ch = 120;
-    TOOLS.forEach((t, i) => {
-      const x = 20 + i * cw, chosen = !fallback && i === best;
-      ctx.fillStyle = chosen ? `${t.color}22` : "rgba(30,41,59,0.5)";
-      ctx.fillRect(x + 3, cy, cw - 6, ch);
-      ctx.strokeStyle = chosen ? t.color : "rgba(148,163,184,0.2)"; ctx.lineWidth = chosen ? 2.5 : 1;
-      ctx.strokeRect(x + 3, cy, cw - 6, ch);
-      // bar
-      const bh = probs[i] * (ch - 34);
-      ctx.fillStyle = t.color; ctx.globalAlpha = chosen ? 0.9 : 0.5;
-      ctx.fillRect(x + cw / 2 - 8, cy + ch - 26 - bh, 16, bh); ctx.globalAlpha = 1;
-      ctx.fillStyle = chosen ? "#e2e8f0" : "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "center";
-      ctx.fillText(t.name, x + cw / 2, cy + ch - 10);
-      ctx.fillText((probs[i] * 100).toFixed(0) + "%", x + cw / 2, cy + ch - 26 - bh - 4);
-      ctx.textAlign = "left";
-      // routing arrow from query to chosen
-      if (chosen) {
-        ctx.strokeStyle = t.color; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(x + cw / 2, 78); ctx.lineTo(x + cw / 2, cy - 2); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(x + cw / 2, cy - 2); ctx.lineTo(x + cw / 2 - 4, cy - 9); ctx.lineTo(x + cw / 2 + 4, cy - 9); ctx.fill();
-      }
-    });
-
-    // decision
-    const dy = cy + ch + 40;
-    ctx.textAlign = "left";
-    if (fallback) {
-      ctx.fillStyle = "#fbbf24"; ctx.font = "600 22px Space Grotesk, sans-serif"; ctx.fillText("→ FALLBACK: general model", 20, dy);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText(raw[best] === 0 ? "no tool keywords matched" : "top tool confidence " + (conf * 100).toFixed(0) + "% < threshold " + (thresh * 100).toFixed(0) + "%", 20, dy + 18);
-    } else {
-      ctx.fillStyle = TOOLS[best].color; ctx.font = "600 22px Space Grotesk, sans-serif"; ctx.fillText("→ ROUTE TO: " + TOOLS[best].name, 20, dy);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("confidence " + (conf * 100).toFixed(0) + "%  (≥ threshold " + (thresh * 100).toFixed(0) + "%)", 20, dy + 18);
-    }
-  }
+  const canvasRef = _useRef(null), mobile = window.useIsMobile ? window.useIsMobile() : false;
+  const [how, setHow] = _useState("long");
+  const [limit, setLimit] = _useState(0.1);
+  const [own, setOwn] = _useState("");
+  const rows = own.trim() ? [[own.trim(), null], ...ASK] : ASK, c = count(how, limit), curve = _useMemo(() => Array.from({ length: 61 }, (_, i) => count(how, i / 100)), [how]);
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); const write = (t, x, y, col = "#94a3b8") => { ctx.fillStyle = col; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText(t, x, y); }; write("OF 15 REQUESTS, FOR EVERY LIMIT", 0, 11); const a = window.drawAxes(ctx, [30, 24, W - 8, H - 28], { x: [0, 0.6], y: [0, 15], xTicks: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], yTicks: [0, 5, 10, 15], xLabel: "limit" }), step = (W - 38) / 60; curve.forEach((v, i) => { let y = 0; for (const [k, col] of [["ok", "#34d399"], ["missed", "#fbbf24"], ["wrong", "#f87171"]]) { ctx.fillStyle = col; ctx.globalAlpha = 0.6; const y0 = a.sy(y), y1 = a.sy(y + v[k]); ctx.fillRect(a.sx(i / 100) - (i ? step / 2 : 0), y1, i % 60 ? step + 0.5 : step / 2, y0 - y1); y += v[k]; } }); ctx.globalAlpha = 1; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a.sx(limit), 24); ctx.lineTo(a.sx(limit), H - 28); ctx.stroke();
   });
 
-  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
+  const mono = { fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.03em" }, cols = `minmax(0,1fr) repeat(5, ${mobile ? 30 : 58}px) ${mobile ? 52 : 96}px`;
+  const stage = (
+    <div style={{ width: "100%", display: "grid", gap: 10 }}>
+      <div style={{ display: "grid", gap: 3 }}>
+        {TOOLS.map((t, i) => <div key={i} style={{ fontSize: 11.5, lineHeight: 1.35, color: "var(--muted)" }}><b style={{ color: t[1] }}>{t[0]}</b> {how === "long" ? t[3].split(": ").slice(1).join(": ") || t[3] : t[2]}</div>)}
+      </div>
+      <div style={{ display: "grid", gap: 2 }}>
+        <div style={{ display: "grid", gridTemplateColumns: cols, gap: 3, ...mono, color: "var(--muted)" }}><span>REQUEST</span>{TOOLS.map((t, i) => <span key={i} style={{ textAlign: "center", color: t[1], overflow: "hidden", whiteSpace: "nowrap" }}>{mobile ? t[0].slice(0, 4) : ["Math", "Weather", "Code", "Calendar", "Web"][i]}</span>)}<span>GOES TO</span></div>
+        {rows.map(([q, a], k) => { const r = route(q, how), pick = r.top >= limit ? r.best : -1, good = a === null ? null : pick === a; return (
+          <div key={k} style={{ display: "grid", gridTemplateColumns: cols, gap: 3, alignItems: "center" }}>
+            <span style={{ fontSize: 12, lineHeight: 1.25, color: a === null ? "#fff" : undefined }}>{q}</span>
+            {r.s.map((v, i) => <span key={i} style={{ ...mono, height: 20, lineHeight: "20px", textAlign: "center", borderRadius: 3, color: v > 0 ? "#fff" : "#475569", background: `${TOOLS[i][1]}${Math.round(Math.min(1, v * 1.8) * 200 + 8).toString(16).padStart(2, "0")}`, outline: pick === i ? "2px solid #fff" : "none", outlineOffset: -2 }}>{v > 0 ? v.toFixed(2).slice(1) : ""}</span>)}
+            <span style={{ ...mono, color: good === null ? "#fff" : good ? "#34d399" : pick === -1 ? "#fbbf24" : "#f87171" }}>{pick < 0 ? "no tool" : TOOLS[pick][0]}{good === false ? " ✕" : ""}</span>
+          </div>
+        ); })}
+      </div>
+      <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />
+    </div>
+  );
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// QUERY" tone="violet" value={qid} onChange={setQid}
-        options={QUERIES.map(q => ({ value: q.value, label: q.value }))}
-        help="Pick an incoming request. Five are squarely in a tool's wheelhouse; 'chitchat' matches nothing, so the router should fall back to the general model rather than force a bad tool call." />
-      <Slider label="// CONFIDENCE THRESHOLD" min={0.2} max={0.7} step={0.05} value={thresh} onChange={setThresh}
-        help="The minimum top-tool confidence to actually call a tool. Raise it and borderline queries fall back to the general model (safer, fewer wrong tool calls); lower it and the router commits more eagerly (riskier). The precision/coverage dial of routing." />
-      <Slider label="// ROUTER SHARPNESS" min={0.3} max={1.5} step={0.1} value={temp} onChange={setTemp}
-        help="Softmax temperature over the tool scores. Sharper (low) = a decisive winner; softer (high) = spread-out confidence, so a clear match may dip below threshold and fall back." />
+      <SegmentedControl label="// DESCRIPTION OF THE TOOLS" value={how} onChange={setHow} options={[{ value: "short", label: "Short" }, { value: "long", label: "With examples" }]} help="The router compares each request with these texts. It knows nothing else about the tools." />
+      <Slider label="// LIMIT FOR USING A TOOL" min={0} max={0.6} step={0.01} value={limit} onChange={setLimit} help="If the best score is lower than this, no tool is called and the model simply answers." />
+      <TextField label="// YOUR OWN REQUEST" value={own} onChange={setOwn} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="ROUTE" value={fallback ? "FALLBACK" : TOOLS[best].name} accent={fallback ? "#fbbf24" : TOOLS[best].color} />
-        <StatReadout label="CONFIDENCE" value={(conf * 100).toFixed(0) + "%"} />
+        <StatReadout label="RIGHT CHOICES" value={c.ok + " of 15"} accent="#34d399" />
+        <StatReadout label="WRONG TOOL CALLED" value={c.wrong} accent={c.wrong ? "#f87171" : "#34d399"} />
+        <StatReadout label="TOOL NOT USED" value={c.missed} accent={c.missed ? "#fbbf24" : "#34d399"} />
       </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "tool confidence" },
-        { color: "#fbbf24", label: "fallback (no match)" },
-      ]} />
+      <Legend items={[{ color: "#34d399", label: "right" }, { color: "#fbbf24", label: "a tool was needed" }, { color: "#f87171", label: "wrong tool" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        An agent with many tools needs a dispatcher: given a request, which tool
-        should handle it, the calculator, web search, code runner, calendar or
-        weather? The router scores the query against the profile of each tool, turns
-        those scores into confidences with a softmax, and picks the top one. Switch
-        between the preset queries and watch the bars shift: a math question lights
-        up CALC, a Tokyo-rain question lights up WEATHER, and the chosen tool gets
-        the routing arrow.
-      </DemoP>
-      <DemoP>
-        The crucial part is knowing when <i>not</i> to route:
+        An agent with several tools has to decide for every request which one to use, or
+        whether to use <b>none</b>. Often the only thing it knows about a tool is a short
+        text that describes it.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          The "chitchat" query matches no tool, and the <b>CONFIDENCE THRESHOLD</b>{" "}
-          catches that. If the best confidence is too low, the router falls back to
-          the general model instead of forcing a wrong tool call.
+          The router scores how well the request fits each <b>description</b> and picks the
+          best one.
         </DemoLI>
         <DemoLI>
-          Raise the threshold and even decent matches fall back, which is cautious.
+          If even the best score is low, <b>no tool</b> fits. Then the model should just
+          answer.
         </DemoLI>
         <DemoLI>
-          Lower it and the router commits aggressively. That
-          precision-against-coverage tradeoff, plus a good fallback, is what
-          separates a useful router from one that confidently does the wrong thing.
+          A low limit calls tools for small talk. A high limit ignores tools that were
+          needed.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        The cheapest way to better routing is a better text: say what the tool is for, when to
+        use it, and give examples. This page compares words. A language model understands much
+        more, but it makes the same kind of mistakes when descriptions are vague or overlap.
+      </DemoP>
     </>
   );
 
@@ -194,12 +130,36 @@ function AgentRouterDemo() {
   );
 
   return (
-    <DemoLayout title="Agent Tool Router"
-      subtitle="Which tool handles this query? Score the request against each tool, route to the top one above a confidence threshold, and fall back to the model when nothing fits."
+    <DemoLayout
+      guide={GUIDE} title="Agent Tool Router"
+      subtitle="Which tool fits, and when is no tool the right choice?"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each row is one request. Colored cells show how well it fits each tool.","The white frame marks the tool that is called. The last column is green if this is right.","The chart counts the mistakes for every limit."],
+  tries: [
+    { ask: "Are short descriptions enough?",
+      set: { "// DESCRIPTION OF THE TOOLS": "Short", "// LIMIT FOR USING A TOOL": 0.1 }, do: [], after: 400, check: ["RIGHT CHOICES < 7 of 15", "TOOL NOT USED > 7"],
+      see: "Ten requests that need a tool do not get one.",
+      why: "The text “Does math” has nothing in common with “What is 17 percent of 240?”. The router cannot know that this belongs together." },
+    { ask: "What do examples change?",
+      set: { "// DESCRIPTION OF THE TOOLS": "With examples", "// LIMIT FOR USING A TOOL": 0.1 }, do: [], after: 400, check: ["RIGHT CHOICES > 12"],
+      see: "14 of 15 are right. Only the cold week is taken for a question about the weather.",
+      why: "The descriptions now contain the words that people really use. The model behind it is exactly the same." },
+    { ask: "Why not a stricter limit?",
+      set: { "// DESCRIPTION OF THE TOOLS": "With examples", "// LIMIT FOR USING A TOOL": 0.3 }, do: [], after: 400, check: ["WRONG TOOL CALLED = 0", "TOOL NOT USED > 4"],
+      see: "No wrong tool is called any more, but several good calls are lost.",
+      why: "Right calls with a low score fall below the limit too. Move the slider and compare the red and the yellow area in the chart." },
+  ],
+  math: [String.raw`t^* = \arg\max_t \operatorname{sim}(q, d_t), \qquad \text{call } t^* \text{ only if } \operatorname{sim}(q, d_{t^*}) \ge \tau`, "The request q is compared with the description d of each tool t. Below the limit τ, no tool is called."],
+  trap: "Adding more and more tools. Descriptions begin to overlap, the prompt gets longer, and the choice gets worse for all of them.",
+  say: "With function calling, the model itself is the router. With many tools, first search for the few that fit. Measure on a list of real requests, including those that need no tool.",
+};
 
 window.mountDemo(<AgentRouterDemo />);

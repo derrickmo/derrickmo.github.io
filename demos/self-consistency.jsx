@@ -12,209 +12,81 @@
 // P(majority vote is correct) vs the number of samples, estimated by Monte
 // Carlo, against the dashed single-sample baseline p.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, Toggle, TextField,
 } = window;
 
-const W = 540, H = 480;
-const CORRECT = 0;            // option A is the correct answer
-const LABELS = ["A", "B", "C", "D", "E", "F"];
-
-function drawSample(p, K, c) {
-  if (Math.random() < p) return CORRECT;
-  // error: with prob c go to the systematic-error magnet (option B), else uniform distractor
-  const magnet = 1 % K;
-  if (Math.random() < c) return magnet;
-  let d = 1 + ((Math.random() * (K - 1)) | 0);   // 1..K-1
-  return d;
-}
-function voteWinner(counts) {
-  const mx = Math.max(...counts);
-  const tied = [];
-  for (let i = 0; i < counts.length; i++) if (counts[i] === mx) tied.push(i);
-  return tied[(Math.random() * tied.length) | 0];
-}
-// Monte-Carlo P(majority correct) for each n = 1..N
-function accuracyCurve(N, p, K, c) {
-  const trials = 1000, out = [];
-  for (let n = 1; n <= N; n += 2) {
-    let wins = 0;
-    for (let t = 0; t < trials; t++) {
-      const counts = new Array(K).fill(0);
-      for (let i = 0; i < n; i++) counts[drawSample(p, K, c)]++;
-      if (voteWinner(counts) === CORRECT) wins++;
-    }
-    out.push({ n, acc: wins / trials });
-  }
-  return out;
-}
+const W = 720, H = 430, QS = 100, POOL = 800, NAMES = "ABCDEF", RED = "#f87171", GREEN = "#34d399";
+// Answer 0 is right. A tricky question lures the model to answer 1 in most of its samples.
+function makePool(p, K, tricky) { const r = window.repeatableRandom(11); return Array.from({ length: POOL }, () => { const bad = r() < tricky, pr = bad ? 0.2 : Math.max(0.02, Math.min(0.98, p + 0.12 * (r() - 0.5))), votes = Array.from({ length: 49 }, () => (r() < pr ? 0 : bad && r() < 0.85 ? 1 : 1 + ((r() * (K - 1)) | 0))); return { bad, votes }; }); }
+const tally = (v, n, K) => { const c = new Array(K).fill(0); for (let i = 0; i < n; i++) c[v[i]]++; return c; }, winner = (c, v) => { const m = Math.max(...c); return v.find((x) => c[x] === m); };   // a tie goes to the answer that came first
 
 function SelfConsistencyDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
   const [p, setP] = _useState(0.55);
-  const [N, setN] = _useState(25);
+  const [n, setN] = _useState(9);
   const [K, setK] = _useState(4);
-  const [c, setC] = _useState(0.1);
+  const [tricky, setTricky] = _useState(0.1);
+  const [pick, setPick] = _useState(0);
   const [running, setRunning] = _useState(false);
-  const [, force] = _useState(0);
-
-  const liveRef = _useRef([]);
-  const resample = () => { liveRef.current = Array.from({ length: N }, () => drawSample(p, K, c)); force(x => x + 1); };
-
-  // regenerate the live sample whenever the knobs change
-  _useEffect(() => { liveRef.current = Array.from({ length: N }, () => drawSample(p, K, c)); force(x => x + 1); /* eslint-disable-next-line */ }, [N, p, K, c]);
-
-  // accuracy curve (Monte Carlo) — recompute only on param change
-  const curve = React.useMemo(() => accuracyCurve(N, p, K, c), [N, p, K, c]);
-
-  const samples = liveRef.current;
-  const counts = new Array(K).fill(0); samples.forEach(s => counts[s]++);
-  const winner = samples.length ? voteWinner(counts) : 0;
-  const voteCorrect = winner === CORRECT;
-  const finalAcc = curve.length ? curve[curve.length - 1].acc : 0;
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
-
-    // ── chips: N sampled chains ──
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`${N} SAMPLED CHAINS  ·  green = correct answer (A), red = a wrong answer`, 20, 24);
-    const cols = 17, chip = 18, gap = 4, x0 = 20, y0 = 36;
-    samples.forEach((s, i) => {
-      const cx = x0 + (i % cols) * (chip + gap), cy = y0 + Math.floor(i / cols) * (chip + gap);
-      ctx.fillStyle = s === CORRECT ? "#34d399" : (s === 1 ? "#fb923c" : "#f87171");
-      ctx.fillRect(cx, cy, chip, chip);
-      ctx.fillStyle = "rgba(11,18,32,0.85)"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText(LABELS[s], cx + 5, cy + 13);
-    });
-
-    // ── vote tally ──
-    const tY = 178, tH = 92, tX = 20, tW = W - 40, slot = tW / K;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("VOTE TALLY  ·  majority wins", tX, tY - 6);
-    const maxC = Math.max(...counts, 1);
-    for (let i = 0; i < K; i++) {
-      const bx = tX + i * slot + slot * 0.18, bw = slot * 0.64;
-      const bh = (counts[i] / maxC) * (tH - 20);
-      ctx.fillStyle = i === CORRECT ? "rgba(52,211,153,0.85)" : (i === winner ? "rgba(96,165,250,0.85)" : "rgba(148,163,184,0.5)");
-      ctx.fillRect(bx, tY + tH - bh, bw, bh);
-      if (i === winner) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1.5; ctx.strokeRect(bx, tY + tH - bh, bw, bh); }
-      ctx.fillStyle = i === CORRECT ? "#34d399" : "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
-      ctx.fillText(LABELS[i] + (i === CORRECT ? " ✓" : ""), bx + bw / 2 - 6, tY + tH + 12);
-      ctx.fillText(String(counts[i]), bx + bw / 2 - 3, tY + tH - bh - 4);
-    }
-
-    // ── accuracy curve ──
-    const aY = 312, aH = H - aY - 16, aX = 20, aW = W - 40;
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("P(majority correct) vs number of samples  ·  dashed = single sample (p)", aX, aY - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(aX, aY, aW, aH);
-    const yOf = (v) => aY + aH - v * (aH - 10) - 5;
-    // baselines at p and 1.0
-    ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = "rgba(148,163,184,0.5)";
-    ctx.beginPath(); ctx.moveTo(aX, yOf(p)); ctx.lineTo(aX + aW, yOf(p)); ctx.stroke();
-    ctx.fillStyle = "rgba(148,163,184,0.7)"; ctx.fillText("p = " + p.toFixed(2), aX + 4, yOf(p) - 4);
-    ctx.strokeStyle = "rgba(52,211,153,0.3)";
-    ctx.beginPath(); ctx.moveTo(aX, yOf(1)); ctx.lineTo(aX + aW, yOf(1)); ctx.stroke();
-    ctx.setLineDash([]);
-    // curve
-    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2; ctx.beginPath();
-    curve.forEach((pt, i) => {
-      const x = aX + (curve.length === 1 ? 0.5 : i / (curve.length - 1)) * aW, y = yOf(pt.acc);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-    // marker at current N
-    const lastPt = curve[curve.length - 1];
-    if (lastPt) {
-      ctx.fillStyle = "#60a5fa";
-      ctx.beginPath(); ctx.arc(aX + aW, yOf(lastPt.acc), 3.5, 0, Math.PI * 2); ctx.fill();
-    }
-  }
+  const pool = _useMemo(() => makePool(p, K, tricky), [p, K, tricky]), win = (q, m) => winner(tally(q.votes, m, K), q.votes) === 0, curve = _useMemo(() => Array.from({ length: 25 }, (_, i) => pool.filter((q) => win(q, 2 * i + 1)).length / POOL), [pool, K]);
+  const q = pool[pick], c = tally(q.votes, n, K), w = winner(c, q.votes), single = curve[0], now = curve[(n - 1) / 2];
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, col = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = col; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    write(`QUESTION ${pick + 1}: ${n} SAMPLED ANSWER${n > 1 ? "S" : ""}${q.bad ? "  (A TRICKY ONE)" : ""}`, 0, 11); for (let i = 0; i < n; i++) { const x = (i % 25) * 15.4, y = 20 + ((i / 25) | 0) * 18; ctx.fillStyle = q.votes[i] ? (q.votes[i] === 1 ? RED : "rgba(248,113,113,0.5)") : GREEN; ctx.fillRect(x, y, 13, 15); write(NAMES[q.votes[i]], x + 6.5, y + 11, "#0b1020", "700 10px JetBrains Mono, monospace", "center"); }
+    write("THE VOTES", 412, 11); const bw = 296 / K; c.forEach((v, k) => { const x = 412 + k * bw, h = 74 * v / n, y = 112 - h; ctx.fillStyle = k ? RED : GREEN; ctx.globalAlpha = k === w ? 1 : 0.35; ctx.fillRect(x + 4, y, bw - 8, h); ctx.globalAlpha = 1; write(v, x + bw / 2, y - 5, "#e2e8f0", "600 11px JetBrains Mono, monospace", "center"); write(NAMES[k] + (k ? "" : " right"), x + bw / 2, 126, k ? "#94a3b8" : GREEN, undefined, "center"); }); write(w ? "The vote picks a wrong answer." : "The vote picks the right answer.", 0, 100, w ? RED : GREEN, "600 13px JetBrains Mono, monospace");
+    write("100 QUESTIONS. CLICK ONE. THE HEIGHT SHOWS ITS SHARE OF RIGHT SAMPLES", 0, 156); for (let i = 0; i < QS; i++) { const x = (i % 25) * 28.6, y = 166 + ((i / 25) | 0) * 24, u = pool[i], good = win(u, n), s = tally(u.votes, n, K)[0] / n; ctx.fillStyle = good ? "rgba(52,211,153,0.2)" : "rgba(248,113,113,0.2)"; ctx.fillRect(x, y, 25, 20); ctx.fillStyle = good ? GREEN : RED; ctx.fillRect(x, y + 20 - 20 * s, 25, 20 * s); if (i === pick) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(x, y, 25, 20); } }
+    write("RIGHT ANSWERS AGAINST THE NUMBER OF SAMPLES", 0, 284); const a = window.drawAxes(ctx, [36, 298, W - 8, H - 26], { x: [1, 49], y: [0, 1], xTicks: [1, 10, 20, 30, 40, 49], yTicks: [0, 0.25, 0.5, 0.75, 1], yFmt: (v) => Math.round(v * 100) + "%", xLabel: "samples" }), hline = (v, col, t, dy) => { ctx.strokeStyle = col; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(36, a.sy(v)); ctx.lineTo(W - 8, a.sy(v)); ctx.stroke(); ctx.setLineDash([]); write(t, W - 12, a.sy(v) + dy, col, undefined, "right"); }; hline(single, "#94a3b8", "one sample", 12); if (tricky > 0.02) hline(1 - tricky, "#fbbf24", "all but the tricky questions", -5);
+    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2.4; ctx.beginPath(); curve.forEach((v, i) => ctx.lineTo(a.sx(2 * i + 1), a.sy(v))); ctx.stroke(); ctx.fillStyle = "#60a5fa"; ctx.beginPath(); ctx.arc(a.sx(n), a.sy(now), 6, 0, 7); ctx.fill();
   });
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (n < 49) setN(n + 2); else setRunning(false); }, 260); return () => clearTimeout(t); }, [running, n]);
+  const click = (e) => { const [x, y] = window.pixelAt(e, W, H), i = Math.floor(x / 28.6) + 25 * Math.floor((y - 166) / 24); if (y > 166 && i >= 0 && i < QS) setPick(i); };
 
-  _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => {
-      if (now - lastRef.current >= 500) { lastRef.current = now; resample(); }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, N, p, K, c]);
-
-  const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
+  const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// SINGLE-SAMPLE ACC (p)" min={0.2} max={0.95} step={0.05} value={p} onChange={setP} tone="violet"
-        help="How often ONE chain-of-thought gets the answer right. Above ~1/K (better than guessing) majority voting amplifies it; the closer p is to just over 0.5 the more dramatic the lift from many samples." />
-      <Slider label="// SAMPLES (N)" min={1} max={49} step={2} value={N} onChange={setN}
-        help="How many independent chains you sample before voting. The curve shows accuracy climbing and then plateauing. There are sharply diminishing returns, and every extra sample costs another full generation." />
-      <Slider label="// ANSWER OPTIONS (K)" min={2} max={6} step={1} value={K} onChange={setK}
-        help="How many distinct answers are possible. More options spread the wrong votes thinner, so a correct plurality is easier to reach, so voting helps more on open-ended answers than on a coin-flip binary." />
-      <Slider label="// ERROR CORRELATION (c)" min={0} max={1} step={0.05} value={c} onChange={setC}
-        help="How much the wrong answers agree. At 0 errors scatter over all distractors and cancel out; near 1 every wrong chain makes the SAME mistake (orange), forming a fake consensus that voting locks in. The reason self-consistency can't fix a systematic bias." />
-      <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "AUTO-SAMPLE"}</DemoButton>
-      <DemoButton onClick={resample}>RESAMPLE</DemoButton>
+      <DemoButton onClick={() => { if (!running && n >= 49) setN(1); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "ADD SAMPLES"}</DemoButton>
+      <Slider label="// SAMPLES PER QUESTION" min={1} max={49} step={2} value={n} onChange={setN} help="How often the model solves the same question from scratch." />
+      <Slider label="// ONE SAMPLE IS RIGHT" min={0.2} max={0.95} step={0.05} value={p} onChange={setP} tone="violet" help="How often one answer is right, for an ordinary question." />
+      <Slider label="// TRICKY QUESTIONS" min={0} max={0.5} step={0.05} value={tricky} onChange={setTricky} tone="violet" help="Share of questions at which the model makes the same mistake nearly every time." />
+      <Slider label="// POSSIBLE ANSWERS" min={2} max={6} step={1} value={K} onChange={setK} help="With many possible answers, wrong samples rarely agree with each other." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="VOTE" value={voteCorrect ? "CORRECT" : "WRONG"} accent={voteCorrect ? "#34d399" : "#f87171"} />
-        <StatReadout label="WINNER" value={LABELS[winner]} />
+        <StatReadout label="RIGHT WITH ONE SAMPLE" value={Math.round(single * 100) + "%"} accent="#94a3b8" />
+        <StatReadout label="RIGHT WITH THE VOTE" value={Math.round(now * 100) + "%"} accent="#60a5fa" />
+        <StatReadout label="GAIN" value={(now >= single ? "+" : "−") + Math.abs(Math.round((now - single) * 100))} accent={now >= single ? GREEN : RED} />
+        <StatReadout label="COST" value={n + "×"} accent="#c084fc" />
       </div>
-      <StatReadout label={"P(correct) @ N=" + N} value={(finalAcc * 100).toFixed(1) + "%"} accent="#60a5fa" />
-      <Legend items={[
-        { color: "#34d399", label: "correct (A)" },
-        { color: "#fb923c", label: "systematic error" },
-        { color: "#f87171", label: "scattered error" },
-        { color: "#60a5fa", label: "vote winner" },
-      ]} />
+      <Legend items={[{ color: GREEN, label: "right" }, { color: RED, label: "wrong" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        One sampled chain-of-thought is right only a fraction p of the time. But if its
-        mistakes are scattered, giving different wrong answers on different samples,
-        then the single correct answer is the one thing the samples agree on, so a
-        majority vote concentrates on it.
+        Ask a model the same hard question several times, with some randomness, and you get
+        different ways of thinking and different answers. Take the answer that comes up{" "}
+        <b>most often</b>.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Each chip is one sampled chain, green for right and red or orange for wrong.
+          There is one way to be right and many ways to be wrong. Random mistakes{" "}
+          <b>scatter</b>, right answers pile up.
         </DemoLI>
         <DemoLI>
-          The bars tally their votes, and the blue curve is the probability the
-          majority is correct as you add samples.
+          The first few samples help most. After that the gain gets small, while the cost
+          keeps growing.
         </DemoLI>
         <DemoLI>
-          With p just above chance and low correlation, the curve rockets past the
-          dashed single-sample line toward 100%. That is the Condorcet jury effect, the
-          statistical engine behind self-consistency.
+          If the model makes the <b>same mistake</b> every time, the vote only makes it look
+          more certain.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Now drag ERROR CORRELATION up. The wrong answers pile onto one option in
-        orange, a confident false consensus forms, and the curve sags back down. Voting
-        averages away <i>random</i> error and is powerless against a <i>shared</i> bias,
-        which is exactly why self-consistency boosts arithmetic but does nothing about a
-        misconception every chain holds.
+        So the number of samples is not what matters most. What matters is that the samples
+        fail in <b>different</b> ways. For the tricky questions you need something from
+        outside, such as a calculator, a test or a better model.
       </DemoP>
     </>
   );
@@ -241,12 +113,36 @@ function SelfConsistencyDemo() {
   );
 
   return (
-    <DemoLayout title="Self-Consistency"
-      subtitle="Sample many chains of thought and majority-vote the answer. See why it lifts accuracy, and why correlated errors defeat it."
+    <DemoLayout
+      guide={GUIDE} title="Self-Consistency"
+      subtitle="Ask several times and let the answers vote"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["At the top are the samples for one question and their votes.","Each small box is one question. Green means that the vote is right.","The curve shows how the share of right answers grows with the number of samples."],
+  tries: [
+    { ask: "How much do nine samples help?",
+      set: { "// SAMPLES PER QUESTION": 9, "// TRICKY QUESTIONS": 0.1, "// ONE SAMPLE IS RIGHT": 0.55, "// POSSIBLE ANSWERS": 4 }, do: [], after: 400, check: ["GAIN > 15"],
+      see: "The share of right answers rises from about half to more than three quarters.",
+      why: "Right samples agree with each other. Wrong ones spread over three different answers." },
+    { ask: "Do more samples fix everything?",
+      set: { "// SAMPLES PER QUESTION": 49, "// TRICKY QUESTIONS": 0.4, "// ONE SAMPLE IS RIGHT": 0.55, "// POSSIBLE ANSWERS": 4 }, do: [], after: 400, check: ["RIGHT WITH THE VOTE < 68", "COST = 49×"],
+      see: "The curve stops at the yellow line. Click on a red box: most of its samples give the same wrong answer.",
+      why: "At tricky questions the model is wrong in the same way every time. 49 copies of one mistake are still a mistake." },
+    { ask: "Can the vote make it worse?",
+      set: { "// SAMPLES PER QUESTION": 49, "// TRICKY QUESTIONS": 0, "// ONE SAMPLE IS RIGHT": 0.4, "// POSSIBLE ANSWERS": 2 }, do: [], after: 400, check: ["RIGHT WITH THE VOTE < 25"],
+      see: "The vote is much worse than a single sample.",
+      why: "With two possible answers and 40% right samples, the wrong answer has the majority. Set the possible answers to six, and the vote is nearly always right." },
+  ],
+  math: [String.raw`\hat{a} = \arg\max_a \sum_{i=1}^{N} \mathbb{1}[a_i = a]`, "Count how often each answer a appears among the N samples and take the most common one. It wins if the right answer is the most likely one, even with less than half of the samples."],
+  trap: "Reading a clear vote as certainty. A shared mistake also gives a clear vote.",
+  say: "It needs a temperature above zero and answers that can be compared, such as numbers. The cost grows with N. If a check exists, like unit tests, choose the best sample with it instead of voting.",
+};
 
 window.mountDemo(<SelfConsistencyDemo />);

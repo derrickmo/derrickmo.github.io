@@ -490,7 +490,7 @@ window.tinyNet = function tinyNet(sizes, rand = Math.random, { leaky = false, sc
 const STOP_WORDS = new Set("a an and are as at be by do does for from how i if in into is it its my no not of on or so that the their them they this to was we what when why will with you your can".split(" "));
 const stemWord = (w) => { w = w.toLowerCase().replace(/[^a-z0-9]/g, ""); return w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w; };
 window.wordSearch = function wordSearch(texts) {
-  const count = (t) => { const m = new Map(); for (const w of t.split(/\s+/)) { const s = stemWord(w); if (s.length > 1 && !STOP_WORDS.has(s)) m.set(s, (m.get(s) || 0) + 1); } return m; };
+  const count = (t) => { const m = new Map(); for (const w of t.split(/\s+/)) { const s = stemWord(w); if (s.length > 1 && !STOP_WORDS.has(s) && !STOP_WORDS.has(w.toLowerCase().replace(/[^a-z]/g, ""))) m.set(s, (m.get(s) || 0) + 1); } return m; };
   const T = texts.map(count), df = new Map(); T.forEach((m) => m.forEach((_, t) => df.set(t, (df.get(t) || 0) + 1)));
   const idf = (t) => Math.log(1 + texts.length / (df.get(t) || 1)), size = (m) => Math.sqrt([...m].reduce((s, [t, c]) => s + (c * idf(t)) ** 2, 0)) || 1, N = T.map(size);
   const search = (q) => { const m = count(q), n = size(m); return T.map((d, i) => [...m].reduce((s, [t, c]) => s + (d.has(t) ? c * d.get(t) * idf(t) ** 2 : 0), 0) / n / N[i]); };

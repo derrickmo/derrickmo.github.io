@@ -10,182 +10,86 @@
 // gold passage to the front (what reranking does in practice) so you can watch
 // the accuracy jump. Honest simulation of the documented curve, not a real model.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup, SegmentedControl, TextField,
 } = window;
 
-const W = 540, H = 480;
-
-function clamp01(x) { return Math.max(0, Math.min(1, x)); }
-// P(correct) given gold at 1-based position pos out of N
-function accAt(pos, N, drop) {
-  const xn = N <= 1 ? 0 : (pos - 1) / (N - 1);            // 0=start .. 1=end
-  const lengthAmp = 0.45 + 0.55 * clamp01((N - 3) / 17);  // longer context => deeper dip
-  const valley = Math.exp(-Math.pow((xn - 0.5) / 0.3, 2)); // 1 at middle, ~0 at ends
-  const recency = 0.04 * xn;                               // slight end-of-context boost
-  const ends = 0.95;
-  return clamp01(ends + recency - drop * lengthAmp * valley);
-}
+const W = 720, H = 430, MOST = 20;
+// How often is the answer right if it stands at place p of n? A drawn curve with the shape that
+// Liu et al. (2023) measured: good at both ends, a sag in the middle that grows with the length.
+const usable = (p, n, sag) => { const x = n > 1 ? (p - 1) / (n - 1) : 0, long = Math.max(0, n - 2) / (MOST - 2); return Math.max(0, 0.96 - 0.2 * long - sag * (0.35 + 0.65 * long) * (n > 2 ? Math.exp(-(((x - 0.52) / 0.27) ** 2)) : 0)); };
+// The search puts the answer first with probability q, second with (1 - q)q, and so on.
+const rankChance = (r, q) => q * (1 - q) ** (r - 1);
+const ORDERS = {
+  first: { label: "Best first", color: "#60a5fa", f: (n) => Array.from({ length: n }, (_, i) => i + 1) },
+  last: { label: "Best last", color: "#fbbf24", f: (n) => Array.from({ length: n }, (_, i) => n - i) },
+  ends: { label: "Best at both ends", color: "#34d399", f: (n) => { const o = new Array(n); let a = 0, b = n - 1; for (let r = 1; r <= n; r++) { if (r % 2) o[a++] = r; else o[b--] = r; } return o; } },
+};
+const total = (o, n, q, sag) => ORDERS[o].f(n).reduce((s, r, i) => s + rankChance(r, q) * usable(i + 1, n, sag), 0);
 
 function LostInTheMiddleDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
-  const [N, setN] = _useState(15);
-  const [gold, setGold] = _useState(8);
-  const [drop, setDrop] = _useState(0.55);
-  const [reorder, setReorder] = _useState(false);
-  const [scan, setScan] = _useState(false);
-  const [, force] = _useState(0);
-
-  const goldClamped = Math.min(gold, N);
-  const effPos = reorder ? 1 : goldClamped;       // reranking puts the relevant passage first
-
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    ctx.textBaseline = "alphabetic"; ctx.font = "11px JetBrains Mono, monospace";
-
-    // ── context strip ──
-    const sX = 20, sY = 44, sW = W - 40, cellW = sW / N, ch = 30;
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`CONTEXT WINDOW  ·  ${N} passages in prompt order (green has the answer)`, sX, sY - 8);
-    for (let i = 1; i <= N; i++) {
-      const x = sX + (i - 1) * cellW;
-      const isGold = i === effPos;
-      ctx.fillStyle = isGold ? "rgba(52,211,153,0.85)" : "rgba(96,165,250,0.22)";
-      ctx.fillRect(x + 1, sY, cellW - 2, ch);
-      ctx.strokeStyle = isGold ? "#34d399" : "rgba(96,165,250,0.3)"; ctx.lineWidth = 1;
-      ctx.strokeRect(x + 1, sY, cellW - 2, ch);
-    }
-    // labels start/end
-    ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("start", sX, sY + ch + 12);
-    ctx.fillText("end", sX + sW - 18, sY + ch + 12);
-    if (reorder) {
-      ctx.fillStyle = "#fbbf24";
-      ctx.fillText("↑ reranked to front (was position " + goldClamped + ")", sX, sY + ch + 12);
-    }
-
-    // ── U-curve ──
-    const aX = 20, aY = 120, aW = W - 40, aH = 200;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("P(answer correct)  vs  position of the gold passage", aX, aY - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)"; ctx.strokeRect(aX, aY, aW, aH);
-    const xOf = (pos) => aX + (N <= 1 ? 0.5 : (pos - 1) / (N - 1)) * aW;
-    const yOf = (a) => aY + aH - a * (aH - 12) - 6;
-    // gridlines at 0.5 and 1.0
-    ctx.strokeStyle = "rgba(148,163,184,0.15)"; ctx.setLineDash([3, 3]);
-    [0.5, 1].forEach(v => { ctx.beginPath(); ctx.moveTo(aX, yOf(v)); ctx.lineTo(aX + aW, yOf(v)); ctx.stroke(); });
-    ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(148,163,184,0.6)"; ctx.font = "9px JetBrains Mono, monospace";
-    ctx.fillText("100%", aX + 4, yOf(1) + 10); ctx.fillText("50%", aX + 4, yOf(0.5) + 10);
-    // curve
-    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath();
-    for (let pos = 1; pos <= N; pos++) {
-      const x = xOf(pos), y = yOf(accAt(pos, N, drop));
-      if (pos === 1) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    // marker at effective position
-    const eAcc = accAt(effPos, N, drop);
-    ctx.strokeStyle = "rgba(52,211,153,0.5)"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(xOf(effPos), aY); ctx.lineTo(xOf(effPos), aY + aH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(xOf(effPos), yOf(eAcc), 5, 0, Math.PI * 2); ctx.fill();
-    // faint marker at as-retrieved position when reordered
-    if (reorder && goldClamped !== effPos) {
-      const oAcc = accAt(goldClamped, N, drop);
-      ctx.fillStyle = "rgba(248,113,113,0.7)"; ctx.beginPath(); ctx.arc(xOf(goldClamped), yOf(oAcc), 4, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(248,113,113,0.5)"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(xOf(goldClamped), yOf(oAcc)); ctx.lineTo(xOf(effPos), yOf(eAcc)); ctx.stroke();
-    }
-
-    // ── big accuracy readout ──
-    ctx.fillStyle = eAcc > 0.8 ? "#34d399" : eAcc > 0.6 ? "#fbbf24" : "#f87171";
-    ctx.font = "600 34px Space Grotesk, sans-serif";
-    ctx.fillText((eAcc * 100).toFixed(0) + "%", aX, aY + aH + 52);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("accuracy with the answer at position " + effPos + " of " + N, aX + 96, aY + aH + 48);
-    const worst = accAt(Math.round((N + 1) / 2), N, drop);
-    ctx.fillText("middle-position accuracy: " + (worst * 100).toFixed(0) + "%   ·   ends: ~95%", aX + 96, aY + aH + 64);
-  }
+  const [n, setN] = _useState(15);
+  const [order, setOrder] = _useState("first");
+  const [sag, setSag] = _useState(0.55);
+  const [q, setQ] = _useState(0.25);
+  const line = ORDERS[order].f(n), right = total(order, n, q, sag), inside = 1 - (1 - q) ** n, all = Array.from({ length: MOST }, (_, i) => total(order, i + 1, q, sag)), best = all.indexOf(Math.max(...all)) + 1;
 
   _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw();
-    // eslint-disable-next-line
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (t, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(t, x, y); };
+    const cw = Math.min(64, (W - 4) / n), x0 = (W - cw * n) / 2; write("THE PROMPT. NUMBERS ARE THE PLACES IN THE SEARCH RESULT, 1 IS THE BEST MATCH", 0, 11);
+    line.forEach((r, i) => { const u = usable(i + 1, n, sag), x = x0 + i * cw; ctx.fillStyle = `rgba(52,211,153,${0.08 + 0.75 * Math.max(0, (u - 0.3) / 0.66) ** 1.6})`; ctx.fillRect(x + 1.5, 22, cw - 3, 46); write(r, x + cw / 2, 51, "#fff", "600 14px JetBrains Mono, monospace", "center"); const h = 38 * rankChance(r, q) / Math.max(q, 0.12); ctx.fillStyle = "#c084fc"; ctx.fillRect(x + cw * 0.22, 124 - h, cw * 0.56, h); });
+    write("start", x0 + 2, 80); write("end", x0 + cw * n - 2, 80, undefined, undefined, "right"); ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.beginPath(); ctx.moveTo(x0, 124.5); ctx.lineTo(x0 + cw * n, 124.5); ctx.stroke(); write("green: how well the model uses this place", 0, 143, "#34d399"); write("violet: how likely the answer is here", W, 143, "#c084fc", undefined, "right");
+    const pct = (v) => Math.round(v * 100) + "%"; write("RIGHT ANSWERS IF THE PASSAGE IS AT THIS PLACE", 0, 176); const a = window.drawAxes(ctx, [36, 190, 330, H - 26], { x: [1, Math.max(2, n)], y: [0, 1], xTicks: window.niceTicks(1, Math.max(2, n), 5).filter((v) => v % 1 === 0), yTicks: [0, 0.25, 0.5, 0.75, 1], yFmt: pct, xLabel: "place in the prompt" });
+    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2.4; ctx.beginPath(); for (let p = 1; p <= n; p++) ctx.lineTo(a.sx(p), a.sy(usable(p, n, sag))); ctx.stroke(); for (let p = 1; p <= n; p++) { ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(a.sx(p), a.sy(usable(p, n, sag)), 3, 0, 7); ctx.fill(); }
+    write("RIGHT ANSWERS IN TOTAL, FOR EVERY NUMBER OF PASSAGES", 372, 176); const b = window.drawAxes(ctx, [408, 190, W - 8, H - 26], { x: [1, MOST], y: [0, 1], xTicks: [1, 5, 10, 15, 20], yTicks: [0, 0.25, 0.5, 0.75, 1], yFmt: pct, xLabel: "passages in the prompt" });
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 1.4; ctx.beginPath(); for (let k = 1; k <= MOST; k++) ctx.lineTo(b.sx(k), b.sy(1 - (1 - q) ** k)); ctx.stroke(); ctx.setLineDash([]);
+    for (const [id, o] of Object.entries(ORDERS)) { ctx.strokeStyle = o.color; ctx.globalAlpha = id === order ? 1 : 0.32; ctx.lineWidth = id === order ? 2.6 : 1.4; ctx.beginPath(); for (let k = 1; k <= MOST; k++) ctx.lineTo(b.sx(k), b.sy(total(id, k, q, sag))); ctx.stroke(); } ctx.globalAlpha = 1; ctx.fillStyle = ORDERS[order].color; ctx.beginPath(); ctx.arc(b.sx(n), b.sy(right), 6, 0, 7); ctx.fill(); write("the answer is in the prompt", W - 12, b.sy(1 - (1 - q) ** 16) + 14, "#c084fc", undefined, "right");
   });
 
-  // auto-scan sweeps the gold position to trace the curve
-  _useEffect(() => {
-    if (!scan || reorder) return;
-    const loop = (now) => {
-      if (now - lastRef.current >= 450) { lastRef.current = now; setGold(g => (g % N) + 1); }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [scan, reorder, N]);
-
-  const eAcc = accAt(effPos, N, drop);
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// CONTEXT LENGTH (passages)" min={3} max={20} step={1} value={N} onChange={setN}
-        help="How many retrieved passages are stuffed into the prompt. The longer the context, the deeper the middle sags. Cramming more documents in can actively hurt if the answer lands in the dead zone." />
-      <Slider label="// GOLD POSITION" min={1} max={N} step={1} value={goldClamped} onChange={setGold}
-        help="Where the answer-bearing passage sits in the prompt. Slide it from front to back and watch accuracy trace the U: strong at the edges, weak in the middle." />
-      <Slider label="// MIDDLE DROP" min={0} max={0.8} step={0.05} value={drop} onChange={setDrop} tone="violet"
-        help="How badly this particular model loses the middle. Newer long-context models flatten the curve (low drop); weaker or very long-context setups have a deep valley. The position bias, not raw capacity." />
-      <Toggle label="// RERANK relevant-to-front" checked={reorder} onChange={setReorder}
-        help="Reorder the passages so the most relevant one leads the prompt (what a reranker does). It jumps the gold passage to position 1. Watch accuracy snap up to the edge value regardless of where retrieval originally placed it." />
-      <DemoButton onClick={() => setScan(s => !s)} primary>{scan ? "STOP SCAN" : "SCAN POSITIONS"}</DemoButton>
+      <Slider label="// PASSAGES IN THE PROMPT" min={1} max={MOST} step={1} value={n} onChange={setN} help="More passages make it more likely that the answer is among them." />
+      <SegmentedControl label="// ORDER" value={order} onChange={setOrder} options={Object.entries(ORDERS).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// DEPTH OF THE SAG" min={0} max={0.8} step={0.05} value={sag} onChange={setSag} tone="violet" help="How badly the model uses the middle of a long prompt. Newer models have a smaller sag." />
+      <Slider label="// THE SEARCH IS RIGHT AT ONCE" min={0.05} max={0.9} step={0.05} value={q} onChange={setQ} tone="violet" help="How often the best match is really the passage with the answer." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="ACCURACY" value={(eAcc * 100).toFixed(0) + "%"} accent={eAcc > 0.8 ? "#34d399" : eAcc > 0.6 ? "#fbbf24" : "#f87171"} />
-        <StatReadout label="POSITION" value={effPos + "/" + N} />
+        <StatReadout label="ANSWER IS IN THE PROMPT" value={Math.round(inside * 100) + "%"} accent="#c084fc" />
+        <StatReadout label="RIGHT ANSWERS" value={Math.round(right * 100) + "%"} accent={ORDERS[order].color} />
+        <StatReadout label="FOUND BUT NOT USED" value={Math.round((inside - right) * 100) + "%"} accent="#f87171" />
+        <StatReadout label="BEST NUMBER OF PASSAGES" value={best} />
       </div>
-      <Legend items={[
-        { color: "#34d399", label: "gold passage / current" },
-        { color: "#a855f7", label: "accuracy curve" },
-        { color: "#f87171", label: "as-retrieved (pre-rerank)" },
-      ]} />
+      <Legend items={Object.values(ORDERS).map((o) => ({ color: o.color, label: o.label.toLowerCase() }))} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Stuffing more retrieved passages into the prompt feels safe, since surely the
-        answer is in there somewhere. But models do not read a long context evenly.
-        Accuracy is highest when the relevant passage is near the <b>start</b> or{" "}
-        <b>end</b> and sags in the <b>middle</b>, tracing the U-shaped curve here.
-        Slide the gold position across the context and watch the accuracy readout
-        rise at the edges and collapse in the center.
+        A model may have room for a whole book and still miss a sentence in the middle of it.
+        Studies found that facts at the <b>start</b> and at the <b>end</b> of a long prompt
+        are used far more reliably than those in between.
       </DemoP>
-      <DemoP>Two levers make it worse or better:</DemoP>
       <DemoUL>
         <DemoLI>
-          Grow <b>CONTEXT LENGTH</b> and the middle valley deepens. More passages,
-          more dead zone.
+          More passages raise the chance that the answer is <b>in the prompt</b>.
         </DemoLI>
         <DemoLI>
-          Flip on <b>RERANK</b> and the gold passage jumps to the front. Accuracy
-          snaps from the red middle value up to the green edge value, with no model
-          change required.
+          But they also make the prompt longer, and the sag in the middle <b>deeper</b>. At
+          some point another passage does more harm than good.
         </DemoLI>
         <DemoLI>
-          That single move, ordering retrieved chunks by relevance and putting the
-          best at the ends, is one of the highest-leverage and lowest-cost fixes in a
-          RAG pipeline.
+          The <b>order</b> costs nothing. Put the best matches at both ends and the doubtful
+          ones in the middle.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        The green curve is drawn after published measurements, not measured here. How deep it
+        sags depends on the model and the task, so test it with your own: hide one fact at
+        different places and count how often it is found.
+      </DemoP>
     </>
   );
 
@@ -219,12 +123,36 @@ function LostInTheMiddleDemo() {
   );
 
   return (
-    <DemoLayout title="Lost in the Middle"
-      subtitle="Models use the start and end of a long context far better than the middle. Slide the position of the answer, then rerank it to the front to fix it."
+    <DemoLayout
+      guide={GUIDE} title="Lost in the Middle"
+      subtitle="Why more text in the prompt can give worse answers"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["The row at the top is the prompt. Bright green places are used well by the model.","The violet bars show how likely the answer is at each place.","Lower right: more passages find more answers, but not all of them are used."],
+  tries: [
+    { ask: "Do more passages always help?",
+      set: { "// PASSAGES IN THE PROMPT": 20, "// ORDER": "Best first" }, do: [], after: 400, check: ["ANSWER IS IN THE PROMPT > 95", "RIGHT ANSWERS < 68", "BEST NUMBER OF PASSAGES < 15"],
+      see: "The answer is nearly always in the prompt, but only about two thirds of the replies are right. Half as many passages do better.",
+      why: "The extra passages make the prompt longer and the sag deeper. That also hurts the good passages." },
+    { ask: "Can a better order help?",
+      set: { "// PASSAGES IN THE PROMPT": 20, "// ORDER": "Best at both ends" }, do: [], after: 400, check: ["RIGHT ANSWERS > 67"],
+      see: "The same passages give several points more. Look at the violet bars: the likely ones are at both ends now.",
+      why: "The doubtful passages fill the weak places in the middle. Nothing else has changed, and it costs nothing." },
+    { ask: "And a better search?",
+      set: { "// PASSAGES IN THE PROMPT": 5, "// ORDER": "Best first", "// THE SEARCH IS RIGHT AT ONCE": 0.7 }, do: [], after: 400, check: ["RIGHT ANSWERS > 85"],
+      see: "Five passages are enough for nearly 90% right answers.",
+      why: "If the search puts the answer first most of the time, the prompt can stay short, and the sag hardly matters." },
+  ],
+  math: [String.raw`P(\text{right}) = \sum_{i=1}^{n} P(\text{answer at place } i)\cdot P(\text{right} \mid \text{place } i,\, n)`, "The first factor belongs to the search, the second to the model. More passages n help the first and hurt the second."],
+  trap: "Filling the window because it is there. A large context window says how much fits, not how much is used.",
+  say: "Test with a needle in a haystack at different depths. Long-context models have improved a lot, but tasks that combine several facts still suffer. Reranking and fewer passages are the usual cure.",
+};
 
 window.mountDemo(<LostInTheMiddleDemo />);

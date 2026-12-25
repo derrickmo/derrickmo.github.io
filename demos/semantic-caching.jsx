@@ -13,214 +13,83 @@
 // big cost savings, more false hits) and conservative (the opposite). Real
 // cosine geometry; the latency/cost numbers are a stylized but honest model.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, ControlGroup, Legend, useIsMobile, SegmentedControl, Toggle, TextField,
 } = window;
 
-const CW = 250, CH = 220;
-const CX = CW / 2, CY = CH / 2, R = 72;
-const SPAWN_FRAMES = 26;        // frames between new queries
-const MODEL_MS = 850, CACHE_MS = 6; // stylized latency of a model call vs a cache hit
-
-function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-function gauss(rand) { const u = Math.max(1e-9, rand()), v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-
-const CLUSTER_COLORS = ["#60a5fa", "#a855f7", "#34d399", "#fbbf24", "#f472b6", "#22d3ee", "#fb923c", "#a3e635"];
-
-// vector from the embedding-space origin (canvas center)
-function vec(p) { return [p.x - CX, p.y - CY]; }
-function cosine(a, b) {
-  const [ax, ay] = a, [bx, by] = b;
-  const d = Math.hypot(ax, ay) * Math.hypot(bx, by);
-  return d < 1e-9 ? 0 : (ax * bx + ay * by) / d;
-}
-
-function buildCache(K, perCluster, seed) {
-  const rand = rng(seed);
-  const centers = [];
-  for (let i = 0; i < K; i++) centers.push((i / K) * Math.PI * 2 + 0.45);
-  const cache = [];
-  for (let c = 0; c < K; c++) {
-    for (let j = 0; j < perCluster; j++) {
-      const ang = centers[c] + gauss(rand) * 0.12;
-      const rad = R + (rand() - 0.5) * 18;
-      cache.push({ x: CX + Math.cos(ang) * rad, y: CY + Math.sin(ang) * rad, cluster: c });
-    }
-  }
-  return { centers, cache };
-}
+const W = 720, H = 150, GREEN = "#34d399", RED = "#f87171", BLUE = "#60a5fa", MODEL_MS = 900, CACHE_MS = 20;
+// Real systems use embeddings. Here a small list of words with the same meaning does that job.
+const SAME = { forgot: "reset", change: "reset", login: "password", money: "refund", parcel: "order", package: "order", delivery: "order", track: "where", arrive: "where", stop: "cancel", end: "cancel", membership: "subscription", plan: "subscription", cost: "price", much: "price", fee: "price", flights: "flight", open: "hours", opening: "hours" };
+const plain = (t) => t.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").map((w) => SAME[w] || w).join(" ");
+// question, and which answer it needs
+const STREAM = [["How do I reset my password?", "pw"], ["I forgot my password", "pw"], ["Where is my order?", "where"], ["Flight from Boston to Paris", "bp"], ["How can I change my password?", "pw"], ["What are your opening hours on Sunday?", "sun"], ["Track my package please", "where"], ["How do I cancel my subscription?", "cs"], ["How do I cancel my order?", "co"], ["Flight from Paris to Boston", "pb"], ["Stop my subscription", "cs"], ["When do you open on Sunday?", "sun"], ["When do you open on Monday?", "mon"], ["How much is the basic plan?", "basic"], ["How much is the family plan?", "family"], ["Password forgot, what now?", "pw"], ["When will my parcel arrive?", "where"], ["Price of the basic subscription", "basic"], ["I want to end my membership", "cs"], ["How do I reset my router?", "router"], ["Flights from Boston to Paris please", "bp"], ["Cancel an order", "co"], ["Is the shop open on Monday?", "mon"], ["Cost of the family plan?", "family"], ["Where is my refund?", "refund"], ["Where is my package?", "where"]];
+const search = window.wordSearch(STREAM.map((s) => plain(s[0]))), SIM = STREAM.map((s) => search(plain(s[0]))), KEYS = ["boston", "paris", "sunday", "monday", "basic", "family", "router", "password", "order", "subscription", "refund"], keys = (i) => KEYS.filter((k) => plain(STREAM[i][0]).split(" ").includes(k)).join();
+function serve(limit, names) { const cache = []; return STREAM.map(([, id], i) => { let b = -1; for (const c of cache) if ((!names || keys(c) === keys(i)) && (b < 0 || SIM[i][c] > SIM[i][b])) b = c; const hit = b >= 0 && SIM[i][b] >= limit - 1e-9; if (!hit) cache.push(i); return { near: b, sim: b >= 0 ? SIM[i][b] : 0, kind: !hit ? "model" : STREAM[b][1] === id ? "hit" : "wrong" }; }); }
+const count = (l) => ({ hit: l.filter((x) => x.kind === "hit").length, wrong: l.filter((x) => x.kind === "wrong").length });
 
 function SemanticCachingDemo() {
-  const cvRef = _useRef(null);
-  const mobile = useIsMobile ? useIsMobile() : false;
-  const [threshold, setThreshold] = _useState(0.92);
-  const [spread, setSpread] = _useState(0.22);     // paraphrase angular spread (radians, stddev)
-  const [perCluster, setPerCluster] = _useState(2);
-  const [running, setRunning] = _useState(true);
-  const [stats, setStats] = _useState({ total: 0, hits: 0, falseHits: 0, ms: 0 });
-
-  const K = 6;
-  // live params the rAF loop reads without restarting
-  const paramsRef = _useRef({ threshold, spread });
-  _useEffect(() => { paramsRef.current = { threshold, spread }; }, [threshold, spread]);
-
-  // cache + stream state held in a ref (animation), reset when structure changes
-  const stRef = _useRef(null);
-  _useEffect(() => {
-    const { centers, cache } = buildCache(K, perCluster, 1234 + perCluster);
-    stRef.current = { centers, cache, rand: rng(99), frame: 0, active: null, recent: [], agg: { total: 0, hits: 0, falseHits: 0, ms: 0 } };
-    setStats({ total: 0, hits: 0, falseHits: 0, ms: 0 });
-  }, [perCluster]);
+  const canvasRef = _useRef(null), mobile = window.useIsMobile ? window.useIsMobile() : false;
+  const [limit, setLimit] = _useState(0.6);
+  const [names, setNames] = _useState(false);
+  const [upto, setUpto] = _useState(STREAM.length);
+  const [running, setRunning] = _useState(false);
+  const log = serve(limit, names), seen = log.slice(0, upto), c = count(seen), hits = c.hit + c.wrong, curve = _useMemo(() => Array.from({ length: 41 }, (_, i) => count(serve(i / 40, names))), [names]), ms = seen.length ? seen.reduce((s, x) => s + (x.kind === "model" ? MODEL_MS : CACHE_MS), 0) / seen.length : 0;
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (upto < STREAM.length) setUpto(upto + 1); else setRunning(false); }, 450); return () => clearTimeout(t); }, [running, upto]);
 
   _useEffect(() => {
-    let raf;
-    const ctx = window.fitCanvas(cvRef.current, CW, CH);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("ALL 26 QUESTIONS, FOR EVERY LIMIT", 0, 11); const n = STREAM.length, a = window.drawAxes(ctx, [30, 24, W - 8, H - 28], { x: [0, 1], y: [0, n], xTicks: [0, 0.2, 0.4, 0.6, 0.8, 1], yTicks: [0, 13, 26], xLabel: "limit" }), bw = (W - 38) / 41; curve.forEach((v, i) => { let y = 0; for (const [k, col] of [[v.hit, GREEN], [v.wrong, RED], [n - v.hit - v.wrong, BLUE]]) { const y0 = a.sy(y), y1 = a.sy(y + k); ctx.fillStyle = col; ctx.globalAlpha = col === BLUE ? 0.25 : 0.75; ctx.fillRect(30 + i * bw, y1, bw - 1, y0 - y1); y += k; } }); ctx.globalAlpha = 1; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(30 + (limit * 40 + 0.5) * bw, 24); ctx.lineTo(30 + (limit * 40 + 0.5) * bw, H - 28); ctx.stroke();
+  });
 
-    const spawn = () => {
-      const st = stRef.current, { spread: sp } = paramsRef.current;
-      const c = Math.floor(st.rand() * K);
-      const ang = st.centers[c] + gauss(st.rand) * sp;
-      const rad = R + (st.rand() - 0.5) * 26;
-      const q = { x: CX + Math.cos(ang) * rad, y: CY + Math.sin(ang) * rad, cluster: c };
-      // nearest cached by cosine
-      let best = null, bestCos = -2;
-      for (const e of st.cache) { const cs = cosine(vec(q), vec(e)); if (cs > bestCos) { bestCos = cs; best = e; } }
-      const hit = bestCos >= paramsRef.current.threshold;
-      const correct = hit ? best.cluster === q.cluster : true; // a miss calls the model -> always correct
-      const falseHit = hit && !correct;
-      q.best = best; q.bestCos = bestCos; q.hit = hit; q.falseHit = falseHit;
-      st.active = q;
-      // aggregate
-      st.agg.total++; if (hit) st.agg.hits++; if (falseHit) st.agg.falseHits++;
-      st.agg.ms += hit ? CACHE_MS : MODEL_MS;
-      st.recent.unshift(q); if (st.recent.length > 26) st.recent.pop();
-      setStats({ ...st.agg });
-    };
-
-    const draw = () => {
-      const st = stRef.current;
-      ctx.clearRect(0, 0, CW, CH);
-      // faint origin + threshold note
-      ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, CW, CH);
-      ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.beginPath(); ctx.arc(CX, CY, R, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "rgba(148,163,184,0.5)"; ctx.beginPath(); ctx.arc(CX, CY, 2, 0, Math.PI * 2); ctx.fill();
-      // cached entries
-      for (const e of st.cache) {
-        ctx.beginPath(); ctx.arc(e.x, e.y, 5, 0, Math.PI * 2);
-        ctx.fillStyle = CLUSTER_COLORS[e.cluster]; ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
-      }
-      // recent query trail
-      for (let i = st.recent.length - 1; i >= 0; i--) {
-        const q = st.recent[i]; const a = 0.12 + 0.5 * (1 - i / st.recent.length);
-        const col = q.falseHit ? "248,113,113" : q.hit ? "52,211,153" : "148,163,184";
-        ctx.beginPath(); ctx.arc(q.x, q.y, 2.6, 0, Math.PI * 2); ctx.fillStyle = `rgba(${col},${a})`; ctx.fill();
-      }
-      // active query: line to nearest + marker
-      const q = st.active;
-      if (q) {
-        const col = q.falseHit ? "#f87171" : q.hit ? "#34d399" : "#94a3b8";
-        if (q.hit) { ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.best.x, q.best.y); ctx.stroke(); }
-        ctx.beginPath(); ctx.arc(q.x, q.y, 6.5, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
-        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.fillStyle = "#e5e7eb"; ctx.font = "9px monospace"; ctx.textAlign = "center";
-        ctx.fillText(q.hit ? (q.falseHit ? "false hit" : "hit") : "miss -> model", q.x, q.y - 11);
-      }
-    };
-
-    const tick = () => {
-      const st = stRef.current;
-      if (st) {
-        st.frame++;
-        if (st.frame % SPAWN_FRAMES === 0) spawn();
-        draw();
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    if (running) raf = requestAnimationFrame(tick);
-    else if (stRef.current) draw();
-    return () => cancelAnimationFrame(raf);
-  }, [running, perCluster]);
-
-  const hitRate = stats.total ? stats.hits / stats.total : 0;
-  const falseHitShare = stats.hits ? stats.falseHits / stats.hits : 0;
-  const wrongShare = stats.total ? stats.falseHits / stats.total : 0;
-  const accuracy = 1 - wrongShare;
-  const costSaved = hitRate; // each hit avoids one model call
-  const avgMs = stats.total ? stats.ms / stats.total : 0;
-  const pct = x => (x * 100).toFixed(0) + "%";
-
-  const reset = () => {
-    if (stRef.current) { stRef.current.agg = { total: 0, hits: 0, falseHits: 0, ms: 0 }; stRef.current.recent = []; stRef.current.active = null; }
-    setStats({ total: 0, hits: 0, falseHits: 0, ms: 0 });
-  };
-
+  const mono = { fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.03em" }, LOOK = { hit: [GREEN, "from the cache"], wrong: [RED, "wrong answer"], model: [BLUE, "asks the model"] }, cols = mobile ? "minmax(0,1fr) minmax(0,1fr) 30px" : "minmax(0,1.05fr) minmax(0,1fr) 40px 104px";
   const stage = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)" }}>EMBEDDING SPACE: incoming queries vs cached entries (cosine from center)</span>
-      <canvas ref={cvRef} width={CW} height={CH}
-        style={{ width: CW * (mobile ? 1.25 : 1.6), maxWidth: "100%", borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-      <Legend items={[
-        { label: "cache hit (correct)", color: "#34d399" },
-        { label: "false hit (wrong answer)", color: "#f87171" },
-        { label: "miss -> calls model", color: "#94a3b8" },
-      ]} />
+    <div style={{ width: "100%", display: "grid", gap: 10 }}>
+      <div style={{ display: "grid", gap: 1 }}>
+        <div style={{ display: "grid", gridTemplateColumns: cols, gap: 8, ...mono, color: "var(--muted)", padding: "0 6px" }}><span>QUESTION</span><span>MOST SIMILAR ONE IN THE CACHE</span><span>SIM.</span>{!mobile && <span>ANSWER</span>}</div>
+        {log.map((x, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: cols, gap: 8, alignItems: "center", padding: "1.5px 6px", borderLeft: `3px solid ${i < upto ? LOOK[x.kind][0] : "transparent"}`, background: i < upto && x.kind === "wrong" ? "rgba(248,113,113,0.14)" : "none", opacity: i < upto ? 1 : 0.18, fontSize: 11.5, lineHeight: 1.3 }}><span>{STREAM[i][0]}</span><span style={{ color: "var(--muted)" }}>{i < upto && x.sim > 0 ? STREAM[x.near][0] : ""}</span><span style={{ ...mono, color: x.sim >= limit && x.near >= 0 ? "#fff" : "#64748b" }}>{i < upto && x.sim > 0 ? x.sim.toFixed(2) : ""}</span>{!mobile && <span style={{ ...mono, color: LOOK[x.kind][0] }}>{i < upto ? LOOK[x.kind][1] : ""}</span>}</div>)}
+      </div>
+      <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />
     </div>
   );
-
   const controls = (
     <ControlGroup>
-      <Slider label="// SIMILARITY THRESHOLD" min={0.6} max={0.995} step={0.005} value={threshold} onChange={setThreshold} tone="violet"
-        help="Serve the cached answer only when the nearest cached query's cosine similarity is at least this. Lower = cache more aggressively (higher hit rate and cost savings, but more false hits); higher = only near-duplicates hit (safe, fewer savings)." />
-      <Slider label="// PARAPHRASE SPREAD" min={0.05} max={0.6} step={0.01} value={spread} onChange={setSpread} tone="blue"
-        help="How far real paraphrases of the same intent scatter in embedding space (angular noise). Wider spread means same-intent queries drift apart and toward neighbours, so fewer true hits and more false hits at any threshold." />
-      <Slider label="// CACHED PER INTENT" min={1} max={5} step={1} value={perCluster} onChange={setPerCluster} tone="blue"
-        help="How many stored entries cover each intent. More entries = denser coverage = more queries land near a cached point and hit (warming the cache). Rebuilds the cache and resets the stats." />
-      <div style={{ display: "flex", gap: 8 }}>
-        <DemoButton onClick={() => setRunning(r => !r)} tone="violet" primary>{running ? "Pause" : "Run"} stream</DemoButton>
-        <DemoButton onClick={reset} tone="blue">Reset stats</DemoButton>
-      </div>
+      <DemoButton onClick={() => { if (!running && upto >= STREAM.length) setUpto(0); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "PLAY FROM THE START"}</DemoButton>
+      <Slider label="// HOW SIMILAR IS SIMILAR ENOUGH?" min={0} max={1} step={0.025} value={limit} onChange={setLimit} help="At this similarity or more, the stored answer is used." />
+      <Toggle label="// NAMES AND THINGS MUST MATCH" checked={names} onChange={setNames} help="Also asks for the same city, day, product or object in both questions." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="HIT RATE" value={pct(hitRate)} accent="#34d399" />
-        <StatReadout label="COST SAVED" value={pct(costSaved)} accent="#34d399" />
-        <StatReadout label="WRONG ANSWERS" value={pct(wrongShare)} accent={wrongShare > 0.001 ? "#f87171" : "var(--dim)"} />
-        <StatReadout label="ANSWER ACCURACY" value={(accuracy * 100).toFixed(1) + "%"} accent={accuracy > 0.98 ? "#34d399" : "#fbbf24"} />
-        <StatReadout label="AVG LATENCY" value={avgMs.toFixed(0) + " ms"} accent="var(--violet-lt)" />
-        <StatReadout label="QUERIES" value={stats.total} accent="var(--dim)" />
+        <StatReadout label="ANSWERED FROM THE CACHE" value={seen.length ? Math.round(100 * hits / seen.length) + "%" : "—"} accent={GREEN} />
+        <StatReadout label="WRONG ANSWERS" value={c.wrong} accent={c.wrong ? RED : GREEN} />
+        <StatReadout label="CALLS TO THE MODEL" value={`${seen.length - hits} of ${seen.length}`} accent={BLUE} />
+        <StatReadout label="AVERAGE WAIT" value={Math.round(ms) + " ms"} accent="#c084fc" />
       </div>
-      <div className="t-mono-s" style={{ color: "var(--dim)", fontSize: 10 }}>
-        of all hits, {pct(falseHitShare)} were false hits · model call ≈ {MODEL_MS}ms, cache hit ≈ {CACHE_MS}ms
-      </div>
+      <Legend items={[{ color: GREEN, label: "right, from the cache" }, { color: RED, label: "wrong, from the cache" }, { color: BLUE, label: "model asked" }]} />
     </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        An <b>exact-match</b> response cache almost never hits, because "how do I reset
-        my password" and "I forgot my password, help" are the same intent but different
-        strings. A <b>semantic cache</b> embeds the query and serves a stored answer
-        when the nearest cached query is within a cosine-similarity threshold,
-        collapsing all the paraphrases of one intent into a single model call. Every
-        green dot here is a model call you did not pay for.
+        Many people ask the same thing in different words. An ordinary cache finds only exactly
+        equal texts. A <b>semantic cache</b> compares the meaning, and reuses the stored answer
+        if two questions are similar enough.
       </DemoP>
-      <DemoP>The threshold is the whole tradeoff:</DemoP>
       <DemoUL>
         <DemoLI>
-          Drop it and the hit rate and cost savings climb, but queries start matching
-          cached entries from a <i>different</i> intent and you serve a confidently
-          wrong cached answer, a <b>false hit</b> in red.
+          Every hit saves a call to the model. It is <b>faster</b> and costs almost nothing.
         </DemoLI>
         <DemoLI>
-          Raise it and false hits vanish, but so do the savings, since only
-          near-duplicates qualify.
+          A low limit mixes up questions that only <b>sound</b> alike. The user gets a wrong
+          answer, and nobody notices.
         </DemoLI>
         <DemoLI>
-          Widen the <b>paraphrase spread</b> and the same threshold gets worse on both
-          axes, because real intents now overlap in embedding space.
+          A high limit is safe, but then most questions go to the model again.
         </DemoLI>
       </DemoUL>
+      <DemoP>
+        Similar is not the same as <b>equal in what matters</b>. Sunday and Monday, or Boston to
+        Paris and Paris to Boston, are close in every embedding, but need different answers.
+        Good caches therefore also compare names, numbers and dates, and never store personal
+        answers.
+      </DemoP>
     </>
   );
 
@@ -250,12 +119,36 @@ function SemanticCachingDemo() {
   );
 
   return (
-    <DemoLayout title="Semantic Caching"
-      subtitle="Cache LLM answers by embedding similarity, not exact text. Slide the threshold between big cost savings and serving a confidently wrong cached answer."
+    <DemoLayout
+      guide={GUIDE} title="Semantic Caching"
+      subtitle="Reuse an answer when the question means the same"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["26 questions arrive one after the other. Next to each is the most similar one that was asked before.","Green: the stored answer is right. Red: it belongs to a different question. Blue: the model is asked.","The chart counts all three for every limit."],
+  tries: [
+    { ask: "How much can be saved?",
+      set: { "// HOW SIMILAR IS SIMILAR ENOUGH?": 0.6, "// NAMES AND THINGS MUST MATCH": false }, do: [], after: 400, check: ["ANSWERED FROM THE CACHE > 45", "WRONG ANSWERS < 3"],
+      see: "More than half of the questions need no call to the model. One answer is wrong: the flight goes in the other direction.",
+      why: "People ask the same things in different words. But “Boston to Paris” and “Paris to Boston” contain exactly the same words." },
+    { ask: "What does a generous limit cost?",
+      set: { "// HOW SIMILAR IS SIMILAR ENOUGH?": 0.4, "// NAMES AND THINGS MUST MATCH": false }, do: [], after: 400, check: ["WRONG ANSWERS > 4"],
+      see: "Only a few more hits, but six wrong answers. The question about Monday gets the hours for Sunday.",
+      why: "The sentences are almost the same. The one word that differs is the one that matters." },
+    { ask: "Can a simple rule help?",
+      set: { "// HOW SIMILAR IS SIMILAR ENOUGH?": 0.4, "// NAMES AND THINGS MUST MATCH": true }, do: [], after: 400, check: ["WRONG ANSWERS < 4", "ANSWERED FROM THE CACHE > 55"],
+      see: "Half of the wrong answers disappear, and nearly all savings stay.",
+      why: "Cities, days and products must now be the same in both questions. The order of two cities still goes unnoticed." },
+  ],
+  math: [String.raw`\text{hit if } \max_{c \in \text{cache}} \cos\big(e(q), e(c)\big) \ge \tau, \qquad \text{cost} \approx (1 - h)\,C_{\text{model}}`, "e is the embedding of a question and τ the limit. With the hit rate h, only the share 1 − h pays for the model."],
+  trap: "Watching only the hit rate. It gets better with every wrong answer the cache gives.",
+  say: "Test the limit on pairs that sound alike but mean different things. Give entries an expiry date, keep users apart, and do not cache answers about personal or changing data. Prompt caching is something else: it reuses the computed prefix, not the answer.",
+};
 
 window.mountDemo(<SemanticCachingDemo />);

@@ -8,163 +8,120 @@
 // get a junk observation, and the whole chain derails — which is why real agents
 // wrap the loop in verification, retries, and guardrails.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, Slider, DemoButton, StatReadout, ControlGroup,
+  DemoLayout, DemoP, DemoUL, DemoLI, SegmentedControl, Slider, DemoButton, StatReadout, ControlGroup, Toggle, Legend, TextField,
 } = window;
 
-const TASKS = [
-  {
-    value: "capital", label: "Population of a capital", q: "What is the population of the capital of France?",
-    steps: [
-      { thought: "I need the capital of France first.", tool: "SEARCH", arg: "capital of France", obs: "Paris" },
-      { thought: "Now I need Paris's population.", tool: "SEARCH", arg: "population of Paris", obs: "≈ 2,100,000" },
-    ],
-    answer: "The capital is Paris, population ≈ 2.1 million.",
-  },
-  {
-    value: "churn", label: "Multi-step arithmetic", q: "We have 1,240 users with 17% monthly churn. How many remain after one month?",
-    steps: [
-      { thought: "First compute how many churn: 17% of 1240.", tool: "CALC", arg: "0.17 * 1240", obs: "210.8" },
-      { thought: "Subtract churned from the total.", tool: "CALC", arg: "1240 - 210.8", obs: "1029.2" },
-    ],
-    answer: "About 1,029 users remain.",
-  },
-  {
-    value: "paper", label: "Multi-hop lookup", q: "Who wrote the paper that introduced the Transformer, and in what year?",
-    steps: [
-      { thought: "Identify the paper that introduced the Transformer.", tool: "SEARCH", arg: "paper that introduced the Transformer", obs: "\"Attention Is All You Need\" (2017)" },
-      { thought: "Find that paper's authors.", tool: "SEARCH", arg: "authors of Attention Is All You Need", obs: "Vaswani, Shazeer, Parmar, et al." },
-    ],
-    answer: "Vaswani et al., 2017 (\"Attention Is All You Need\").",
-  },
-];
+const W = 720, H = 150, RUNS = 600, BLIND = "#f87171", RETRY = "#fbbf24", CHECK = "#34d399";
+const num = (v) => v.toLocaleString("en-US", { maximumFractionDigits: 1 });
+// Every step works on the earlier results, so a wrong one is carried on. good/bad compute the result.
+const TASKS = {
+  capital: { label: "2 steps", q: "How many people live in the capital of France?", steps: [
+    { t: () => "First I need the capital of France.", tool: "search", arg: () => "capital of France", good: () => "Paris", bad: () => "Lyon", show: (v) => v },
+    { t: (s) => `Now the number of people in ${s[0]}.`, tool: "search", arg: (s) => `population of ${s[0]}`, good: (s) => (s[0] === "Paris" ? 2100000 : 520000), bad: () => 11000000, show: num }], end: (s) => `About ${num(s[1])} people live in ${s[0]}.` },
+  users: { label: "3 steps", q: "We have 1,240 users and lose 17 percent every month. How many are left after three months?", steps: [0, 1, 2].map((k) => ({ t: (s) => (k ? `${num(s[k - 1])} are left. Next month.` : "After one month, 83 percent are left."), tool: "calculator", arg: (s) => `${num(k ? s[k - 1] : 1240)} × 0.83`, good: (s) => (k ? s[k - 1] : 1240) * 0.83, bad: (s) => (k ? s[k - 1] : 1240) * 0.17, show: num })), end: (s) => `About ${Math.round(s[2])} users are left.` },
+  weight: { label: "5 steps", q: "What is heavier: three pianos or forty bicycles?", steps: [
+    { t: () => "I need the weight of a piano.", tool: "search", arg: () => "weight of a piano in kg", good: () => 250, bad: () => 25, show: (v) => v + " kg" },
+    { t: () => "And the weight of a bicycle.", tool: "search", arg: () => "weight of a bicycle in kg", good: () => 14, bad: () => 140, show: (v) => v + " kg" },
+    { t: () => "Three pianos together.", tool: "calculator", arg: (s) => `3 × ${s[0]}`, good: (s) => 3 * s[0], bad: (s) => 3 + s[0], show: (v) => num(v) + " kg" },
+    { t: () => "Forty bicycles together.", tool: "calculator", arg: (s) => `40 × ${s[1]}`, good: (s) => 40 * s[1], bad: (s) => 40 + s[1], show: (v) => num(v) + " kg" },
+    { t: () => "Compare the two.", tool: "calculator", arg: (s) => `${num(s[2])} > ${num(s[3])}`, good: (s) => (s[2] > s[3] ? "pianos" : "bicycles"), bad: (s) => (s[2] > s[3] ? "bicycles" : "pianos"), show: (v) => v }], end: (s) => `The ${s[4]} are heavier.` },
+};
+// Half of the failed calls end in an error message, the other half in a wrong result that looks fine.
+function play(r, steps, p, mode) {
+  const s = [], log = []; let calls = 0;
+  for (const st of steps) {
+    let tries = 0; for (;;) {
+      calls++; tries++; const ok = r() < p, loud = !ok && r() < 0.5, arg = st.arg(s);
+      if (loud) { log.push({ st, thought: tries > 1 ? "That failed. I try it again." : st.t(s), arg, text: "error: no answer", kind: "error" }); if (mode === "blind" || tries > 5) return { log, calls, ok: false, end: "No answer. The agent gave up after an error." }; continue; }
+      const v = (ok ? st.good : st.bad)(s); if (mode === "check") { calls++; if (!ok && r() < 0.85 && tries < 6) { log.push({ st, thought: st.t(s), arg, text: st.show(v), kind: "caught" }); continue; } }
+      log.push({ st, thought: tries > 1 ? "Once more, with more care." : st.t(s), arg, text: st.show(v), kind: ok ? "ok" : "wrong" }); s.push(v); break;
+    }
+  } return { log, calls, s, ok: log.every((l) => l.kind !== "wrong"), end: "" };
+}
+const MODES = { blind: ["Stop at errors", BLIND], retry: ["Try again", RETRY], check: ["Check every result", CHECK] };
 
 function ReactAgentDemo() {
-  const [taskId, setTaskId] = _useState("capital");
-  const [reliability, setReliability] = _useState(0.85);
-  const [revealed, setRevealed] = _useState(0);
+  const canvasRef = _useRef(null);
+  const [id, setId] = _useState("capital");
+  const [p, setP] = _useState(0.85);
+  const [mode, setMode] = _useState("blind");
+  const [seed, setSeed] = _useState(1);
+  const [shown, setShown] = _useState(99);
   const [running, setRunning] = _useState(false);
-  const traceRef = _useRef(null);
-  const rafRef = _useRef(0);
-  const lastRef = _useRef(0);
-
-  const task = TASKS.find(t => t.value === taskId);
-
-  // compute a trace: roll a misfire at each action step
-  function buildTrace() {
-    let missAt = -1;
-    for (let i = 0; i < task.steps.length; i++) {
-      if (Math.random() > reliability) { missAt = i; break; }
-    }
-    traceRef.current = { missAt, nExec: missAt < 0 ? task.steps.length : missAt + 1 };
-  }
-  if (!traceRef.current) buildTrace();
-
-  function reset(rebuild = true) { if (rebuild) buildTrace(); setRevealed(0); setRunning(false); }
-  // rebuild + reset whenever task or reliability changes
-  _useEffect(() => { buildTrace(); setRevealed(0); setRunning(false); /* eslint-disable-next-line */ }, [taskId, reliability]);
-
-  const trace = traceRef.current;
-  const totalReveal = trace.nExec + 1;  // steps + final line
+  const task = TASKS[id], run = play(window.repeatableRandom(seed), task.steps, p, mode), done = shown >= run.log.length;
+  const sums = _useMemo(() => Object.fromEntries(Object.keys(MODES).map((m) => { const r = window.repeatableRandom(77); return [m, Array.from({ length: 12 }, (_, n) => { let ok = 0, calls = 0; for (let k = 0; k < RUNS; k++) { const v = play(r, Array.from({ length: n + 1 }, () => TASKS.users.steps[0]), p, m); ok += v.ok; calls += v.calls; } return [ok / RUNS, calls / RUNS]; })]; })), [p]), now = sums[mode][task.steps.length - 1];
+  _useEffect(() => { if (!running) return; const t = setTimeout(() => { if (shown < run.log.length) setShown(shown + 1); else setRunning(false); }, 900); return () => clearTimeout(t); }, [running, shown, run.log.length]);
 
   _useEffect(() => {
-    if (!running) return;
-    const loop = (now) => {
-      if (now - lastRef.current >= 800) {
-        lastRef.current = now;
-        setRevealed(r => { if (r >= totalReveal) { setRunning(false); return r; } return r + 1; });
-      }
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line
-  }, [running, totalReveal]);
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#94a3b8"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("SOLVED TASKS, FOR EVERY LENGTH OF THE TASK (600 RUNS EACH)", 0, 11);
+    const a = window.drawAxes(ctx, [36, 24, W - 8, H - 28], { x: [1, 12], y: [0, 1], xTicks: [1, 2, 3, 4, 5, 6, 8, 10, 12], yTicks: [0, 0.5, 1], yFmt: (v) => v * 100 + "%", xLabel: "steps" }); for (const [m, [, c]] of Object.entries(MODES)) { ctx.strokeStyle = c; ctx.globalAlpha = m === mode ? 1 : 0.35; ctx.lineWidth = m === mode ? 2.6 : 1.4; ctx.beginPath(); sums[m].forEach(([v], i) => ctx.lineTo(a.sx(i + 1), a.sy(v))); ctx.stroke(); } ctx.globalAlpha = 1; ctx.fillStyle = MODES[mode][1]; ctx.beginPath(); ctx.arc(a.sx(task.steps.length), a.sy(now[0]), 5.5, 0, 7); ctx.fill();
+  });
 
-  const succeeded = trace.missAt < 0;
-  const finalShown = revealed >= totalReveal;
-
-  const cards = [];
-  for (let i = 0; i < trace.nExec && i < revealed; i++) {
-    const s = task.steps[i];
-    const missed = i === trace.missAt;
-    cards.push(
-      <div key={i} style={{ border: `1px solid ${missed ? "#f87171" : "var(--border)"}`, background: missed ? "rgba(248,113,113,0.08)" : "rgba(148,163,184,0.04)", borderRadius: 8, padding: "10px 12px", marginBottom: 10 }}>
-        <div className="t-mono-s" style={{ color: "var(--muted)", marginBottom: 6 }}>STEP {i + 1}</div>
-        <div style={{ fontSize: 13, marginBottom: 6 }}><span style={{ color: "var(--violet-lt)" }}>Thought · </span><i>{s.thought}</i></div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
-          <span className="t-mono-s" style={{ color: missed ? "#f87171" : "var(--blue-lt)", border: `1px solid ${missed ? "#f87171" : "var(--blue-lt)"}`, borderRadius: 4, padding: "1px 6px" }}>{s.tool}</span>
-          <span style={{ fontFamily: "var(--f-mono)", fontSize: 12, color: "var(--white)" }}>{missed ? "(wrong call)" : s.arg}</span>
-        </div>
-        <div style={{ fontSize: 13 }}>
-          <span style={{ color: missed ? "#f87171" : "#34d399" }}>Observation · </span>
-          <span style={{ fontFamily: "var(--f-mono)" }}>{missed ? "irrelevant / junk result" : s.obs}</span>
-        </div>
-      </div>
-    );
-  }
-
+  const mono = { fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.04em" }, KIND = { ok: ["#34d399", "result"], wrong: ["#f87171", "wrong, and nobody notices"], error: ["#fbbf24", "error message"], caught: ["#c084fc", "the check finds a mistake"] };
   const stage = (
-    <div style={{ width: "100%" }}>
-      <div style={{ marginBottom: 12, padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "rgba(168,85,247,0.06)" }}>
-        <span className="t-mono-s" style={{ color: "var(--violet-lt)" }}>QUESTION</span>
-        <div style={{ fontSize: 14, marginTop: 4 }}>{task.q}</div>
-      </div>
-      {cards}
-      {revealed === 0 && <div style={{ color: "var(--muted)", fontSize: 13, padding: "8px 0" }}>Press RUN to watch the agent reason and act, one step at a time.</div>}
-      {finalShown && (
-        <div style={{ marginTop: 4, padding: "10px 12px", borderRadius: 8, border: `1px solid ${succeeded ? "#34d399" : "#f87171"}`, background: `${succeeded ? "#34d399" : "#f87171"}14` }}>
-          <div className="t-mono-s" style={{ color: succeeded ? "#34d399" : "#f87171" }}>{succeeded ? "✓ ANSWER" : "✗ DERAILED: a bad tool call poisoned the chain"}</div>
-          <div style={{ fontSize: 13, marginTop: 4 }}>{succeeded ? task.answer : "The agent acted on a junk observation and can't recover. In production this is where a verifier, a retry, or a guardrail catches it."}</div>
+    <div style={{ width: "100%", display: "grid", gap: 7 }}>
+      <div style={{ fontSize: 14, lineHeight: 1.4 }}><b>{task.q}</b></div>
+      {run.log.slice(0, shown).map((l, i) => (
+        <div key={i} style={{ display: "grid", gridTemplateColumns: "20px 1fr", gap: 8, padding: "7px 10px", border: "1px solid var(--border)", borderLeft: `3px solid ${KIND[l.kind][0]}`, borderRadius: 7, background: "rgba(148,163,184,0.04)", fontSize: 12.5, lineHeight: 1.45 }}>
+          <span style={{ ...mono, color: "var(--muted)", paddingTop: 3 }}>{i + 1}</span>
+          <div>
+            <div><span style={{ ...mono, color: "#c084fc" }}>THOUGHT</span> <i>{l.thought}</i></div>
+            <div><span style={{ ...mono, color: "#60a5fa" }}>ACTION</span> {l.st.tool}: <b>{l.arg}</b></div>
+            <div><span style={{ ...mono, color: KIND[l.kind][0] }}>OBSERVATION</span> <b>{l.text}</b> <span style={{ color: KIND[l.kind][0], fontSize: 11 }}>{l.kind === "ok" ? "" : "(" + KIND[l.kind][1] + ")"}</span></div>
+          </div>
         </div>
-      )}
+      ))}
+      {done && <div style={{ padding: "8px 12px", borderRadius: 7, border: `1px solid ${run.ok ? CHECK : BLIND}`, background: `${run.ok ? CHECK : BLIND}18`, fontSize: 13 }}><span style={{ ...mono, color: run.ok ? CHECK : BLIND }}>ANSWER</span> {run.end || task.end(run.s)} {!run.ok && !run.end ? <span style={{ color: BLIND }}>This is built on a wrong result.</span> : ""}</div>}
+      <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4, marginTop: 4 }} />
     </div>
   );
-
+  const start = (k) => { setSeed((v) => v + 1); setShown(k); };
   const controls = (
     <ControlGroup>
-      <SegmentedControl label="// TASK" tone="violet" value={taskId} onChange={setTaskId}
-        options={TASKS.map(t => ({ value: t.value, label: t.label }))}
-        help="Each task needs tools the model cannot do reliably alone, a fact lookup or exact arithmetic, and takes more than one
-        step, so the agent has to chain reasoning and actions." />
-      <Slider label="// AGENT RELIABILITY" min={0.4} max={1} step={0.05} value={reliability} onChange={setReliability} tone="violet"
-        help="Per-step probability the agent picks the RIGHT tool and query. Below 1, each step is a chance to misfire; since errors compound over a multi-step chain, even a small per-step slip makes long tasks fail often. Lower it and re-run a few times." />
-      <DemoButton onClick={() => { if (finalShown) { buildTrace(); setRevealed(0); } setRunning(r => !r); }} primary>{running ? "PAUSE" : (finalShown ? "RUN AGAIN" : "RUN")}</DemoButton>
-      <DemoButton onClick={() => setRevealed(r => Math.min(totalReveal, r + 1))}>STEP</DemoButton>
-      <DemoButton onClick={() => reset(true)}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="STEPS" value={Math.min(revealed, trace.nExec) + "/" + task.steps.length} />
-        <StatReadout label="OUTCOME" value={!finalShown ? "…" : (succeeded ? "SOLVED" : "FAILED")} accent={!finalShown ? "#94a3b8" : (succeeded ? "#34d399" : "#f87171")} />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { if (running) setRunning(false); else { if (done) start(1); setRunning(true); } }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); if (done) start(1); else setShown(shown + 1); }}>STEP</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); start(99); }} tone="violet">NEW TRY</DemoButton>
       </div>
+      <SegmentedControl label="// LENGTH OF THE TASK" value={id} onChange={(v) => { setId(v); setShown(99); setRunning(false); }} options={Object.entries(TASKS).map(([value, o]) => ({ value, label: o.label }))} />
+      <Slider label="// RELIABILITY OF ONE STEP" min={0.5} max={1} step={0.05} value={p} onChange={setP} help="How often a single tool call gives the right result. Half of the failures show an error, half look fine." />
+      <SegmentedControl label="// WHEN SOMETHING GOES WRONG" value={mode} onChange={(v) => { setMode(v); setShown(99); }} options={Object.entries(MODES).map(([value, [label]]) => ({ value, label }))} help="Checking uses a second call per step and finds 85% of the hidden mistakes." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="THIS RUN" value={done ? (run.ok ? "solved" : "failed") : "running"} accent={done ? (run.ok ? CHECK : BLIND) : "#94a3b8"} />
+        <StatReadout label="SOLVED ON AVERAGE" value={Math.round(now[0] * 100) + "%"} accent={MODES[mode][1]} />
+        <StatReadout label="CALLS PER TASK" value={now[1].toFixed(1)} accent="#c084fc" />
+        <StatReadout label="STEPS NEEDED" value={task.steps.length} />
+      </div>
+      <Legend items={Object.values(MODES).map(([label, color]) => ({ color, label: label.toLowerCase() }))} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        A bare language model has to answer in one forward pass from memorized
-        weights. Fine for "what is the capital of France", hopeless for exact
-        arithmetic or fresh facts. <b>ReAct</b> turns answering into a loop:
+        A language model on its own must answer at once, from memory. An <b>agent</b> may work
+        in a loop: it thinks, uses a tool, reads the result and thinks again, until it can
+        answer.
       </DemoP>
       <DemoUL>
-        <DemoLI>The model writes a <i>Thought</i>.</DemoLI>
         <DemoLI>
-          It takes an <i>Action</i>, calling a tool such as search or a calculator.
+          The <b>thought</b> decides what is missing. The <b>action</b> calls a tool. The{" "}
+          <b>observation</b> brings in facts that the model does not have to guess.
         </DemoLI>
         <DemoLI>
-          It reads the <i>Observation</i> and repeats until it can answer. Tools
-          supply the grounded facts and math the model should not guess.
+          Each step builds on the ones before. One wrong result is carried on, and the final
+          answer sounds just as sure.
+        </DemoLI>
+        <DemoLI>
+          So reliability <b>multiplies</b>. With 85% per step, five steps succeed only 44% of
+          the time.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Now lower <b>AGENT RELIABILITY</b> and re-run. Because the steps chain,
-        errors compound: a single wrong tool call returns a junk observation, every
-        later step reasons over poison, and the trace turns red and derails. A
-        two-step task at 0.85 reliability already fails about a quarter of the time,
-        and longer chains fall off a cliff. That compounding is the central problem
-        of agent engineering, and the reason the loop gets wrapped in verification
-        and retries.
+        Because the agent reads each result, it can react. An error message is easy to handle:
+        try again. Results that are wrong but look fine are worse. They are only found if
+        something checks them.
       </DemoP>
     </>
   );
@@ -207,12 +164,36 @@ function ReactAgentDemo() {
   );
 
   return (
-    <DemoLayout title="ReAct: Reason + Act"
-      subtitle="The tool-using agent loop: Thought, Action, Observation, repeat. Watch a worked trace, then drop the reliability and see errors compound."
+    <DemoLayout
+      guide={GUIDE} title="ReAct: Reason + Act"
+      subtitle="Think, act, look at the result, and repeat"
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/rag-agents/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: ["Each box is one step: a thought, a tool call and what came back.","Green boxes are right. Red ones are wrong results that nobody noticed.","The chart shows how many tasks are solved for each number of steps."],
+  tries: [
+    { ask: "How much do small mistakes add up?",
+      set: { "// LENGTH OF THE TASK": "5 steps", "// WHEN SOMETHING GOES WRONG": "Stop at errors", "// RELIABILITY OF ONE STEP": 0.85 }, do: ["NEW TRY"], after: 400, check: ["SOLVED ON AVERAGE < 52"],
+      see: "Each step works 85% of the time, but less than half of the tasks are solved.",
+      why: "All five steps have to work. 0.85 to the power of 5 is 0.44." },
+    { ask: "What does it help to read the errors?",
+      set: { "// LENGTH OF THE TASK": "5 steps", "// WHEN SOMETHING GOES WRONG": "Try again", "// RELIABILITY OF ONE STEP": 0.85 }, do: ["NEW TRY"], after: 400, check: ["SOLVED ON AVERAGE > 60", "CALLS PER TASK < 6"],
+      see: "Two thirds are solved now, for less than one extra call per task.",
+      why: "The agent sees the error message and repeats the call. Wrong results without a message still slip through." },
+    { ask: "And if every result is checked?",
+      set: { "// LENGTH OF THE TASK": "5 steps", "// WHEN SOMETHING GOES WRONG": "Check every result", "// RELIABILITY OF ONE STEP": 0.85 }, do: ["NEW TRY"], after: 400, check: ["SOLVED ON AVERAGE > 90", "CALLS PER TASK > 9"],
+      see: "More than nine out of ten are solved. The number of calls has doubled.",
+      why: "The check catches most of the hidden mistakes before the next step builds on them. The price is a second call per step." },
+  ],
+  math: [String.raw`P(\text{solved}) = p^{\,n}, \qquad 0.95^{20} \approx 0.36`, "With p per step and n steps in a row, all of them must succeed. Even 95% per step leaves only a third of the tasks with 20 steps."],
+  trap: "Judging an agent by a demo with two steps. The difference between 95% and 99% per step looks small, but decides everything in long tasks.",
+  say: "ReAct mixes reasoning and actions in one loop, and function calling is the standard form of it. Limit the number of steps, make tools return clear errors, and log every step so that failures can be traced.",
+};
 
 window.mountDemo(<ReactAgentDemo />);
