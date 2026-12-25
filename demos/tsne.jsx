@@ -36,7 +36,7 @@ function TSNEDemo() {
 
   function reset() {
     const r = rng(seed * 7919 + K * 31 + Math.round(sep * 10));
-    const perCluster = 26, N = K * perCluster;
+    const perCluster = K === 1 ? 104 : 26, N = K * perCluster;
     const centers = Array.from({ length: K }, () => Array.from({ length: DIM }, () => sep * randn(r)));
     const X = [], lab = [];
     for (let c = 0; c < K; c++) for (let n = 0; n < perCluster; n++) {
@@ -137,7 +137,7 @@ function TSNEDemo() {
     const PY = (y) => H / 2 - 10 + (y - cy) / span * (H - 60 - 2 * pad);
     const hue = (c) => `hsl(${Math.round((c / K) * 320)}, 70%, 62%)`;
 
-    ctx.fillStyle = "#94a3b8"; ctx.fillText(K + " Gaussian blobs in " + DIM + "-D → 2-D, color = true cluster", pad, 20);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText((K === 1 ? "one single blob in " : K + " blobs in ") + DIM + " dimensions, shown in 2. Color = true cluster", pad, 20);
     for (let i = 0; i < N; i++) { ctx.fillStyle = hue(lab[i]); ctx.beginPath(); ctx.arc(PX(Y[i][0]), PY(Y[i][1]), 3.4, 0, 7); ctx.fill(); }
 
     ctx.fillStyle = "#a855f7"; ctx.font = "600 15px Space Grotesk, sans-serif";
@@ -158,7 +158,7 @@ function TSNEDemo() {
     <ControlGroup>
       <Slider label="// PERPLEXITY" min={3} max={40} step={1} value={perp} onChange={setPerp} tone="violet"
         help="Roughly the number of neighbors each point tries to keep close. Low = many tiny local clusters (can shatter real groups); high = broader structure but blurs fine detail. The single most important t-SNE knob. Resets the run." />
-      <Slider label="// CLUSTERS" min={2} max={6} step={1} value={K} onChange={setK}
+      <Slider label="// CLUSTERS" min={1} max={6} step={1} value={K} onChange={setK}
         help="Number of true high-dimensional Gaussian blobs. Each is well separated in 12-D; t-SNE has to discover that separation from neighborhoods alone." />
       <Slider label="// HIGH-D SEPARATION" min={1} max={4} step={0.2} value={sep} onChange={setSep}
         help="How far apart the blobs sit in the original 12-D space. Lower = overlapping clusters that t-SNE struggles to pull apart cleanly." />
@@ -234,12 +234,36 @@ function TSNEDemo() {
   );
 
   return (
-    <DemoLayout title="t-SNE"
-      subtitle="Watch real KL-divergence gradient descent pull high-dimensional clusters apart in 2D. Tune perplexity, separation, and learning rate to see t-SNE work, and to see the ways it famously misleads."
+    <DemoLayout
+      guide={GUIDE} title="t-SNE"
+      subtitle="Squeeze 12 dimensions into 2 and watch groups form, including groups that are not really there."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each point lives in 12 dimensions, and its color is the true group. The map on screen tries to keep neighbors together. Only who is next to whom means something here, not the distances between groups.",
+  tries: [
+    { ask: "Show it one single blob, with perplexity 3. How many clusters do you see?",
+      set: { "// CLUSTERS": 1, "// PERPLEXITY": 3 }, do: ["RESTART", "RESUME"], after: 6000, check: [],
+      see: "Several clumps, although the data has no groups at all.",
+      why: "Perplexity is roughly the number of neighbors each point cares about. With 3, random small groups get pulled together. Never report clusters from one t-SNE plot." },
+    { ask: "Same blob, perplexity 40.",
+      set: { "// CLUSTERS": 1, "// PERPLEXITY": 40 }, do: ["RESTART", "RESUME"], after: 6000, check: [],
+      see: "One round cloud, as it should be.",
+      why: "Each point now looks at a large share of the data, so accidents average out. Always try several values." },
+    { ask: "Four groups that overlap a lot: separation 1.",
+      set: { "// CLUSTERS": 4, "// HIGH-D SEPARATION": 1 }, do: ["RESTART", "RESUME"], after: 6000, check: [],
+      see: "The colors mix in one cloud. Compare with a separation of 3, where the groups fall apart cleanly.",
+      why: "The map cannot show structure that is not in the neighborhoods. It is a picture of the data, not a classifier." },
+  ],
+  math: [String.raw`\min_Y\ \text{KL}(P\,\|\,Q)=\sum_{i\neq j}p_{ij}\log\frac{p_{ij}}{q_{ij}}`, "P says who is a neighbor in the original space, Q says it on the map. The points move until the two agree."],
+  trap: "Reading meaning into cluster sizes or the gaps between clusters. Both are side effects of the method. Use the map to get ideas, then check them in the original space.",
+  say: "t-SNE matches neighbor probabilities between the original space and a 2-D map. The heavy-tailed distribution on the map keeps clusters from crowding. It preserves local structure, not global distances. UMAP is faster and similar in spirit. I use both only for exploring.",
+};
 
 window.mountDemo(<TSNEDemo />);

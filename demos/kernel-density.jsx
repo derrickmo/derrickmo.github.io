@@ -16,7 +16,7 @@ const {
   Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 560, H = 420;
+const W = 700, H = 390;
 const XMIN = -3.4, XMAX = 3.4;
 const GRID = 280;
 
@@ -57,6 +57,7 @@ function KDEDemo() {
   }
   _useEffect(() => { sample(); /* eslint-disable-next-line */ }, [N, seed]);
 
+  const errRef = _useRef(null);
   // kernel function K(u), unit-ish, integrates to 1
   function K(u) {
     if (kernel === "gaussian") return Math.exp(-0.5 * u * u) / Math.sqrt(2 * Math.PI);
@@ -95,7 +96,7 @@ function KDEDemo() {
     ctx.clearRect(0, 0, W, H);
     const xs = data.current; if (!xs.length) return;
 
-    const padL = 16, padR = 16, padT = 30, padB = 40;
+    const padL = 16, padR = 236, padT = 30, padB = 40;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const PX = (x) => padL + ((x - XMIN) / (XMAX - XMIN)) * plotW;
     const baseY = padT + plotH;
@@ -112,7 +113,7 @@ function KDEDemo() {
     ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(padL, baseY); ctx.lineTo(W - padR, baseY); ctx.stroke();
     ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("DENSITY ESTIMATE  ·  sum of per-point kernels vs the true distribution", padL, 20);
+    ctx.fillText("THE ESTIMATE (violet) AND THE TRUTH (dashed)", padL, 20);
 
     // individual kernels (each contributes 1/(N h) K((x-xi)/h))
     if (showKernels) {
@@ -145,7 +146,15 @@ function KDEDemo() {
     // data rug
     ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
     for (let i = 0; i < xs.length; i++) { ctx.beginPath(); ctx.moveTo(PX(xs[i]), baseY); ctx.lineTo(PX(xs[i]), baseY + 8); ctx.stroke(); }
-    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("data (rug)", padL, baseY + 26);
+    ctx.fillStyle = "#64748b"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("your data points", padL, baseY + 26);
+    // the error for every bandwidth
+    const key = kernel + xs.length + xs[0]; if (!errRef.current || errRef.current.key !== key) errRef.current = { key, v: Array.from({ length: 47 }, (_, i) => { const h = 0.05 + i * 0.025; return [h, ise(h)]; }) };
+    const E = errRef.current.v, box = [508, 34, 688, H - 42], top = Math.max(...E.slice(3).map((q) => q[1])) * 1.1;
+    const a = window.drawAxes(ctx, box, { x: [0.05, 1.2], y: [0, top], xTicks: [0.2, 0.6, 1], xLabel: "bandwidth h", yLabel: "ERROR AT EVERY BANDWIDTH" });
+    ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 2; ctx.beginPath(); E.forEach(([h, e], i) => (i ? ctx.lineTo(a.sx(h), a.sy(Math.min(top, e))) : ctx.moveTo(a.sx(h), a.sy(Math.min(top, e))))); ctx.stroke();
+    const low = E.reduce((p, q) => (q[1] < p[1] ? q : p)), hs = silverman();
+    for (const [h, col, lab] of [[low[0], "#34d399", "best"], [hs, "#fbbf24", "Silverman"]]) { ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(a.sx(h), box[1] + (lab === "best" ? 14 : 28)); ctx.lineTo(a.sx(h), box[3]); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillText(lab, a.sx(h) + 3, box[1] + (lab === "best" ? 20 : 34)); }
+    ctx.fillStyle = "#e9d5ff"; ctx.beginPath(); ctx.arc(a.sx(bw), a.sy(Math.min(top, ise(bw))), 5, 0, 7); ctx.fill();
   }
 
   _useEffect(() => {
@@ -255,12 +264,36 @@ function KDEDemo() {
   );
 
   return (
-    <DemoLayout title="Kernel Density Estimation"
-      subtitle="Drop a kernel on every data point and sum them into a smooth, assumption-free density estimate. Drag the bandwidth to watch the bias/variance tradeoff play out: spiky overfitting at small h, oversmoothed bias at large h."
+    <DemoLayout
+      guide={GUIDE} title="Kernel Density Estimation"
+      subtitle="Put a small bump on every data point and add them up. The width of the bump decides what you see."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "White ticks are your data. Every point adds a small bump, and their sum is the violet curve. The dashed curve is the truth. The chart on the right shows the error for every bandwidth, with your choice as a dot.",
+  tries: [
+    { ask: "Set the bandwidth to 0.08.",
+      set: { "// BANDWIDTH  h": 0.08 }, do: [], after: 400, check: ["ISE vs TRUTH > 0.04"],
+      see: "A comb of spikes, one for nearly every point.",
+      why: "Each bump is so narrow that it only describes its own point. A new sample would give entirely different spikes: high variance." },
+    { ask: "Now 1.2.",
+      set: { "// BANDWIDTH  h": 1.2 }, do: [], after: 400, check: ["ISE vs TRUTH > 0.08"],
+      see: "One broad hill. The two peaks are gone.",
+      why: "The bumps are wider than the distance between the peaks, so they fill in the valley. That is bias, and it looks deceptively clean." },
+    { ask: "Press AUTO. Is the standard rule a good choice here?",
+      set: {  }, do: ["AUTO (SILVERMAN)"], after: 400, check: ["ISE vs TRUTH > 0.04"],
+      see: "Not very. Its bandwidth is 0.6 and it lies well to the right of the lowest error.",
+      why: "The rule assumes one bell curve. With two peaks the overall spread is large, so it smooths too much." },
+  ],
+  math: [String.raw`\hat f(x)=\frac1{nh}\sum_i K\!\left(\frac{x-x_i}{h}\right)`, "Put a bump K of width h on each point and take the average. The width matters far more than the shape of the bump."],
+  trap: "Trusting the default bandwidth in a plotting library. It can hide a second peak. Try half the value before you say there is only one group.",
+  say: "Kernel density estimation is a smooth histogram. Small bandwidth gives high variance, large bandwidth high bias, and I pick it by cross-validated likelihood. It breaks down beyond a few dimensions, because the data gets too sparse.",
+};
 
 window.mountDemo(<KDEDemo />);

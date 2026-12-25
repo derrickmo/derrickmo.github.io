@@ -12,14 +12,15 @@
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
   DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 460, H = 460, SC = 120;
+const W = 620, H = 440, SC = 165;
 const cx = W / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
 
-function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const rand = window.repeatableRandom();   // the same points for every setting
+function gauss() { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
 function genData(kind, n = 220) {
   const pts = [];
@@ -30,7 +31,7 @@ function genData(kind, n = 220) {
       pts.push({ x: c[0] + gauss() * 0.16, y: c[1] + gauss() * 0.16 });
     }
     // sprinkle some noise
-    for (let i = 0; i < 18; i++) pts.push({ x: (Math.random() * 2 - 1) * 1.2, y: (Math.random() * 2 - 1) * 1.2 });
+    for (let i = 0; i < 18; i++) pts.push({ x: (rand() * 2 - 1) * 1.2, y: (rand() * 2 - 1) * 1.2 });
   } else if (kind === "moons") {
     const half = (n / 2) | 0;
     for (let i = 0; i < half; i++) {
@@ -43,16 +44,16 @@ function genData(kind, n = 220) {
     }
   } else { // rings
     for (let i = 0; i < n / 3; i++) {
-      const a = Math.random() * Math.PI * 2;
+      const a = rand() * Math.PI * 2;
       const r = 0.95 + gauss() * 0.06;
       pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
     }
     for (let i = 0; i < n / 3; i++) {
-      const a = Math.random() * Math.PI * 2;
+      const a = rand() * Math.PI * 2;
       const r = 0.5 + gauss() * 0.05;
       pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
     }
-    for (let i = 0; i < 25; i++) pts.push({ x: (Math.random() * 2 - 1) * 1.2, y: (Math.random() * 2 - 1) * 1.2 });
+    for (let i = 0; i < 25; i++) pts.push({ x: (rand() * 2 - 1) * 1.2, y: (rand() * 2 - 1) * 1.2 });
   }
   return pts;
 }
@@ -107,6 +108,7 @@ function DBSCANDemo() {
   const dprRef = _useRef(1);
   const dataRef = _useRef(genData("blobs"));
   const [dataset, setDataset] = _useState("blobs");
+  const [, setTick] = _useState(0);   // the points live in a ref, so a new set needs its own redraw
   const [eps, setEps] = _useState(0.18);
   const [minPts, setMinPts] = _useState(5);
   const [showCore, setShowCore] = _useState(true);
@@ -154,7 +156,7 @@ function DBSCANDemo() {
     // eslint-disable-next-line
   });
 
-  _useEffect(() => { dataRef.current = genData(dataset); /* eslint-disable-next-line */ }, [dataset]);
+  _useEffect(() => { dataRef.current = genData(dataset); setTick(t => t + 1); /* eslint-disable-next-line */ }, [dataset]);
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const coreCount = result.isCore.filter(Boolean).length;
@@ -167,8 +169,8 @@ function DBSCANDemo() {
         help="Neighborhood radius. Smaller = stricter density requirement, more clusters fragment and more points become noise. Larger = clusters merge into a single blob. The single most consequential DBSCAN knob." />
       <Slider label="// MIN_PTS" min={2} max={15} step={1} value={minPts} onChange={setMinPts} tone="violet"
         help="Minimum neighbors (including self) needed for a point to be a core point. Heuristic: ~2*dim. Larger = stricter, more noise; smaller = more permissive, easier to cluster the long tail." />
-      <DemoButton onClick={() => { dataRef.current = genData(dataset); setEps(eps + 1e-9); }} primary>NEW DATA</DemoButton>
-      <Slider label="// SHOW EPS RINGS" min={0} max={1} step={1} value={showCore ? 1 : 0} onChange={(v) => setShowCore(!!v)}
+      <DemoButton onClick={() => { rand.next(); dataRef.current = genData(dataset); setTick(t => t + 1); }} primary>NEW DATA</DemoButton>
+      <Toggle label="// SHOW EPS RINGS" checked={showCore} onChange={setShowCore}
         help="Toggle the faint EPS-radius circles around every core point. Turning them on makes the density threshold visible at a glance." />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="CLUSTERS" value={result.clusters} accent="#fbbf24" />
@@ -248,12 +250,36 @@ function DBSCANDemo() {
   );
 
   return (
-    <DemoLayout title="DBSCAN: Density-Based Clustering"
-      subtitle="No k to pick. The density threshold defines the cluster and labels the rest as noise."
+    <DemoLayout
+      guide={GUIDE} title="DBSCAN: Density-Based Clustering"
+      subtitle="Clusters are places where points are crowded. Choose how close is close, and everything else counts as noise."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Colored points belong to a cluster, gray ones are noise. A circle shows the distance ε around a core point, one with enough neighbors. Clusters grow wherever circles of core points overlap.",
+  tries: [
+    { ask: "Take the two moons. Do you have to say how many clusters there are?",
+      set: { "// DATASET": "Moons" }, do: [], after: 400, check: ["CLUSTERS = 2"],
+      see: "No. It finds the two moons by itself and marks the stray points as noise.",
+      why: "It follows density from neighbor to neighbor, so any shape works. k-means would cut both moons in half." },
+    { ask: "Shrink ε to 0.06.",
+      set: { "// EPS": 0.06 }, do: [], after: 400, check: ["CLUSTERS > 4"],
+      see: "The clusters break into many small pieces, and much of the data turns into noise.",
+      why: "Few points still have five neighbors that close, so the chain of core points is broken." },
+    { ask: "Now ε = 0.5.",
+      set: { "// EPS": 0.5 }, do: [], after: 400, check: ["CLUSTERS < 3"],
+      see: "Groups melt together and there is hardly any noise left.",
+      why: "Every gap is now smaller than ε. One value has to suit the whole data set, which fails when dense and sparse groups exist side by side." },
+  ],
+  math: [String.raw`p\ \text{is core}\iff |\{q: d(p,q)\le\varepsilon\}|\ge \text{MinPts}`, "A point is core if enough others are nearby. Clusters are chains of core points, plus the points at their edges."],
+  trap: "Using it on many features without thought. In high dimensions distances become similar and no ε separates anything. Reduce the dimensions first.",
+  say: "DBSCAN groups points that are connected through dense regions and labels the rest as noise. It needs no number of clusters and handles any shape. It struggles with varying density, where I would use HDBSCAN. I choose ε from the bend in the k-distance plot.",
+};
 
 window.mountDemo(<DBSCANDemo />);

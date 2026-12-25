@@ -111,7 +111,7 @@ function LabelPropDemo() {
     }
     let last = performance.now();
     const tick = (now) => {
-      if (now - last > 55) { last = now; propagate(); setTick(t => t + 1); }
+      if (now - last > 32) { last = now; propagate(); setTick(t => t + 1); }
       draw();
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -129,7 +129,7 @@ function LabelPropDemo() {
     const { pts, N, F, isSeed, P } = st;
 
     ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("LABEL PROPAGATION  ·  a few seeds color the rest through the graph", 14, 18);
+    ctx.fillText("RINGED POINTS HAVE A LABEL. THE REST LISTEN TO THEIR NEIGHBORS", 14, 18);
 
     // nearest-neighbor edges (faint) to suggest the graph
     ctx.strokeStyle = "rgba(148,163,184,0.10)"; ctx.lineWidth = 1;
@@ -144,9 +144,9 @@ function LabelPropDemo() {
       const x = PX(pts[i][0]), y = PY(pts[i][1]);
       let col;
       if (tot < 1e-6) col = "rgba(100,116,139,0.55)"; // unlabeled & untouched = gray
-      else { const tcol = b / tot; const R = Math.round(96 + tcol * (248 - 96)), Gc = Math.round(165 + tcol * (113 - 165)), B = Math.round(250 + tcol * (113 - 250)); const conf = Math.min(1, Math.abs(a - b) / tot); col = `rgba(${R},${Gc},${B},${0.4 + 0.55 * conf})`; }
-      ctx.beginPath(); ctx.arc(x, y, isSeed[i] ? 6 : 3.6, 0, 7); ctx.fillStyle = col; ctx.fill();
-      if (isSeed[i]) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.stroke(); }
+      else { const conf = Math.abs(a - b) / tot; col = (b > a ? "rgba(248,113,113," : "rgba(96,165,250,") + (0.4 + 0.6 * Math.sqrt(conf)) + ")"; }   // hue = the winning class, strength = how clearly it wins
+      ctx.beginPath(); ctx.arc(x, y, isSeed[i] ? 7 : 4.6, 0, 7); ctx.fillStyle = col; ctx.fill();
+      if (isSeed[i]) { ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke(); }
     }
     ctx.fillStyle = st.conv ? "#34d399" : "#a855f7"; ctx.font = "600 12px Space Grotesk, sans-serif";
     ctx.fillText(st.conv ? "converged" : "spreading… step " + stepRef.current, 14, H - 12);
@@ -248,12 +248,36 @@ function LabelPropDemo() {
   );
 
   return (
-    <DemoLayout title="Label Propagation"
-      subtitle="Semi-supervised learning: give one or two labels per class and watch them spread through a similarity graph to color hundreds of unlabeled points along the shape of the data. Tune the graph width to see why the geometry, not the labels, does the work."
+    <DemoLayout
+      guide={GUIDE} title="Label Propagation"
+      subtitle="Label two points, let the rest find out from their neighbors."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Ringed points are the only ones with a label. In each step every other point takes a weighted average of its neighbors, so color flows along the crowded parts of the data.",
+  tries: [
+    { ask: "One label per class. How far do two labels get you?",
+      set: { "// SEEDS PER CLASS": 1 }, do: ["REPLAY"], after: 7000, check: ["UNLABELED ACCURACY > 85%", "LABELS USED = 2"],
+      see: "The color creeps along both moons and nearly all other points come out right.",
+      why: "Points in the same crowded region probably share a label. The unlabeled points show where these regions are." },
+    { ask: "Let every point listen to neighbors far away: width 0.5.",
+      set: { "// GRAPH WIDTH  sigma": 0.5 }, do: ["REPLAY"], after: 5000, check: ["UNLABELED ACCURACY < 75%"],
+      see: "One color takes over everything, and accuracy drops to a coin flip.",
+      why: "Every point now hears almost every other point, so all of them end up with nearly the same average. The label that is slightly better connected wins everywhere." },
+    { ask: "Two circles with a single label each.",
+      set: { "// DATA": "Circles", "// GRAPH WIDTH  sigma": 0.1 }, do: ["REPLAY"], after: 8000, check: ["UNLABELED ACCURACY > 80%", "UNLABELED ACCURACY < 98%"],
+      see: "The color runs around each ring, but it cannot cross the gaps in the outer one. The part behind the gaps takes its color from the inner ring.",
+      why: "The method assumes that a gap means a new class. Where a class has a hole in its own data, that assumption is wrong." },
+  ],
+  math: [String.raw`Y^{(t+1)}=D^{-1}W\,Y^{(t)},\quad\text{then reset the labeled rows}`, "Average your neighbors, weighted by similarity, and keep the known labels fixed. Repeat until nothing changes."],
+  trap: "Expecting it to help in every case. If the classes overlap, or the similarity does not reflect meaning, wrong labels spread just as well as right ones.",
+  say: "Label propagation spreads a few labels over a similarity graph. It relies on the assumption that classes are separated by low-density gaps. I would use it when labels are expensive and good embeddings exist, and I would check it on a small labeled set.",
+};
 
 window.mountDemo(<LabelPropDemo />);

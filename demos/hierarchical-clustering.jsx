@@ -16,7 +16,7 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 560, H = 460, NPTS = 44;
+const W = 700, H = 400, NPTS = 44;
 const PAL = ["#60a5fa", "#f87171", "#34d399", "#fbbf24", "#a855f7", "#22d3ee", "#fb923c", "#f472b6"];
 
 function HierClustDemo() {
@@ -99,7 +99,7 @@ function HierClustDemo() {
     const { N, merges, nodes } = st; const parent = Array.from({ length: nodes.length }, (_, i) => i);
     const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
     const nUnion = Math.max(0, N - k);
-    for (let m = 0; m < nUnion; m++) { const mg = merges[m]; parent[find(mg.a)] = find(mg.b); }
+    for (let m = 0; m < nUnion; m++) { const mg = merges[m]; parent[find(mg.a)] = mg.id; parent[find(mg.b)] = mg.id; }   // join both halves to the new node, or later merges miss them
     const roots = {}; const lab = new Array(N); let next = 0;
     for (let i = 0; i < N; i++) { const r = find(i); if (!(r in roots)) roots[r] = next++; lab[i] = roots[r]; }
     return { lab, count: next };
@@ -115,17 +115,17 @@ function HierClustDemo() {
     const { lab } = clustersAtK(st, kClusters);
 
     // ---- left: scatter colored by cluster ----
-    const lx = 14, ly = 40, lw = 248, lh = 380;
+    const lx = 14, ly = 40, lw = 320, lh = 320;   // square, so distances look as long as they are
     const SX = (x) => lx + ((x + 1) / 2) * lw, SY = (y) => ly + (1 - (y + 1) / 2) * lh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("CLUSTERS at the cut", lx, 28);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("THE POINTS, CUT INTO " + kClusters + (kClusters === 1 ? " CLUSTER" : " CLUSTERS"), lx, 28);
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(lx, ly, lw, lh);
     for (let i = 0; i < N; i++) { ctx.beginPath(); ctx.arc(SX(pts[i][0]), SY(pts[i][1]), 4, 0, 7); ctx.fillStyle = PAL[lab[i] % PAL.length]; ctx.fill(); }
 
     // ---- right: dendrogram ----
-    const dx0 = 286, dy0 = 40, dw = W - dx0 - 14, dh = 360;
+    const dx0 = 372, dy0 = 40, dw = W - dx0 - 14, dh = 320;
     const X = (x) => dx0 + (x / (N - 1)) * dw;
     const Y = (h) => dy0 + dh - (h / (hmax * 1.05)) * dh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("DENDROGRAM (merge tree)", dx0, 28);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("THE ORDER OF THE MERGES", dx0, 28);
     // determine cut height for k clusters: between merge[N-k-1] and merge[N-k]
     const mg = st.merges; const cutH = kClusters <= 1 ? hmax * 1.05 : (kClusters > N ? 0 : (mg[N - kClusters] ? (mg[N - kClusters].height + (mg[N - kClusters - 1] ? mg[N - kClusters - 1].height : 0)) / 2 : hmax * 1.05));
     // branches
@@ -140,8 +140,8 @@ function HierClustDemo() {
     // cut line
     ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(dx0, Y(cutH)); ctx.lineTo(dx0 + dw, Y(cutH)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("cut -> " + kClusters + " clusters", dx0 + dw - 130, Y(cutH) - 5);
-    ctx.fillStyle = "#64748b"; ctx.fillText("height = merge distance", dx0, dy0 + dh + 18);
+    ctx.fillStyle = "#fbbf24"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("cut here", dx0 + dw - 52, Y(cutH) - 5);
+    ctx.fillStyle = "#64748b"; ctx.fillText("height = distance at which two clusters joined", dx0, dy0 + dh + 18);
   }
 
   _useEffect(() => {
@@ -152,6 +152,9 @@ function HierClustDemo() {
   _useEffect(() => { draw(); });
 
   const st = sim.current;
+  // the cut that leaves the longest stretch of tree without a merge
+  const gap = st ? (() => { const h = st.merges.map((m) => m.height); let k = 2, g = -1; for (let q = 2; q <= 8; q++) { const d = h[st.N - q] - h[st.N - q - 1]; if (d > g) { g = d; k = q; } } return k; })() : 0;
+  const sizes = st ? (() => { const n = {}; clustersAtK(st, kClusters).lab.forEach((l) => { n[l] = (n[l] || 0) + 1; }); return Object.values(n); })() : [0];
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
@@ -168,7 +171,9 @@ function HierClustDemo() {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="CLUSTERS" value={kClusters} accent="#a855f7" />
-        <StatReadout label="POINTS / MERGES" value={st ? `${st.N} / ${st.N - 1}` : "—"} accent="#34d399" />
+        <StatReadout label="LONGEST GAP SUGGESTS" value={gap + " clusters"} accent="#fbbf24" />
+        <StatReadout label="LARGEST CLUSTER" value={Math.max(...sizes) + " of 44"} accent="#60a5fa" />
+        <StatReadout label="SMALLEST CLUSTER" value={Math.min(...sizes)} accent="#34d399" />
       </div>
       <Legend items={[
         { color: "#60a5fa", label: "cluster 1" },
@@ -239,12 +244,36 @@ function HierClustDemo() {
   );
 
   return (
-    <DemoLayout title="Hierarchical Clustering"
-      subtitle="Merge the two closest clusters over and over into a tree, then slide a cut across the dendrogram to read off any number of clusters from the same structure, with no k chosen up front. Switch the linkage to see compact, chained, or variance-minimizing clusters."
+    <DemoLayout
+      guide={GUIDE} title="Hierarchical Clustering"
+      subtitle="Merge the closest groups again and again until one is left, then cut the tree wherever you want."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Right: the history of all merges. Each bracket joins two clusters, and its height is how far apart they were. The amber line cuts the tree, and the branches below it are the clusters shown on the left.",
+  tries: [
+    { ask: "Your eye sees four groups. Cut the tree into 4. What does the longest gap in the tree suggest?",
+      set: { "// CUT -> CLUSTERS  k": 4 }, do: [], after: 400, check: ["LARGEST CLUSTER < 13", "SMALLEST CLUSTER > 9"],
+      see: "Four even groups of 11. The gap rule would stop at 3, because the two lower groups are close to each other.",
+      why: "Cutting where no merge happens for a long stretch is a useful hint, not a proof. The level you need depends on the question." },
+    { ask: "Look at the curved chain with Ward linkage and 2 clusters. Then use single linkage.",
+      set: { "// DATA": "Chain", "// LINKAGE": "Single", "// CUT -> CLUSTERS  k": 2 }, do: [], after: 400, check: ["LARGEST CLUSTER > 30"],
+      see: "Single linkage keeps nearly the whole curve together and splits off a small end piece. Ward cuts the curve in half.",
+      why: "Single linkage only asks for the closest pair, so it walks along a chain. Ward wants compact groups of similar size." },
+    { ask: "Data with no structure at all. Does it still give you 4 clusters?",
+      set: { "// DATA": "Uniform", "// CUT -> CLUSTERS  k": 4 }, do: [], after: 400, check: [],
+      see: "Yes, and the gap rule even agrees with it. Only the tree gives it away: merges happen at all heights, with no clear step.",
+      why: "A clustering method always returns clusters. Whether they mean something is a separate question." },
+  ],
+  math: [String.raw`d_{\text{Ward}}(A,B)=\sqrt{\tfrac{2|A||B|}{|A|+|B|}}\,\|\mu_A-\mu_B\|`, "Ward merges the pair that increases the spread within clusters the least. Single uses the closest pair, complete the farthest, average the mean."],
+  trap: "Reading similarity from the left to right order of the leaves. Every bracket can be flipped. Only the height at which two points join counts.",
+  say: "Hierarchical clustering merges the two closest clusters until one is left, which gives a tree. I can cut it at any level without running it again. It is deterministic, but it needs at least n squared memory, so I use it for thousands of points, not millions.",
+};
 
 window.mountDemo(<HierClustDemo />);

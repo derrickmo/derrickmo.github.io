@@ -12,10 +12,10 @@
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
   DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
+  Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 500, H = 470;
+const W = 700, H = 400;
 const PAL = ["#60a5fa", "#a855f7", "#34d399", "#fbbf24", "#f87171"];
 
 function SpectralClusteringDemo() {
@@ -34,6 +34,14 @@ function SpectralClusteringDemo() {
   function randn(r) { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
   const d2 = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const t = a[i] - b[i]; s += t * t; } return s; };
 
+  // The generators add the shapes one after another, so the index gives the true group.
+  const truth = (i) => (dataset === "blobs" ? Math.floor(i / 34) : Math.floor(i / 50));
+  // Share of points in the right group, under the best way of pairing cluster names with groups.
+  function agreement(asn) {
+    const G = dataset === "blobs" ? 3 : 2, m = Array.from({ length: K }, () => new Array(G).fill(0)); asn.forEach((c, i) => m[c][truth(i)]++);
+    const best = (c, used) => (c === K ? 0 : Math.max(best(c + 1, used), ...m[c].map((v, g) => (used.includes(g) ? 0 : v + best(c + 1, [...used, g])))));
+    return best(0, []) / asn.length;
+  }
   function gen(r) {
     const pts = [];
     if (dataset === "circles") {
@@ -102,7 +110,7 @@ function SpectralClusteringDemo() {
     const Wm = Array.from({ length: N }, () => new Array(N).fill(0));
     for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const w = Math.exp(-d2(pts[i], pts[j]) / (2 * sigma * sigma)); Wm[i][j] = w; Wm[j][i] = w; }
     const deg = Wm.map(row => row.reduce((a, b) => a + b, 0));
-    let asn;
+    let asn, view = pts;
     if (method === "kmeans") {
       asn = kmeans(pts, K, rng(777), 25);
     } else {
@@ -115,9 +123,9 @@ function SpectralClusteringDemo() {
       // embedding rows, normalized
       const emb = [];
       for (let i = 0; i < N; i++) { const row = vecs.map(v => v[i]); const nrm = Math.sqrt(row.reduce((a, x) => a + x * x, 0)) || 1e-9; emb.push(row.map(x => x / nrm)); }
-      asn = kmeans(emb, K, rng(777), 25);
+      asn = kmeans(emb, K, rng(777), 25); view = emb;
     }
-    ref.current = { pts, Wm, deg, asn };
+    ref.current = { pts, Wm, deg, asn, view, score: agreement(asn) };
   }
   _useEffect(() => { build(); setTick(t => t + 1); /* eslint-disable-next-line */ }, [dataset, method, sigma, K, seed]);
 
@@ -129,10 +137,11 @@ function SpectralClusteringDemo() {
     ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
     const pad = 36, plot = H - 40;
-    const PX = (x) => pad + x * (W - 2 * pad);
-    const PY = (y) => pad + y * (plot - pad);
+    const PX = (x) => 18 + x * 340;
+    const PY = (y) => 36 + y * 340;
 
-    ctx.fillStyle = "#94a3b8"; ctx.fillText((method === "spectral" ? "SPECTRAL" : "K-MEANS") + " clustering  ·  K=" + K + (showEdges && method === "spectral" ? "  ·  similarity graph shown" : ""), pad, 20);
+    ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(method === "spectral" ? "THE POINTS AND THEIR SIMILARITY GRAPH" : "THE POINTS", 18, 20);
 
     // edges (strongest few per node)
     if (showEdges && method === "spectral") {
@@ -149,13 +158,13 @@ function SpectralClusteringDemo() {
     // points
     st.pts.forEach((p, i) => { ctx.fillStyle = PAL[st.asn[i] % PAL.length]; ctx.beginPath(); ctx.arc(PX(p[0]), PY(p[1]), 4, 0, 7); ctx.fill(); });
 
-    if (method === "kmeans" && (dataset === "circles" || dataset === "moons")) {
-      ctx.fillStyle = "#f87171"; ctx.font = "11px JetBrains Mono, monospace";
-      ctx.fillText("k-means slices the shapes: it only sees distance, not connectivity", pad, H - 14);
-    } else if (method === "spectral") {
-      ctx.fillStyle = "#34d399"; ctx.font = "11px JetBrains Mono, monospace";
-      ctx.fillText("clusters = connected pieces of the graph", pad, H - 14);
-    }
+    // the space k-means works in: the plane itself, or two eigenvectors of the graph
+    const bx = 400, bw = 284, by = 64; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(method === "spectral" ? "THE SAME POINTS IN GRAPH COORDINATES" : "WHAT K-MEANS SEES: THE SAME PICTURE", bx, by - 12);
+    ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bw);
+    const lo = method === "spectral" ? -1.15 : 0, hi = method === "spectral" ? 1.15 : 1, r = rng(5);
+    st.view.forEach((p, i) => { const j = method === "spectral" ? 5 : 0; ctx.fillStyle = PAL[st.asn[i] % PAL.length] + "bb"; ctx.beginPath(); ctx.arc(bx + (p[0] - lo) / (hi - lo) * bw + (r() - 0.5) * j, by + (p[1] - lo) / (hi - lo) * bw + (r() - 0.5) * j, 3.5, 0, 7); ctx.fill(); });
+    ctx.fillStyle = "#94a3b8"; ctx.fillText(method === "spectral" ? "k-means runs here, where each shape is one small clump" : "it draws straight borders between centers", bx, by + bw + 16);
   }
 
   _useEffect(() => {
@@ -178,9 +187,9 @@ function SpectralClusteringDemo() {
       <Slider label="// CLUSTERS K" min={2} max={4} step={1} value={K} onChange={setK}
         help="Number of clusters, and the number of bottom Laplacian eigenvectors used as the embedding. Set it to the number of shapes you see." />
       <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#94a3b8", fontFamily: "JetBrains Mono, monospace", cursor: "pointer" }}>
-        <input type="checkbox" checked={showEdges} onChange={e => setShowEdges(e.target.checked)} /> show similarity graph
-      </label>
+      <Toggle label="// SHOW THE GRAPH" checked={showEdges} onChange={setShowEdges}
+        help="The strongest links of the similarity graph. Spectral clustering cuts where links are few and weak." />
+      <StatReadout label="MATCHES THE TRUE GROUPS" value={ref.current ? (ref.current.score * 100).toFixed(0) + "%" : "-"} accent="#34d399" />
       <Legend items={[
         { color: "#60a5fa", label: "cluster 1" },
         { color: "#a855f7", label: "cluster 2" },
@@ -246,12 +255,36 @@ function SpectralClusteringDemo() {
   );
 
   return (
-    <DemoLayout title="Spectral Clustering"
-      subtitle="Cluster by graph connectivity, not distance. Build a similarity graph, embed with the Laplacian's eigenvectors, and separate interlocking rings and moons that k-means cuts straight through."
+    <DemoLayout
+      guide={GUIDE} title="Spectral Clustering"
+      subtitle="Two rings that k-means cannot separate become easy once you cluster by connection instead of distance."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: the points and the links between similar ones. Right: the same points in the coordinates that the graph produces. k-means runs on the right picture and the colors carry over to the left.",
+  tries: [
+    { ask: "Two rings. What does plain k-means do?",
+      set: { "// METHOD": "k-means" }, do: [], after: 600, check: ["MATCHES THE TRUE GROUPS < 70%"],
+      see: "It cuts both rings in half. That is about as good as guessing.",
+      why: "It assigns each point to the nearest center, and that always gives straight borders." },
+    { ask: "Use the graph instead.",
+      set: { "// METHOD": "Spectral" }, do: [], after: 1200, check: ["MATCHES THE TRUE GROUPS > 98%"],
+      see: "Perfect. In the right picture each ring has shrunk to one small clump.",
+      why: "Points that are connected get almost the same coordinates, however far apart they are. After that, k-means has an easy job." },
+    { ask: "Make the links reach much further: σ = 0.2.",
+      set: { "// METHOD": "Spectral", "// RBF WIDTH σ": 0.2 }, do: [], after: 1200, check: ["MATCHES THE TRUE GROUPS < 80%"],
+      see: "It fails like k-means does.",
+      why: "The rings are 0.24 apart. With wide links they are tied together everywhere, and the graph no longer shows where one ends." },
+  ],
+  math: [String.raw`L_{\text{sym}}=I-D^{-1/2}WD^{-1/2}`, "W holds the similarities, D the total for each point. The eigenvectors with the smallest eigenvalues change little along strong links."],
+  trap: "Forgetting the cost. The full similarity matrix has n² entries and its eigenvectors cost up to n³. Use a sparse neighbor graph and an iterative solver.",
+  say: "Spectral clustering builds a similarity graph, takes the lowest eigenvectors of its Laplacian and runs k-means there. It is a relaxed way of finding a cheap cut through the graph. It finds shapes that k-means cannot, and its weak point is choosing the similarity width.",
+};
 
 window.mountDemo(<SpectralClusteringDemo />);

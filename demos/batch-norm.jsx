@@ -15,7 +15,7 @@ const {
   Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 480;
+const W = 620, H = 460;
 const B = 64, D = 24;
 
 function BatchNormDemo() {
@@ -79,7 +79,8 @@ function BatchNormDemo() {
     ctx.clearRect(0, 0, W, H);
     ctx.font = "11px JetBrains Mono, monospace"; ctx.textBaseline = "alphabetic";
     const st = ref.current; if (!st) return;
-    const L = st.layers.length, pad = 36, plotH = H - 92;
+    const jit = window.repeatableRandom(5);   // the same scatter on every redraw
+    const L = st.layers.length, pad = 36, plotH = H - 118;
 
     // y-range from data (robust clamp)
     const allAbs = []; st.layers.forEach(ly => ly.flat.forEach(v => allAbs.push(Math.abs(v))));
@@ -90,7 +91,7 @@ function BatchNormDemo() {
     const PX = (l) => pad + (l + 0.5) / L * (W - 2 * pad);
     const PY = (v) => pad + (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * (plotH - pad);
 
-    ctx.fillStyle = "#e2e8f0"; ctx.fillText("ACTIVATION DISTRIBUTION across depth" + (bn ? "  ·  BatchNorm ON" : ""), pad, 20);
+    ctx.fillStyle = "#e2e8f0"; ctx.fillText("ACTIVATIONS IN EACH LAYER" + (bn ? ", WITH BATCHNORM" : ", WITHOUT BATCHNORM"), pad, 20);
     // zero line
     ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad, PY(0)); ctx.lineTo(W - pad, PY(0)); ctx.stroke();
@@ -105,7 +106,7 @@ function BatchNormDemo() {
       const step = Math.max(1, Math.floor(ly.flat.length / 90));
       ctx.fillStyle = "rgba(168,85,247,0.5)";
       for (let i = 0; i < ly.flat.length; i += step) {
-        const jx = cx + (Math.random() - 0.5) * colW * 0.5;
+        const jx = cx + (jit() - 0.5) * colW * 0.5;
         ctx.beginPath(); ctx.arc(jx, PY(ly.flat[i]), 1.3, 0, 7); ctx.fill();
       }
       // mean tick
@@ -116,12 +117,9 @@ function BatchNormDemo() {
     });
     ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("layer →", pad, plotH + 24);
 
-    // std-across-depth strip
-    const sy = plotH + 34, sH = 34, smax = Math.max(...st.layers.map(l => l.std), 1e-6);
-    ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace"; ctx.fillText("std per layer (flat = healthy):", pad, sy + 4);
-    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath();
-    st.layers.forEach((ly, l) => { const x = PX(l), y = sy + 16 + (1 - ly.std / smax) * sH; l === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
-    ctx.stroke();
+    const smax = Math.max(1, ...st.layers.map((q) => q.std)) * 1.1, a = window.drawAxes(ctx, [pad, H - 60, W - pad, H - 10], { x: [0, L], y: [0, smax], xTicks: [], yTicks: smax > 4 ? [0, Math.round(smax / 2), Math.floor(smax)] : [0, 0.5, 1], yLabel: "SPREAD (STD) OF EACH LAYER. FLAT IS HEALTHY" });
+    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2; ctx.beginPath(); st.layers.forEach((q, l) => { const x = PX(l), y = a.sy(q.std); l ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+    ctx.fillStyle = "#34d399"; st.layers.forEach((q, l) => { ctx.beginPath(); ctx.arc(PX(l), a.sy(q.std), 2.6, 0, 7); ctx.fill(); });
   }
 
   _useEffect(() => {
@@ -223,12 +221,36 @@ function BatchNormDemo() {
   );
 
   return (
-    <DemoLayout title="Batch Normalization"
-      subtitle="Watch a mini-batch activation distribution drift, explode, or saturate across a deep stack. Then turn BatchNorm on and see every layer snap back to a healthy unit-variance spread."
+    <DemoLayout
+      guide={GUIDE} title="Batch Normalization"
+      subtitle="Watch signals explode or fade as they pass through a deep network, then fix every layer with one switch."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/training-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each column is a layer and each dot an activation. The blue band shows the typical spread. The green line at the bottom is that spread for each layer. It should be flat.",
+  tries: [
+    { ask: "Take ReLU with large starting weights: gain 3. What happens with depth?",
+      set: { "// ACTIVATION": "ReLU", "// WEIGHT GAIN": 3 }, do: [], after: 400, check: ["FINAL-LAYER STD > 8"],
+      see: "The activations explode. Each layer multiplies the spread again.",
+      why: "The gain applies at every layer, so nine layers mean nine multiplications." },
+    { ask: "Same weights, but switch BatchNorm on.",
+      set: { "// ACTIVATION": "ReLU", "// WEIGHT GAIN": 3, "BATCHNORM": true }, do: [], after: 400, check: ["FINAL-LAYER STD < 2"],
+      see: "All layers look alike, and the green line is flat.",
+      why: "Every layer is brought back to mean 0 and spread 1 before the activation. The scale of the weights no longer matters." },
+    { ask: "Now tiny weights without it: tanh and gain 0.4.",
+      set: { "// ACTIVATION": "tanh", "// WEIGHT GAIN": 0.4, "BATCHNORM": false }, do: [], after: 400, check: ["FINAL-LAYER STD < 0.05"],
+      see: "The signal fades away to nothing.",
+      why: "0.4 multiplied nine times is less than 0.001. If all activations are the same, the gradients carry no information." },
+  ],
+  math: [String.raw`\hat x=\frac{x-\mu_B}{\sqrt{\sigma_B^2+\epsilon}},\qquad y=\gamma\hat x+\beta`, "Standardize each feature over the batch, then let the network choose a new scale γ and shift β."],
+  trap: "Forgetting model.eval() at test time. Batch statistics are then computed from the test batch, and predictions depend on who else is in it.",
+  say: "BatchNorm standardizes each feature over the batch and learns a scale and shift. It allows higher learning rates and makes initialization less critical. At test time it uses running averages. For small batches and for sequences I use LayerNorm, which works on each example alone.",
+};
 
 window.mountDemo(<BatchNormDemo />);

@@ -5,16 +5,17 @@
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
   DemoLayout, DemoP, DemoUL, DemoLI,
-  SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
+  Slider, SegmentedControl, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 460, H = 460, SC = 150;
-const cx = W / 2, cy = H / 2;
+const W = 700, H = 440, MAP = 440, SC = 140;
+const cx = MAP / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
-const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const rand = window.repeatableRandom();
+const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-function genData(kind, n = 160) {
-  const pts = [];
+function genData(kind, units = 1, n = 160) {
+  rand.restart(); const pts = [];
   if (kind === "correlated") {
     const ang = Math.PI / 5;
     const ca = Math.cos(ang), sa = Math.sin(ang);
@@ -22,9 +23,9 @@ function genData(kind, n = 160) {
   } else if (kind === "clusters") {
     for (let i = 0; i < n; i++) { const c = i % 2 ? 0.5 : -0.5; pts.push({ x: c + gauss() * 0.18, y: c * 0.8 + gauss() * 0.18 }); }
   } else { // ring
-    for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, r = 0.8 + gauss() * 0.06; pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r * 0.6 }); }
+    for (let i = 0; i < n; i++) { const a = rand() * Math.PI * 2, r = 0.8 + gauss() * 0.06; pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r * 0.6 }); }
   }
-  return pts;
+  return units === 1 ? pts : pts.map((p) => ({ x: p.x / units, y: p.y }));
 }
 
 function eig2(a, b, c) {
@@ -41,7 +42,9 @@ function PCADemo() {
   const dataRef = _useRef(genData("correlated"));
   const [dataset, setDataset] = _useState("correlated");
   const [project, setProject] = _useState(false);
-  const [stats, setStats] = _useState({ pc1: 0, pc2: 0 });
+  const [angle, setAngle] = _useState(90);
+  const [units, setUnits] = _useState(false);
+  const [stats, setStats] = _useState({ pc1: 0, pc2: 0, you: 0, best: 0 });
 
   function draw() {
     const cv = canvasRef.current; if (!cv) return;
@@ -58,14 +61,16 @@ function PCADemo() {
 
     // axes
     ctx.strokeStyle = "rgba(96,165,250,0.12)"; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(MAP, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
 
     // PC1 line (through centroid)
-    if (project) {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, MAP, H); ctx.clip();
+    const th = angle * Math.PI / 180, u = [Math.cos(th), Math.sin(th)];   // the reader's own axis
+    {
       const t = 2.4;
-      ctx.strokeStyle = "rgba(192,132,252,0.5)"; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#c084fc"; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.moveTo(px(mx - v1[0] * t), py(my - v1[1] * t)); ctx.lineTo(px(mx + v1[0] * t), py(my + v1[1] * t));
+      ctx.moveTo(px(mx - u[0] * t), py(my - u[1] * t)); ctx.lineTo(px(mx + u[0] * t), py(my + u[1] * t));
       ctx.stroke(); ctx.setLineDash([]);
     }
     // points (+ projection)
@@ -74,9 +79,9 @@ function PCADemo() {
       ctx.fillStyle = "#60a5fa";
       ctx.beginPath(); ctx.arc(px(p.x), py(p.y), 3, 0, Math.PI * 2); ctx.fill();
       if (project) {
-        const proj = dx * v1[0] + dy * v1[1];
-        const qx = mx + proj * v1[0], qy = my + proj * v1[1];
-        ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 0.7;
+        const proj = dx * u[0] + dy * u[1];
+        const qx = mx + proj * u[0], qy = my + proj * u[1];
+        ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 0.8;
         ctx.beginPath(); ctx.moveTo(px(p.x), py(p.y)); ctx.lineTo(px(qx), py(qy)); ctx.stroke();
         ctx.fillStyle = "#c084fc"; ctx.beginPath(); ctx.arc(px(qx), py(qy), 2.6, 0, Math.PI * 2); ctx.fill();
       }
@@ -98,17 +103,31 @@ function PCADemo() {
     arrow(v2, l2, "#34d399");
     ctx.fillStyle = "#e0e7ff"; ctx.beginPath(); ctx.arc(px(mx), py(my), 4, 0, Math.PI * 2); ctx.fill();
 
-    setStats({ pc1: Math.round(100 * l1 / tot), pc2: Math.round(100 * l2 / tot) });
+    ctx.restore();
+
+    // how much of the variance an axis keeps, at every angle
+    const keep = (t) => { const p = Math.cos(t), q = Math.sin(t); return (a * p * p + 2 * b * p * q + c * q * q) / tot; };
+    const box = [494, 60, 684, 250], ax = window.drawAxes(ctx, box, { x: [0, 180], y: [0, 1], xTicks: [0, 90, 180], yTicks: [0, 0.5, 1], xFmt: (v) => v + "°", yFmt: (v) => v * 100 + "%", yLabel: "VARIANCE KEPT BY EACH AXIS" });
+    ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1.8; ctx.beginPath(); for (let d = 0; d <= 180; d += 2) { const X = ax.sx(d), Y = ax.sy(keep(d * Math.PI / 180)); d ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke();
+    const bd = (Math.atan2(v1[1], v1[0]) * 180 / Math.PI + 360) % 180, mark = (d, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ax.sx(d), ax.sy(keep(d * Math.PI / 180)), 5, 0, 7); ctx.fill(); };
+    mark(bd, "#fbbf24"); mark(angle, "#c084fc");
+    // the data after projection onto the reader's axis
+    ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#cbd5e1"; ctx.fillText("WHAT IS LEFT: ONE NUMBER PER POINT", 464, 316);
+    ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.beginPath(); ctx.moveTo(464, 344); ctx.lineTo(688, 344); ctx.stroke();
+    ctx.fillStyle = "rgba(192,132,252,0.55)"; for (const p of pts) { const s = (p.x - mx) * u[0] + (p.y - my) * u[1]; ctx.beginPath(); ctx.arc(576 + Math.max(-110, Math.min(110, s * 62)), 344, 3, 0, 7); ctx.fill(); }
+
+    const next = { pc1: Math.round(100 * l1 / tot), pc2: Math.round(100 * l2 / tot), you: keep(th), best: Math.round(bd) };
+    setStats((s) => (s.pc1 === next.pc1 && s.you === next.you && s.best === next.best ? s : next));
   }
 
-  function reseed() { dataRef.current = genData(dataset); draw(); }
+  function reseed() { rand.next(); dataRef.current = genData(dataset, units ? 6 : 1); draw(); }
   _useEffect(() => {
     const cv = canvasRef.current;
     dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
-  _useEffect(() => { draw(); }, [project]);
-  _useEffect(() => { dataRef.current = genData(dataset); draw(); }, [dataset]);
+  _useEffect(() => { draw(); }, [project, angle]);
+  _useEffect(() => { dataRef.current = genData(dataset, units ? 6 : 1); draw(); }, [dataset, units]);
 
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
@@ -116,10 +135,16 @@ function PCADemo() {
       <SegmentedControl label="// DATASET" value={dataset} onChange={setDataset}
         options={[{ value: "correlated", label: "Correlated" }, { value: "clusters", label: "Clusters" }, { value: "ring", label: "Ring" }]}
         help="The data shape. 'Correlated' has one dominant direction so PCA compresses it well; 'Ring' spreads variance every way, which PCA can't reduce cleanly." />
-      <Toggle label="// PROJECT ONTO PC1" checked={project} onChange={setProject} tone="violet"
-        help="Collapse every point onto the top principal axis, which is the dimensionality reduction itself. Notice how little is lost when PC2 carries little variance." />
+      <Slider label="// YOUR AXIS" min={0} max={180} step={1} value={angle} onChange={setAngle} suffix="°" tone="violet"
+        help="Turn the dashed axis by hand and watch how much of the variance it keeps. PCA finds the best angle directly, without turning." />
+      <DemoButton onClick={() => setAngle(stats.best)}>SNAP TO PC1</DemoButton>
+      <Toggle label="// FEATURE 1 IN OTHER UNITS" checked={units} onChange={setUnits}
+        help="Divides the horizontal feature by 6, as if you had switched from centimeters to inches and a bit more. Nothing about the data changed, but the principal axes do." />
+      <Toggle label="// PROJECT THE POINTS" checked={project} onChange={setProject} tone="violet"
+        help="Drop every point onto your axis, which is the dimensionality reduction itself. Notice how little is lost when PC2 carries little variance." />
       <DemoButton onClick={reseed} primary>NEW DATA</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="YOUR AXIS KEEPS" value={(stats.you * 100).toFixed(0) + "%"} accent="#c084fc" />
         <StatReadout label="PC1 VARIANCE" value={stats.pc1 + "%"} accent="#fbbf24" />
         <StatReadout label="PC2 VARIANCE" value={stats.pc2 + "%"} accent="#34d399" />
       </div>
@@ -146,7 +171,7 @@ function PCADemo() {
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Turn on <b>Project onto PC1</b> to collapse every point onto that first axis.
+        Turn on <b>Project the points</b> and press SNAP TO PC1 to collapse every point onto that first axis.
         That is dimensionality reduction: trading the small-variance direction for a
         compact 1-D representation that keeps most of the information. Look at how
         little PC2 carries on the correlated set. The same eigen-decomposition powers
@@ -186,12 +211,36 @@ function PCADemo() {
   );
 
   return (
-    <DemoLayout title="Principal Component Analysis"
-      subtitle="Find the axes of greatest variance, then project onto them. Dimensionality reduction, made visible."
+    <DemoLayout
+      guide={GUIDE} title="Principal Component Analysis"
+      subtitle="Turn an axis by hand to find the direction that keeps the most information, then see PCA do it in one step."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The amber arrow is the direction with the most spread and green is at a right angle to it. The dashed violet line is your own axis. The chart shows how much variance is kept at each angle, and below it is what remains after projecting.",
+  tries: [
+    { ask: "Turn your axis to 126°, at a right angle to the cloud. How much is left?",
+      set: { "// YOUR AXIS": 126, "// PROJECT THE POINTS": true }, do: [], after: 400, check: ["YOUR AXIS KEEPS < 15%"],
+      see: "Less than a tenth. All points land on top of each other.",
+      why: "The points hardly differ in that direction. Their differences lie along the cloud, and projection has thrown them away." },
+    { ask: "Now snap to the best axis.",
+      set: { "// PROJECT THE POINTS": true }, do: ["SNAP TO PC1"], after: 400, check: ["YOUR AXIS KEEPS > 88%"],
+      see: "One number per point keeps over 90% of the variance. Your dot in the chart is at the top of the curve.",
+      why: "PCA finds this angle from the covariance matrix. Its first eigenvector is the maximum of the curve." },
+    { ask: "Record feature 1 in other units. Is PC1 still the same direction?",
+      set: { "// FEATURE 1 IN OTHER UNITS": true }, do: ["SNAP TO PC1"], after: 400, check: [],
+      see: "No. The arrow turns almost vertical, although nothing in the world has changed.",
+      why: "Variance depends on units. The feature with the larger numbers wins, so standardize features that are measured in different units." },
+  ],
+  math: [String.raw`\Sigma=\tfrac1n X^{\top}X=V\Lambda V^{\top},\qquad \text{kept}=\frac{\lambda_1+\dots+\lambda_k}{\sum_i\lambda_i}`, "Center the data and take the eigenvectors of its covariance. Each eigenvalue is the variance along its direction."],
+  trap: "Assuming that directions with much variance are the useful ones. PCA never sees the labels, and the signal may lie in a small component.",
+  say: "PCA rotates the data onto orthogonal axes ordered by variance, and I keep the first few. It is computed with an SVD. I center first, standardize when units differ, and fit it on the training data only. It captures linear structure, not curved shapes.",
+};
 
 window.mountDemo(<PCADemo />);

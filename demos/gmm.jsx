@@ -11,7 +11,8 @@ const {
 const W = 460, H = 460, SC = 130;
 const cx = W / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
-const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const rand = window.repeatableRandom();
+const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const PAL = [[96, 165, 250], [192, 132, 252], [52, 211, 153], [251, 191, 36]];
 
 function genData(n = 200) {
@@ -50,7 +51,7 @@ function initModel(pts, K) {
   const comps = [];
   const used = new Set();
   for (let k = 0; k < K; k++) {
-    let i; do { i = (Math.random() * pts.length) | 0; } while (used.has(i)); used.add(i);
+    let i; do { i = (rand() * pts.length) | 0; } while (used.has(i)); used.add(i);
     comps.push({ mean: [pts[i].x, pts[i].y], cov: [0.15, 0, 0.15], pi: 1 / K });
   }
   return comps;
@@ -175,6 +176,7 @@ function GMMDemo() {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="ITERATION" value={stats.iter} />
+        <StatReadout label="BIC (LOWER IS BETTER)" value={Math.round(-2 * stats.ll * dataRef.current.length + (6 * K - 1) * Math.log(dataRef.current.length))} accent="#fbbf24" />
         <StatReadout label="AVG LOG-LIK" value={stats.ll.toFixed(2)} accent="var(--violet-lt)" />
       </div>
       <Legend items={[{ color: "rgb(96,165,250)", label: "COMP 1" }, { color: "rgb(192,132,252)", label: "COMP 2" }, { color: "rgb(52,211,153)", label: "COMP 3" }, { color: "rgb(251,191,36)", label: "COMP 4" }]} />
@@ -243,12 +245,36 @@ function GMMDemo() {
   );
 
   return (
-    <DemoLayout title="Gaussian Mixtures & EM"
-      subtitle="Soft clustering: fit overlapping Gaussians with Expectation-Maximization and watch the log-likelihood climb."
+    <DemoLayout
+      guide={GUIDE} title="Gaussian Mixtures & EM"
+      subtitle="Clusters with soft edges: every point can belong to several groups at once. Watch EM fit the ellipses."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each pair of ellipses is one Gaussian, at one and two standard deviations. The color of a point is a mix: a point between two groups belongs partly to both.",
+  tries: [
+    { ask: "Run it with 3 components. When do the ellipses stop moving?",
+      set: { "// COMPONENTS (K)": "3" }, do: ["RESET FIT", "RUN"], after: 6000, check: ["ITERATION > 15", "AVG LOG-LIK > -1"],
+      see: "After about ten steps, and the log-likelihood never goes down on the way.",
+      why: "EM alternates between sharing out the points and refitting the ellipses. Each half can only improve the fit." },
+    { ask: "Give it a fourth component. Which number tells you it is one too many?",
+      set: { "// COMPONENTS (K)": "4" }, do: ["RESET FIT", "RUN"], after: 6000, check: ["ITERATION > 15"],
+      see: "The log-likelihood goes up a little, but BIC gets worse.",
+      why: "More components always fit better. BIC charges for each extra parameter, and here the gain is not worth the six new ones." },
+    { ask: "Two components for three groups.",
+      set: { "// COMPONENTS (K)": "2" }, do: ["RESET FIT", "RUN"], after: 6000, check: ["AVG LOG-LIK < -1"],
+      see: "One ellipse stretches over two groups and covers the empty space between them.",
+      why: "The model has to explain every point. With too few parts it pretends that the gap is populated." },
+  ],
+  math: [String.raw`r_{ik}=\frac{\pi_k\,N(x_i\mid\mu_k,\Sigma_k)}{\sum_j\pi_j\,N(x_i\mid\mu_j,\Sigma_j)}`, "The share of point i that belongs to component k. The next step recomputes each mean and covariance, weighted by these shares."],
+  trap: "Letting a component shrink onto a single point. Its density goes to infinity and so does the likelihood. Add a small value to the covariance, as this demo does.",
+  say: "A Gaussian mixture is soft clustering with ellipses, fitted by EM: compute responsibilities, then refit the parameters. k-means is the special case with equal round clusters and hard assignment. EM finds a local optimum, so I run it several times and choose K with BIC.",
+};
 
 window.mountDemo(<GMMDemo />);

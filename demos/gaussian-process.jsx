@@ -16,8 +16,8 @@ const {
   Slider, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 440;
-const PAD = 40, YLO = -3, YHI = 3;
+const W = 640, H = 400;
+const PAD = 40, YLO = -2.5, YHI = 2.5;
 const G = 120;
 
 function GaussianProcessDemo() {
@@ -31,9 +31,9 @@ function GaussianProcessDemo() {
   const post = _useRef(null);
 
   const PX = (x) => PAD + x * (W - 2 * PAD);
-  const PY = (y) => PAD + (1 - (y - YLO) / (YHI - YLO)) * (H - 60 - PAD);
+  const PY = (y) => PAD + (1 - (y - YLO) / (YHI - YLO)) * (H - 34 - PAD);
   const invPX = (px) => (px - PAD) / (W - 2 * PAD);
-  const invPY = (py) => YLO + (1 - (py - PAD) / (H - 60 - PAD)) * (YHI - YLO);
+  const invPY = (py) => YLO + (1 - (py - PAD) / (H - 34 - PAD)) * (YHI - YLO);
 
   const kern = (a, b) => sigf * sigf * Math.exp(-((a - b) ** 2) / (2 * ell * ell));
 
@@ -56,6 +56,16 @@ function GaussianProcessDemo() {
     }
     return L;
   }
+
+  // log p(y | length scale): how well this kernel explains the points, with a built-in price for
+  // being too flexible. Its peak is the usual way to choose the length scale.
+  function evidence(l) {
+    const n = pts.length; if (!n) return null;
+    const L = chol(pts.map((a, i) => pts.map((b, j) => sigf * sigf * Math.exp(-((a.x - b.x) ** 2) / (2 * l * l)) + (i === j ? noise * noise + 1e-7 : 0)))), z = [];
+    for (let i = 0; i < n; i++) { let s = pts[i].y; for (let k = 0; k < i; k++) s -= L[i][k] * z[k]; z[i] = s / L[i][i]; }
+    return -0.5 * z.reduce((s, v) => s + v * v, 0) - L.reduce((s, r, i) => s + Math.log(r[i]), 0) - n / 2 * Math.log(2 * Math.PI);
+  }
+  const fitEll = () => { let b = 0.12, bv = -Infinity; for (let l = 0.03; l <= 0.5001; l += 0.01) { const v = evidence(l); if (v !== null && v > bv) { bv = v; b = l; } } setEll(+b.toFixed(2)); };
 
   function compute() {
     const grid = Array.from({ length: G }, (_, i) => i / (G - 1));
@@ -113,7 +123,7 @@ function GaussianProcessDemo() {
     // axes
     ctx.strokeStyle = "rgba(148,163,184,0.25)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(PAD, PY(0)); ctx.lineTo(W - PAD, PY(0)); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.fillText("GP POSTERIOR  ·  click to add a point  ·  band = ±2σ uncertainty", PAD, 20);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("click to add a point", PAD, 20);
 
     // ±2σ band
     ctx.beginPath();
@@ -157,11 +167,17 @@ function GaussianProcessDemo() {
         help="Prior amplitude, meaning how far functions are expected to swing from zero. Sets the width of the band where you have no data." />
       <Slider label="// NOISE σ_n" min={0.01} max={0.6} step={0.01} value={noise} onChange={setNoise}
         help="Assumed observation noise. Higher = the mean no longer passes exactly through points (it smooths through them) and the band stays wider even at the data." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSampleSeed(s => s + 1)} primary>NEW SAMPLES</DemoButton>
+        <DemoButton onClick={fitEll} disabled={!pts.length}>FIT THE LENGTHSCALE</DemoButton>
+        <DemoButton onClick={() => setPts(Array.from({ length: 9 }, (_, i) => { const x = 0.04 + i * 0.115; return { x, y: 1.3 * Math.sin(9 * x) + [0.1, -0.12, 0.05, 0.14, -0.08, -0.03, 0.12, -0.1, 0.04][i] }; }))}>9 POINTS FROM A WAVE</DemoButton>
         <DemoButton onClick={() => setPts([])}>CLEAR</DemoButton>
       </div>
-      <StatReadout label="OBSERVATIONS" value={pts.length} accent="#e2e8f0" />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="OBSERVATIONS" value={pts.length} accent="#e2e8f0" />
+        <StatReadout label="LOG EVIDENCE" value={pts.length ? evidence(ell).toFixed(2) : "-"} accent="#34d399" />
+        <StatReadout label="WIDEST BAND" value={post.current ? "± " + (2 * Math.max(...post.current.sd)).toFixed(2) : "-"} accent="#60a5fa" />
+      </div>
       <Legend items={[
         { color: "#60a5fa", label: "posterior mean" },
         { color: "#60a5fa", label: "±2σ band" },
@@ -223,12 +239,36 @@ function GaussianProcessDemo() {
   );
 
   return (
-    <DemoLayout title="Gaussian Processes"
-      subtitle="A distribution over functions with closed-form uncertainty. Click to add observations and watch the posterior mean bend and the ±2σ band pinch shut at data and flare open where you have none. Tune the kernel to reshape the prior."
+    <DemoLayout
+      guide={GUIDE} title="Gaussian Processes"
+      subtitle="Click to add measurements and see a whole family of functions narrow down, together with an honest error band."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The blue line is the best guess, the band covers 95% of the plausible functions, and violet curves are examples of them. Click to add a measurement.",
+  tries: [
+    { ask: "Load nine points from a wave and set the length scale far too short.",
+      set: { "// LENGTHSCALE ℓ": 0.03 }, do: ["9 POINTS FROM A WAVE"], after: 500, check: ["OBSERVATIONS > 8", "LOG EVIDENCE < -9"],
+      see: "The guess drops back to zero between the points, and the band opens up again and again.",
+      why: "With a short reach, a point only says something about its immediate surroundings. The model does not see the wave." },
+    { ask: "Let the data choose the length scale.",
+      set: {  }, do: ["9 POINTS FROM A WAVE", "FIT THE LENGTHSCALE"], after: 600, check: ["OBSERVATIONS > 8", "LOG EVIDENCE > -9"],
+      see: "It picks a longer reach. The wave appears, the band gets thin, and the log evidence is higher.",
+      why: "The evidence rewards explaining the points and charges for flexibility that was not needed. You get a good value without a validation set." },
+    { ask: "Remove all points.",
+      set: {  }, do: ["CLEAR"], after: 400, check: ["OBSERVATIONS < 1", "WIDEST BAND > 1.9"],
+      see: "You see the prior: a flat guess, an equally wide band everywhere and random smooth curves.",
+      why: "The kernel alone decides what counts as a plausible function. Data then removes the ones that do not fit." },
+  ],
+  math: [String.raw`\mu_*=k_*^{\top}(K+\sigma_n^2I)^{-1}y,\qquad \sigma_*^2=k_{**}-k_*^{\top}(K+\sigma_n^2I)^{-1}k_*`, "The guess is a weighted sum of the measurements, weighted by closeness. The uncertainty depends only on where you measured, not on what you found."],
+  trap: "Ignoring the cost. The exact solution inverts an n by n matrix, which is n³ work. Beyond about 10,000 points you need approximations.",
+  say: "A Gaussian process is a distribution over functions, defined by a kernel. It gives a prediction with uncertainty in closed form, and I fit the kernel by maximizing the marginal likelihood. It is excellent for small, expensive data, as in Bayesian optimization, and scales with n cubed.",
+};
 
 window.mountDemo(<GaussianProcessDemo />);

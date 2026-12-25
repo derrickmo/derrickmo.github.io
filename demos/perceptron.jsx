@@ -108,8 +108,6 @@ function PerceptronDemo() {
     // axes
     ctx.strokeStyle = "rgba(148,163,184,0.14)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(PX(-1.25), PY(0)); ctx.lineTo(PX(1.25), PY(0)); ctx.moveTo(PX(0), PY(-1.25)); ctx.lineTo(PX(0), PY(1.25)); ctx.stroke();
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("PERCEPTRON  ·  one corrective nudge per misclassified point", 16, 20);
 
     // decision boundary  w·x + b = 0
     const wn = Math.hypot(w[0], w[1]);
@@ -229,12 +227,36 @@ function PerceptronDemo() {
   );
 
   return (
-    <DemoLayout title="The Perceptron"
-      subtitle="Watch the original learning algorithm swing a decision boundary into place, one corrective nudge per misclassified point. Separable data converges by theorem. Raise the class overlap to see it never settle, the limitation that launched margins, kernels, and backprop."
+    <DemoLayout
+      guide={GUIDE} title="The Perceptron"
+      subtitle="The oldest learning rule: touch nothing until you make a mistake, then nudge the line toward the point you got wrong."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/neural-nets/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The white line is the current border and the amber arrow points to the positive side. Points with an amber ring are on the wrong side. One point is checked at a time, and only a mistake moves the line.",
+  tries: [
+    { ask: "The classes do not overlap. Does it ever stop?",
+      set: { "// CLASS OVERLAP": 0 }, do: ["RESUME"], after: 9000, check: ["STATUS has CONVERGED"],
+      see: "Yes. After a few rounds there are no mistakes left and the line stays where it is.",
+      why: "Every correction turns the line a little toward a solution, and theory limits how many corrections are needed. The wider the gap, the fewer." },
+    { ask: "Let the classes overlap by 0.8.",
+      set: { "// CLASS OVERLAP": 0.8 }, do: ["RESUME"], after: 6000, check: ["STATUS has SEARCHING"],
+      see: "The line keeps jumping back and forth.",
+      why: "No line gets everything right, so there is always another mistake to react to. It has no notion of good enough. Logistic regression does." },
+    { ask: "Take a tenth of the learning rate. Does it need longer?",
+      set: { "// CLASS OVERLAP": 0, "// LEARNING RATE  η": 0.05 }, do: ["RESUME"], after: 9000, check: [],
+      see: "No. Here it needs even fewer corrections.",
+      why: "Scaling w does not move the border w·x = 0. The rate only matters compared with the starting weights, so a small one just takes a different path." },
+  ],
+  math: [String.raw`\text{if } y_i(w\cdot x_i)\le 0:\quad w\leftarrow w+\eta\,y_i x_i`, "Only learn from mistakes. Add the point to the weights if it should be positive, subtract it if not."],
+  trap: "Thinking that it finds the best line. It stops at the first one that works, which can pass very close to a point. The SVM fixes this with a margin.",
+  say: "The perceptron updates its weights only on mistakes and converges if the data is linearly separable. It cannot learn XOR. That limit led to hidden layers, and its instability on overlapping data to smooth losses such as cross-entropy.",
+};
 
 window.mountDemo(<PerceptronDemo />);

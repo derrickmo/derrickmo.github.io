@@ -33,7 +33,6 @@ function eig2(a, b, c) { // symmetric [[a,b],[b,c]]
 
 function NaiveBayesDemo() {
   const canvasRef = _useRef(null);
-  const regRef = _useRef(null);
   const dprRef = _useRef(1);
   const [tilt, setTilt] = _useState(0.0);
   const [model, setModel] = _useState("naive");
@@ -87,8 +86,8 @@ function NaiveBayesDemo() {
     const th = tilt * 1.1;          // shared tilt rotates both class covariances
     const ct = Math.cos(th), stt = Math.sin(th);
     const spec = [
-      { mx: -0.55, my: -0.35, sx: 0.5, sy: 0.16 },
-      { mx: 0.55, my: 0.35, sx: 0.5, sy: 0.16 },
+      { mx: -0.38, my: -0.08, sx: 0.17, sy: 0.5 },
+      { mx: 0.38, my: 0.08, sx: 0.17, sy: 0.5 },
     ];
     const pts = [];
     spec.forEach((s, ci) => {
@@ -100,28 +99,9 @@ function NaiveBayesDemo() {
     });
     const f = fit(pts);
     sim.current = { pts, fit: f, accN: accuracy(f, pts, true), accF: accuracy(f, pts, false) };
-    buildRegions();
     setTick(t => t + 1);
   }
   _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [tilt, N, seed, model]);
-
-  function buildRegions() {
-    const st = sim.current; if (!st) return;
-    const gw = 118, gh = 118;
-    let off = regRef.current;
-    if (!off) { off = document.createElement("canvas"); off.width = gw; off.height = gh; regRef.current = off; }
-    const hc = off.getContext("2d"); const img = hc.createImageData(gw, gh);
-    const naive = model === "naive";
-    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-      const x = (i / (gw - 1) - 0.5) * (W / SC);
-      const y = -(j / (gh - 1) - 0.5) * (H / SC);
-      const { cls, conf } = classify(st.fit, x, y, naive);
-      const col = COL[cls]; const a = 0.10 + 0.30 * Math.min(1, conf - 0.5 < 0 ? 0 : (conf - 0.5) * 2);
-      const k = (j * gw + i) * 4;
-      img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = Math.round(a * 255);
-    }
-    hc.putImageData(img, 0, 0);
-  }
 
   function drawEllipse(ctx, m, naive, color) {
     const a = m.sxx, c = m.syy, b = naive ? 0 : m.sxy;
@@ -140,7 +120,9 @@ function NaiveBayesDemo() {
     const st = sim.current; if (!st) return;
     const naive = model === "naive";
 
-    if (regRef.current) { ctx.imageSmoothingEnabled = true; ctx.drawImage(regRef.current, 0, 0, W, H); }
+    window.paintField(ctx, 0, 0, W, H, (px, py) => {
+      const { cls, conf } = classify(st.fit, (px - cx) / SC, (cy - py) / SC, naive); return (cls ? 1 : -1) * (2 * conf - 1);
+    }, { b: [122, 40, 52] });
     ctx.fillStyle = "#cbd5e1"; ctx.font = "11px JetBrains Mono, monospace";
     ctx.fillText(`DECISION REGIONS  ·  ${naive ? "naive (diagonal covariance)" : "full covariance (QDA)"}`, 14, 20);
 
@@ -150,8 +132,8 @@ function NaiveBayesDemo() {
       ctx.fillStyle = `rgb(${COL[p[2]][0]},${COL[p[2]][1]},${COL[p[2]][2]})`; ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1;
     }
     // fitted class ellipses (2-sigma)
-    drawEllipse(ctx, st.fit.models[0], naive, "#1e3a8a");
-    drawEllipse(ctx, st.fit.models[1], naive, "#7f1d1d");
+    drawEllipse(ctx, st.fit.models[0], naive, "#93c5fd");
+    drawEllipse(ctx, st.fit.models[1], naive, "#fca5a5");
 
     ctx.fillStyle = "#94a3b8"; ctx.font = "10px JetBrains Mono, monospace";
     ctx.fillText(naive ? "axis-aligned ellipses = independence assumption" : "tilted ellipses capture feature correlation", 14, H - 12);
@@ -249,12 +231,36 @@ function NaiveBayesDemo() {
   );
 
   return (
-    <DemoLayout title="Gaussian Naive Bayes"
-      subtitle="Classify by Bayes' rule with one bold shortcut: assume the features are independent within each class. Watch the decision regions, and tilt the data so the features correlate to see exactly what the naive diagonal-covariance assumption costs versus full QDA."
+    <DemoLayout
+      guide={GUIDE} title="Gaussian Naive Bayes"
+      subtitle="Pretend that features have nothing to do with each other. See when that shortcut is free and when it costs you."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/supervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The background shows which class wins at each spot, dark where it is close. The ellipses are the shape the model has fitted to each class.",
+  tries: [
+    { ask: "Tilt the data by 0.6. What shape does naive Bayes fit?",
+      set: { "// FEATURE CORRELATION (tilt)": 0.6, "// MODEL": "Naive (diagonal)" }, do: [], after: 400, check: ["NAIVE ACCURACY < 92%", "FULL (QDA) ACCURACY > 92%"],
+      see: "The ellipses stay upright although the clouds lean. They cover space where there is no data.",
+      why: "Naive means that the features are treated as independent within a class, so a tilt cannot be expressed. Compare the two accuracies below." },
+    { ask: "Same data, but let the model use the correlation.",
+      set: { "// FEATURE CORRELATION (tilt)": 0.6, "// MODEL": "Full (QDA)" }, do: [], after: 400, check: [],
+      see: "The ellipses turn with the data, and the boundary follows.",
+      why: "The full covariance has one more number per class to estimate. With 2 features that is cheap. With 1000 features it would be half a million." },
+    { ask: "Keep the tilt but use only 40 points.",
+      set: { "// FEATURE CORRELATION (tilt)": 0.6, "// POINTS  N": 40 }, do: [], after: 400, check: [],
+      see: "The fitted shapes change with every RESAMPLE, and the full model gains less from its extra freedom.",
+      why: "A wrong but simple assumption can beat a correct but hungry one when data is scarce. That is why naive Bayes stays useful." },
+  ],
+  math: [String.raw`P(y\mid x)\propto P(y)\prod_j P(x_j\mid y)`, "Multiply how common the class is by how likely each feature is within it. The product is the naive part."],
+  trap: "Using its probabilities as they are. Correlated features are counted twice, so the scores end up near 0 or 1. The ranking is often still fine.",
+  say: "Naive Bayes assumes that features are independent given the class. That is rarely true, but classification only needs the right winner. It trains in one pass, handles many features and little data, and needs smoothing so that an unseen word does not give probability zero.",
+};
 
 window.mountDemo(<NaiveBayesDemo />);

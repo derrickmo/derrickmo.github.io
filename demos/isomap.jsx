@@ -32,7 +32,7 @@ function IsomapDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
   const rafRef = _useRef(0);
-  const [k, setK] = _useState(6);
+  const [k, setK] = _useState(4);
   const [shape, setShape] = _useState("spiral");
   const [noise, setNoise] = _useState(0.02);
   const [seed, setSeed] = _useState(1);
@@ -254,12 +254,36 @@ function IsomapDemo() {
   );
 
   return (
-    <DemoLayout title="Isomap (Manifold Learning)"
-      subtitle="Unroll a curved manifold by measuring distance ALONG the data instead of straight through it. A k-NN graph plus shortest paths gives geodesic distances; classical MDS lays them on a line, recovering an order that straight-line PCA folds and scrambles."
+    <DemoLayout
+      guide={GUIDE} title="Isomap (Manifold Learning)"
+      subtitle="Unroll a spiral by walking along the data instead of cutting across it."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/unsupervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Color shows the true position along the curve. The green path stays on the data and the red line cuts straight across. The two strips at the bottom show the order each method recovers. A clean rainbow means success.",
+  tries: [
+    { ask: "Connect each point to its 4 nearest neighbors. Does the rainbow come out in order?",
+      set: { "// NEIGHBORS  k": 4 }, do: [], after: 900, check: ["ISOMAP corr > 0.95"],
+      see: "Yes. PCA below folds the curve and mixes the colors.",
+      why: "The path from neighbor to neighbor follows the curve, so distance along it is the distance that matters. PCA can only look at the curve from one side." },
+    { ask: "Now use 12 neighbors.",
+      set: { "// NEIGHBORS  k": 12 }, do: [], after: 900, check: ["ISOMAP corr < 0.95"],
+      see: "The green path jumps across the gap and the rainbow breaks.",
+      why: "One wrong link between two arms of the spiral is a short cut, and all shortest paths run through it. That makes Isomap fragile." },
+    { ask: "Go to the other extreme: 2 neighbors.",
+      set: { "// NEIGHBORS  k": 2 }, do: [], after: 900, check: [],
+      see: "The graph falls into pieces, and there is no path between them.",
+      why: "Too few links and the curve has holes. The right k is large enough to connect everything and small enough not to jump." },
+  ],
+  math: [String.raw`D_{ij}=\text{shortest path in the k-NN graph},\qquad B=-\tfrac12 J D^{2}J`, "Measure distances along the graph, center their squares, and take the top eigenvector. That last step is classical MDS."],
+  trap: "Choosing k by looking for the nicest picture. Check that the graph is connected, and that the result stays the same when k changes a little.",
+  say: "Isomap assumes that the data lies on a curved surface inside the big space. It measures distance along a neighbor graph and then finds coordinates that keep those distances. It recovers global shape better than t-SNE, but a single wrong link can ruin it.",
+};
 
 window.mountDemo(<IsomapDemo />);

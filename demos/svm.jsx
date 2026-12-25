@@ -1,5 +1,5 @@
 // demos/svm.jsx — support vector machines: the max-margin boundary and the
-// kernel trick. Real kernelized Pegasos (sub-gradient SVM) trained in-browser.
+// kernel trick. Solved in the browser by dual coordinate descent.
 
 const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
 const {
@@ -11,16 +11,18 @@ const W = 440, H = 440, SC = 130;
 const cx = W / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
 const ix = (sx) => (sx - cx) / SC, iy = (sy) => (cy - sy) / SC;
-const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const rand = window.repeatableRandom();   // the same points for every C and gamma
+const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
 function genData(kind, n = 70) {
+  rand.restart();
   const pts = [];
   if (kind === "linear") {
     for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1; pts.push({ x: s * 0.55 + gauss() * 0.28, y: s * 0.35 + gauss() * 0.32, label: s }); }
   } else if (kind === "circular") {
     for (let i = 0; i < n; i++) {
-      if (i % 2) { const a = Math.random() * 2 * Math.PI, r = 0.35 * Math.abs(gauss()) * 0.6 + 0.15; pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, label: 1 }); }
-      else { const a = Math.random() * 2 * Math.PI, r = 1.0 + gauss() * 0.09; pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, label: -1 }); }
+      if (i % 2) { const a = rand() * 2 * Math.PI, r = 0.35 * Math.abs(gauss()) * 0.6 + 0.15; pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, label: 1 }); }
+      else { const a = rand() * 2 * Math.PI, r = 1.0 + gauss() * 0.09; pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, label: -1 }); }
     }
   } else { // xor
     for (let i = 0; i < n; i++) { const qx = i % 2 ? 0.6 : -0.6, qy = (i >> 1) % 2 ? 0.6 : -0.6; pts.push({ x: qx + gauss() * 0.22, y: qy + gauss() * 0.22, label: qx * qy > 0 ? 1 : -1 }); }
@@ -33,19 +35,26 @@ function kernel(a, b, type, gamma) {
   const dx = a.x - b.x, dy = a.y - b.y; return Math.exp(-gamma * (dx * dx + dy * dy));
 }
 
-// kernelized Pegasos — returns per-point coefficients beta_i = alpha_i*y_i/(lambda*T)
-function train(pts, type, gamma, C, iters = 4000) {
-  const rand = window.repeatableRandom();   // same visiting order each fit, so C and gamma are the only change
-  const n = pts.length, lambda = 1 / (n * C), alpha = new Array(n).fill(0);
-  for (let t = 1; t <= iters; t++) {
-    const i = (rand() * n) | 0;
-    let s = 0;
-    for (let j = 0; j < n; j++) if (alpha[j]) s += alpha[j] * pts[j].label * kernel(pts[j], pts[i], type, gamma);
-    s /= (lambda * t);
-    if (pts[i].label * s < 1) alpha[i] += 1;
+// Solves min ½‖w‖² + C·Σ hinge exactly, one dual weight at a time (dual coordinate descent).
+// beta_i = alpha_i * y_i, with 0 <= alpha_i <= C. The linear kernel carries the bias in its + 1.
+function train(pts, type, gamma, C) {
+  const n = pts.length, K = pts.map((a) => pts.map((b) => kernel(a, b, type, gamma))), alpha = new Array(n).fill(0), g = new Array(n).fill(0);
+  for (let sweep = 0; sweep < 3000; sweep++) {
+    let moved = 0;
+    for (let i = 0; i < n; i++) {
+      const next = Math.max(0, Math.min(C, alpha[i] - (pts[i].label * g[i] - 1) / K[i][i])), d = next - alpha[i];
+      if (Math.abs(d) < 1e-9) continue;
+      alpha[i] = next; moved = Math.max(moved, Math.abs(d)); for (let j = 0; j < n; j++) g[j] += d * pts[i].label * K[i][j];
+    }
+    if (moved < 1e-5) break;
   }
-  const beta = pts.map((p, j) => alpha[j] * p.label / (lambda * iters));
-  return { beta, sv: alpha.map(a => a > 0) };
+  const beta = pts.map((p, j) => alpha[j] * p.label);
+  // Support vectors sit on the margin or inside it. Counting every point the solver ever touched
+  // gave far too many, because early steps update nearly everything.
+  const f = pts.map((p) => pts.reduce((s, q, j) => (beta[j] ? s + beta[j] * kernel(q, p, type, gamma) : s), 0));
+  // width of the corridor in data units; for the linear kernel w = sum of beta * x
+  let wx = 0, wy = 0; pts.forEach((p, j) => { wx += beta[j] * p.x; wy += beta[j] * p.y; });
+  return { beta, sv: pts.map((p, i) => p.label * f[i] < 1.005), inside: pts.filter((p, i) => p.label * f[i] < 0.995).length, width: type === "linear" ? 2 / Math.hypot(wx, wy) : null };
 }
 
 function SVMDemo() {
@@ -70,7 +79,7 @@ function SVMDemo() {
     modelRef.current = train(dataRef.current, type, gamma, C);
     const pts = dataRef.current; let correct = 0;
     for (const p of pts) if (Math.sign(decide(p)) === p.label) correct++;
-    setStats({ sv: modelRef.current.sv.filter(Boolean).length, acc: Math.round(100 * correct / pts.length) });
+    setStats({ width: modelRef.current.width, inside: modelRef.current.inside, sv: modelRef.current.sv.filter(Boolean).length, acc: Math.round(100 * correct / pts.length) });
     draw();
   }
 
@@ -83,22 +92,11 @@ function SVMDemo() {
 
     // decision field
     if (m) {
-      const step = 7;
-      for (let sx = 0; sx < W; sx += step) for (let sy = 0; sy < H; sy += step) {
-        const f = decide({ x: ix(sx + step / 2), y: iy(sy + step / 2) });
-        const mag = Math.min(1, Math.abs(f));
-        if (f >= 0) ctx.fillStyle = `rgba(59,130,246,${0.06 + 0.16 * mag})`;
-        else ctx.fillStyle = `rgba(168,85,247,${0.06 + 0.16 * mag})`;
-        ctx.fillRect(sx, sy, step, step);
-      }
-      // margin band |f| < 1 + boundary f = 0, via marching the field at cell corners
-      const gs = 4;
-      for (let sx = 0; sx < W; sx += gs) for (let sy = 0; sy < H; sy += gs) {
-        const f = decide({ x: ix(sx), y: iy(sy) });
-        const af = Math.abs(f);
-        if (af < 0.04) { ctx.fillStyle = "#e0e7ff"; ctx.fillRect(sx - 1, sy - 1, 2.4, 2.4); }
-        else if (Math.abs(af - 1) < 0.04) { ctx.fillStyle = "rgba(224,231,255,0.4)"; ctx.fillRect(sx - 1, sy - 1, 2, 2); }
-      }
+      const f = (sx, sy) => decide({ x: ix(sx), y: iy(sy) });
+      window.paintField(ctx, 0, 0, W, H, (sx, sy) => -Math.max(-1, Math.min(1, f(sx, sy))), { step: 8 });
+      ctx.strokeStyle = "rgba(226,232,240,0.55)"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+      window.strokeLevel(ctx, 0, 0, W, H, f, 1, 8); window.strokeLevel(ctx, 0, 0, W, H, f, -1, 8);
+      ctx.setLineDash([]); ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 2.2; window.strokeLevel(ctx, 0, 0, W, H, f, 0, 8);
     }
 
     // points
@@ -131,10 +129,12 @@ function SVMDemo() {
         help="How local the RBF similarity is. Low = smooth, broad influence per point; high = tight, wiggly boundary that can memorize (overfit)." />}
       <Slider label="// C (soft-margin)" min={0.2} max={20} step={0.2} value={C} onChange={setC}
         help="Regularization strength. Small C = wide, forgiving margin that tolerates misclassifications; large C = narrow margin that fits the training points hard." />
-      <DemoButton onClick={() => { dataRef.current = genData(dataset); fit(); }} primary>NEW DATA</DemoButton>
+      <DemoButton onClick={() => { rand.next(); dataRef.current = genData(dataset); fit(); }} primary>NEW DATA</DemoButton>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="SUPPORT VECS" value={stats.sv} accent="#fbbf24" />
-        <StatReadout label="TRAIN ACC" value={stats.acc + "%"} />
+        <StatReadout label="MARGIN WIDTH" value={stats.width ? stats.width.toFixed(2) : "curved"} accent="#34d399" />
+        <StatReadout label="INSIDE THE MARGIN" value={stats.inside || 0} accent="#f87171" />
+        <StatReadout label="SUPPORT VECTORS" value={stats.sv} accent="#fbbf24" />
+        <StatReadout label="TRAINING ACCURACY" value={stats.acc + "%"} />
       </div>
       <Legend items={[{ color: "#60a5fa", label: "CLASS +1" }, { color: "#c084fc", label: "CLASS -1" }, { color: "#fbbf24", label: "SUPPORT VECTOR" }]} />
     </ControlGroup>
@@ -166,7 +166,7 @@ function SVMDemo() {
         class. That is the <b>kernel trick</b>: measuring similarity in a
         higher-dimensional space without ever computing the coordinates. <b>Gamma</b>{" "}
         sets how local that similarity is, so crank it up and watch the model start
-        to memorize. This is real kernelized Pegasos training as you drag.
+        to memorize. It is solved exactly each time you move a slider.
       </DemoP>
     </>
   );
@@ -203,12 +203,36 @@ function SVMDemo() {
   );
 
   return (
-    <DemoLayout title="SVM: Margins and Kernels"
-      subtitle="The widest-margin boundary, the support vectors that define it, and the kernel trick that bends it."
+    <DemoLayout
+      guide={GUIDE} title="SVM: Margins and Kernels"
+      subtitle="Find the widest corridor between two classes, then bend it with a kernel."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/supervised-learning/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The white line is the boundary and the dashed lines mark the corridor around it. Points with an amber ring are support vectors: they sit on the edge of the corridor or inside it, and they alone fix the boundary.",
+  tries: [
+    { ask: "Allow more mistakes: C = 0.2. What happens to the corridor?",
+      set: { "// C (soft-margin)": 0.2 }, do: [], after: 500, check: ["MARGIN WIDTH > 0.6"],
+      see: "It gets much wider, and more points lie inside it.",
+      why: "A small C makes violations cheap. The model prefers a wide, stable corridor to getting each point right." },
+    { ask: "Now C = 20.",
+      set: { "// C (soft-margin)": 20 }, do: [], after: 500, check: ["SUPPORT VECTORS < 15"],
+      see: "The corridor shrinks and rests on fewer points.",
+      why: "Violations are now expensive. The boundary depends on a handful of points, so one mislabeled point can move it a lot." },
+    { ask: "Take a ring around a center. Can a straight line do it?",
+      set: { "// DATASET": "Circular" }, do: [], after: 600, check: ["TRAINING ACCURACY < 80%"],
+      see: "No. Change the kernel to RBF and the boundary becomes a circle.",
+      why: "RBF compares points by closeness, which acts like adding extra dimensions. In that space a flat boundary separates the ring, and here it looks curved." },
+  ],
+  math: [String.raw`\min_w\ \tfrac12\|w\|^2+C\sum_i\max(0,\,1-y_i f(x_i))`, "A small w means a wide corridor, since its width is 2/‖w‖. C sets the price of points that are inside it or on the wrong side."],
+  trap: "Mixing up the direction of C. Large C means less regularization. The same is true in scikit-learn's logistic regression.",
+  say: "An SVM looks for the boundary with the largest margin, and only the support vectors matter. The kernel trick replaces dot products with a similarity, which gives curved boundaries without computing the extra features. Training scales poorly beyond some tens of thousands of points.",
+};
 
 window.mountDemo(<SVMDemo />);

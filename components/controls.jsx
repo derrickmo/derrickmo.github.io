@@ -281,6 +281,19 @@ window.paintField = function paintField(ctx, x, y, w, h, f, { step = 5, a = FIEL
   window.paintRGB(ctx, x, y, w, h, (px, py) => { const v = Math.max(-1, Math.min(1, f(px, py))), c = v < 0 ? a : b, t = v ? 0.22 + 0.78 * Math.abs(v) : 0; return [0, 1, 2].map((q) => FIELD_0[q] + (c[q] - FIELD_0[q]) * t); }, step);
 };
 
+// Draws the line where f crosses `level`, with the caller's stroke style (marching squares).
+window.strokeLevel = function strokeLevel(ctx, x, y, w, h, f, level = 0, step = 6) {
+  const n = Math.ceil(w / step), m = Math.ceil(h / step), g = [];
+  for (let j = 0; j <= m; j++) { g[j] = []; for (let i = 0; i <= n; i++) g[j][i] = f(i * w / n, j * h / m) - level; }
+  const at = (i, j, a, b) => { const p = g[j][i], q = g[b][a], t = p / (p - q); return [x + (i + (a - i) * t) * w / n, y + (j + (b - j) * t) * h / m]; };
+  ctx.beginPath();
+  for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
+    const s = [[i, j, i + 1, j], [i + 1, j, i + 1, j + 1], [i, j + 1, i + 1, j + 1], [i, j, i, j + 1]].filter(([a, b, c, d]) => (g[b][a] < 0) !== (g[d][c] < 0)).map((e) => at(...e));
+    for (let k = 0; k + 1 < s.length; k += 2) { ctx.moveTo(...s[k]); ctx.lineTo(...s[k + 1]); }
+  }
+  ctx.stroke();
+};
+
 // ─── A smooth surface with contour lines ──────────────────────
 // Loss surfaces and densities used to be painted as thousands of small squares. Their edges
 // showed through as a mesh, and the bright blue-to-violet ramp fought with the path drawn on

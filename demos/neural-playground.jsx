@@ -7,15 +7,16 @@ const {
   Slider, SegmentedControl, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 420, H = 420, GRID = 44;
+const W = 700, H = 420, MAP = 392, MX = 14, MY = 14;
+const rand = window.repeatableRandom(), wrand = window.repeatableRandom(3);   // data and starting weights, each repeatable
 
 function genData(kind, n = 220) {
-  const pts = [];
-  const R = () => Math.random() * 2 - 1;
+  rand.restart(); const pts = [];
+  const R = () => rand() * 2 - 1;
   for (let i = 0; i < n; i++) {
     let x, y, label;
     if (kind === "xor") { x = R(); y = R(); label = (x > 0) === (y > 0) ? 1 : 0; }
-    else if (kind === "circle") { const a = Math.random() * Math.PI * 2; const r = Math.random(); x = Math.cos(a) * r; y = Math.sin(a) * r; label = r < 0.5 ? 1 : 0; x += R() * 0.04; y += R() * 0.04; }
+    else if (kind === "circle") { const a = rand() * Math.PI * 2; const r = Math.sqrt(rand()); x = Math.cos(a) * r; y = Math.sin(a) * r; label = r < 0.6 ? 1 : 0; x += R() * 0.04; y += R() * 0.04; }
     else if (kind === "spiral") {
       const arm = i % 2; const t = (i / n) * 4 * Math.PI + arm * Math.PI; const r = (i / n) * 0.95 + 0.05;
       x = Math.cos(t) * r + R() * 0.05; y = Math.sin(t) * r + R() * 0.05; label = arm;
@@ -30,12 +31,12 @@ const dact = (z, a, kind) => kind === "relu" ? (z > 0 ? 1 : 0) : (1 - a * a);
 const sig = z => 1 / (1 + Math.exp(-z));
 
 function buildNet(hidden, units) {
-  const sizes = [2]; for (let i = 0; i < hidden; i++) sizes.push(units); sizes.push(1);
+  wrand.restart(); const sizes = [2]; for (let i = 0; i < hidden; i++) sizes.push(units); sizes.push(1);
   const Wt = [], b = [];
   for (let l = 0; l < sizes.length - 1; l++) {
     const fin = sizes[l], fout = sizes[l + 1];
-    const w = []; for (let o = 0; o < fout; o++) { const row = []; for (let i = 0; i < fin; i++) row.push((Math.random() * 2 - 1) * Math.sqrt(1 / fin)); w.push(row); }
-    Wt.push(w); b.push(new Array(fout).fill(0));
+    const w = []; for (let o = 0; o < fout; o++) { const row = []; for (let i = 0; i < fin; i++) row.push((wrand() * 2 - 1) * Math.sqrt(3 / fin)); w.push(row); }
+    Wt.push(w); b.push(Array.from({ length: fout }, () => (l < sizes.length - 2 ? wrand() - 0.5 : 0)));
   }
   return { sizes, W: Wt, b };
 }
@@ -51,8 +52,9 @@ function NeuralPlaygroundDemo() {
   const [hidden, setHidden] = _useState(1);
   const [units, setUnits] = _useState(6);
   const [actKind, setActKind] = _useState("tanh");
-  const [lr, setLr] = _useState(0.1);
-  const [speed, setSpeed] = _useState(5);
+  const [lr, setLr] = _useState(0.5);
+  const [speed, setSpeed] = _useState(200);
+  const histRef = _useRef([]);
   const [running, setRunning] = _useState(false);
   const [epoch, setEpoch] = _useState(0);
   const [loss, setLoss] = _useState(0);
@@ -100,49 +102,53 @@ function NeuralPlaygroundDemo() {
       }
     }
     for (let l = 0; l < net.W.length; l++) { for (let o = 0; o < net.W[l].length; o++) { for (let i = 0; i < net.W[l][o].length; i++) net.W[l][o][i] -= lr * gW[l][o][i] / N; net.b[l][o] -= lr * gB[l][o] / N; } }
-    setLoss(+(L / N).toFixed(4)); setAcc(Math.round(100 * correct / N));
+    histRef.current.push(L / N); setLoss(+(L / N).toFixed(3)); setAcc(Math.round(100 * correct / N));
   }
 
   function draw() {
     const cv = canvasRef.current; if (!cv) return;
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    const net = netRef.current, cs = W / GRID;
-    for (let gx = 0; gx < GRID; gx++) for (let gy = 0; gy < GRID; gy++) {
-      const x = (gx / (GRID - 1)) * 2 - 1, y = 1 - (gy / (GRID - 1)) * 2;
-      const o = forward(net, x, y);
-      // blue(0) -> dark -> violet(1)
-      const t = o; const lo = [59, 130, 246], mid = [10, 20, 40], hi = [192, 132, 252];
-      const c = t < 0.5 ? lo.map((v, i) => Math.round(v + (mid[i] - v) * (t / 0.5))) : mid.map((v, i) => Math.round(v + (hi[i] - v) * ((t - 0.5) / 0.5)));
-      ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-      ctx.fillRect(gx * cs, gy * cs, cs + 1, cs + 1);
-    }
+    ctx.clearRect(0, 0, W, H);
+    const net = netRef.current, map = (x, y, w, f, step) => window.paintField(ctx, x, y, w, w, (px, py) => f(px / w * 2 - 1, 1 - py / w * 2), { step, a: [44, 92, 178], b: [128, 72, 178] });
+    map(MX, MY, MAP, (x, y) => 2 * forward(net, x, y) - 1, 7);
+    ctx.save(); ctx.beginPath(); ctx.rect(MX, MY, MAP, MAP); ctx.clip();
     for (const p of dataRef.current) {
-      const px = (p.x + 1) / 2 * W, py = (1 - p.y) / 2 * H;
-      ctx.fillStyle = p.label ? "#c084fc" : "#60a5fa";
-      ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.label ? "#c084fc" : "#60a5fa"; ctx.strokeStyle = "#050817"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(MX + (p.x + 1) / 2 * MAP, MY + (1 - p.y) / 2 * MAP, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
+    ctx.restore();
+    // what each neuron of the first hidden layer responds to
+    const X0 = 436; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillStyle = "#cbd5e1";
+    const first = net.W.length > 1 ? net.W[0].length : 0;
+    ctx.fillText(first ? "WHAT EACH FIRST-LAYER NEURON SEES" : "NO HIDDEN NEURONS: ONE STRAIGHT LINE", X0, 24);
+    for (let i = 0; i < first; i++) {
+      const x = X0 + (i % 5) * 51, y = 34 + Math.floor(i / 5) * 51, w = net.W[0][i], b = net.b[0][i];
+      map(x, y, 46, (u, v) => { const z = act(w[0] * u + w[1] * v + b, actRef.current); return actRef.current === "relu" ? Math.min(1, z) : z; }, 5);
+    }
+    const h = histRef.current, box = [464, 188, 688, 384], n = Math.max(200, h.length), a = window.drawAxes(ctx, box, { x: [0, n], y: [0, 0.8], xTicks: [0, n], yTicks: [0, 0.2, 0.4, 0.6, 0.8], xLabel: "epochs", yLabel: "LOSS" });
+    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.8; ctx.beginPath(); const jump = Math.max(1, Math.floor(h.length / 220)); for (let i = 0; i < h.length; i += jump) { const Y = a.sy(Math.min(0.8, h[i])); i ? ctx.lineTo(a.sx(i), Y) : ctx.moveTo(a.sx(i), Y); } ctx.stroke();
   }
 
-  function rebuild() { netRef.current = buildNet(hidden, units); setEpoch(0); draw(); }
-  function reseed() { setRunning(false); dataRef.current = genData(dataset); rebuild(); }
+  function rebuild() { wrand.next(); netRef.current = buildNet(hidden, units); setEpoch(0); histRef.current = []; draw(); }
+  function reseed() { setRunning(false); rand.next(); dataRef.current = genData(dataset); rebuild(); }
 
   _useEffect(() => {
     const cv = canvasRef.current;
     dprRef.current = window.sizeCanvas(cv, W, H);
     draw();
   }, []);
-  _useEffect(() => { setRunning(false); netRef.current = buildNet(hidden, units); setEpoch(0); draw(); }, [hidden, units]);
-  _useEffect(() => { setRunning(false); dataRef.current = genData(dataset); netRef.current = buildNet(hidden, units); setEpoch(0); draw(); }, [dataset]);
+  _useEffect(() => { setRunning(false); netRef.current = buildNet(hidden, units); setEpoch(0); histRef.current = []; draw(); }, [hidden, units]);
+  _useEffect(() => { setRunning(false); dataRef.current = genData(dataset); netRef.current = buildNet(hidden, units); setEpoch(0); histRef.current = []; draw(); }, [dataset]);
 
   _useEffect(() => {
     if (!running) return;
     let alive = true;
-    const loop = () => {
+    const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
-      for (let i = 0; i < spRef.current; i++) trainEpoch();
-      setEpoch(e => e + spRef.current); draw();
+      const k = Math.min(40, due(t, spRef.current)); for (let i = 0; i < k; i++) trainEpoch();
+      if (k) { setEpoch(e => e + k); draw(); }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
@@ -163,10 +169,10 @@ function NeuralPlaygroundDemo() {
       <SegmentedControl label="// ACTIVATION" value={actKind} onChange={v => { setRunning(false); setActKind(v); }}
         options={[{ value: "tanh", label: "tanh" }, { value: "relu", label: "ReLU" }]}
         help="The per-neuron nonlinearity. tanh is smooth and bounded; ReLU is piecewise-linear. They give the boundary a different texture and train differently." />
-      <Slider label="// LEARNING RATE" min={0.01} max={1} step={0.01} value={lr} onChange={setLr}
+      <Slider label="// LEARNING RATE" min={0.01} max={3} step={0.01} value={lr} onChange={setLr}
         help="Step size for gradient descent. Too low learns slowly; too high makes the loss thrash and the boundary flicker instead of settling." />
-      <Slider label="// EPOCHS / FRAME" min={1} max={20} value={speed} onChange={setSpeed}
-        help="How many full training passes run per animation frame. Visual pacing: higher just fast-forwards the same training." />
+      <Slider label="// SPEED" min={10} max={1000} step={10} value={speed} onChange={setSpeed} suffix=" epochs/s"
+        help="Training passes per second. Higher just fast-forwards the same training." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
         <DemoButton onClick={rebuild}>RE-INIT</DemoButton>
@@ -237,8 +243,9 @@ function NeuralPlaygroundDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Neural Playground"
-      subtitle="Train a small neural net live on 2D data and watch its decision boundary take shape."
+      subtitle="Build a small network, train it live, and look at what each neuron has learned to see."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -246,5 +253,28 @@ function NeuralPlaygroundDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: what the network predicts at each spot, dark where it is unsure. Right: small maps of the pattern each neuron in the first layer responds to, and the loss during training.",
+  tries: [
+    { ask: "Try XOR without a hidden layer.",
+      set: { "// HIDDEN LAYERS": 0 }, do: ["TRAIN"], after: 4000, check: ["ACCURACY < 76%"],
+      see: "The loss barely moves. It never gets much better than guessing.",
+      why: "Without a hidden layer there is just one straight line, and no line separates XOR." },
+    { ask: "Add one hidden layer with 4 neurons.",
+      set: { "// HIDDEN LAYERS": 1, "// UNITS / LAYER": 4 }, do: ["TRAIN"], after: 7000, check: ["ACCURACY > 90%"],
+      see: "It solves it. Look at the small maps: each neuron draws one line, and together they form the pattern.",
+      why: "The output layer combines a few simple lines into a shape that none of them could make alone." },
+    { ask: "Now the spiral, with 3 layers of 9.",
+      set: { "// DATASET": "Spiral", "// HIDDEN LAYERS": 3, "// UNITS / LAYER": 9, "// LEARNING RATE": 1, "// SPEED": 1000 }, do: ["TRAIN"], after: 14000, check: ["ACCURACY > 75%"],
+      see: "The loss stays flat for long stretches and then drops in steps.",
+      why: "Later layers can only bend what earlier ones provide. Each drop is the moment a useful combination appears." },
+  ],
+  math: [String.raw`a^{(l)}=\phi(W^{(l)}a^{(l-1)}+b^{(l)}),\qquad \hat y=\sigma(W^{(L)}a^{(L-1)}+b^{(L)})`, "Each layer draws lines through the output of the layer before and bends the result with φ."],
+  trap: "Judging by the training data alone. This picture shows only points it has trained on. A border with odd islands is a sign of overfitting.",
+  say: "A hidden layer lets the network learn its own features, and stacking layers composes them. One wide layer can represent any function in theory, but depth usually needs far fewer neurons. If the loss does not move, I check the learning rate and the initialization first.",
+};
 
 window.mountDemo(<NeuralPlaygroundDemo />);
