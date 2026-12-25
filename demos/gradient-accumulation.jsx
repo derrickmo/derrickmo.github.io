@@ -15,10 +15,12 @@
 // Gradients for the contrastive loss are central finite differences (h=1e-5), which is the
 // impartial grader here: no hand-derived backward pass to get wrong.
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
-const { DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, SegmentedControl } = window;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
+const {
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, StatReadout, SegmentedControl, Toggle, DemoButton, Legend, ControlGroup,
+} = window;
 
-const W = 580, H = 400;
+const W = 720, H = 400;
 const B = 64, D = 6;
 
 const mulberry32 = (a) => () => {
@@ -79,157 +81,86 @@ const numGrad = (rows, w) => {
 
 function AccumDemo() {
   const cvRef = _useRef(null);
-  const [mIdx, setMIdx] = _useState(2);            // M = 2^mIdx
+  const [M, setM] = _useState(4);
   const [loss, setLoss] = _useState("mean");
   const [split, setSplit] = _useState("equal");
-  const [howMode, setHow] = _useState("divM");
+  const [how, setHow] = _useState("divM");
 
-  const M = Math.pow(2, mIdx);
-  const sizes = splitSizes(M, split === "equal");
-  const all = Array.from({ length: B }, (_, i) => i);
-  const grad = loss === "mean" ? (rows) => mseGrad(rows, W0) : (rows) => numGrad(rows, W0);
-
-  const full = grad(all);
-  const acc = new Array(D).fill(0);
-  let off = 0;
-  for (const s of sizes) {
-    const g = grad(all.slice(off, off + s)); off += s;
-    const wgt = howMode === "divM" ? 1 / M : s / B;
-    for (let k = 0; k < D; k++) acc[k] += g[k] * wgt;
-  }
-
-  let n2 = 0, d2 = 0, dot = 0, na = 0;
-  for (let k = 0; k < D; k++) { n2 += (acc[k] - full[k]) ** 2; d2 += full[k] ** 2; dot += acc[k] * full[k]; na += acc[k] ** 2; }
-  const relErr = Math.sqrt(n2 / (d2 || 1));
-  const cos = dot / (Math.sqrt(na * d2) || 1);
-  const normRatio = Math.sqrt(na / (d2 || 1));
-  const exact = relErr < 1e-10;
+  const r = _useMemo(() => {
+    const sizes = splitSizes(M, split === "equal"), all = Array.from({ length: B }, (_, i) => i);
+    const grad = loss === "mean" ? (rows) => mseGrad(rows, W0) : (rows) => numGrad(rows, W0);
+    const full = grad(all), acc = new Array(D).fill(0); let off = 0;
+    for (const s of sizes) { const g = grad(all.slice(off, off + s)), wgt = how === "divM" ? 1 / M : how === "size" ? s / B : 1; off += s; for (let k = 0; k < D; k++) acc[k] += g[k] * wgt; }
+    let n2 = 0, d2 = 0, dot = 0, na = 0;
+    for (let k = 0; k < D; k++) { n2 += (acc[k] - full[k]) ** 2; d2 += full[k] ** 2; dot += acc[k] * full[k]; na += acc[k] ** 2; }
+    const err = Math.sqrt(n2 / (d2 || 1));
+    return { sizes, full, acc, err, angle: Math.acos(Math.min(1, dot / (Math.sqrt(na * d2) || 1))), length: Math.sqrt(na / (d2 || 1)), same: err < 1e-6 };
+  }, [M, loss, split, how]);
+  const { sizes, full, acc, err, angle, length, same } = r, col = same ? "#34d399" : "#f87171";
 
   _useEffect(() => {
-    const cv = cvRef.current; if (!cv) return;
-    const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
-    ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
-    const pad = 52;
+    const ctx = window.fitCanvas(cvRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (s, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(s, x, y); };
+    // the gradient, number by number
+    const w = 430, y0 = 26, h = 190, mid = y0 + h * 0.4, mx = Math.max(...full.map(Math.abs), ...acc.map(Math.abs), 1e-9), bw = w / D;
+    write("THE GRADIENT OF SIX WEIGHTS: ONE BIG BATCH, AND THE SUM OF THE SMALL ONES", 0, 10);
+    ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
+    for (let k = 0; k < D; k++) { [[full, "#60a5fa"], [acc, col]].forEach(([g, c], i) => { const v = g[k] / mx * (g[k] > 0 ? mid - y0 : h - mid + y0); ctx.fillStyle = c; ctx.globalAlpha = 0.85; ctx.fillRect(k * bw + 10 + i * 25, mid - Math.max(0, v), 22, Math.max(1.5, Math.abs(v))); ctx.globalAlpha = 1; }); write("weight " + (k + 1), k * bw + 34, y0 + h + 14, "#94a3b8", undefined, "center"); }
+    // the step the optimizer takes
+    const ox = 500, oy = 190, R = 170 / Math.max(1, length), arrow = (len, a, c, lw) => { const x = ox + Math.cos(a) * len * R, y = oy - Math.sin(a) * len * R; ctx.strokeStyle = ctx.fillStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(x, y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x + 6 * Math.cos(a), y - 6 * Math.sin(a)); ctx.lineTo(x - 8 * Math.cos(a - 0.5), y + 8 * Math.sin(a - 0.5)); ctx.lineTo(x - 8 * Math.cos(a + 0.5), y + 8 * Math.sin(a + 0.5)); ctx.fill(); };
+    write("THE STEP THAT FOLLOWS FROM IT", ox - 12, 10); arrow(1, 0, "#60a5fa", 6); arrow(length, angle, col, 2.6);
+    write(`${length.toFixed(2)} times as long, ${(angle * 180 / Math.PI).toFixed(1)}° off`, ox - 12, oy + 40, col, "600 12px JetBrains Mono, monospace");
+    // batches and memory
+    const y1 = 268, bh = 30; let cx = 0; write(`64 EXAMPLES IN ${M} ${M > 1 ? "PASSES" : "PASS"}. EACH PASS CALCULATES A MEAN OVER ITS OWN EXAMPLES`, 0, y1 - 10);
+    sizes.forEach((s, i) => { const q = s / B * W; ctx.fillStyle = i % 2 ? "rgba(192,132,252,0.35)" : "rgba(192,132,252,0.6)"; ctx.fillRect(cx, y1, q - 2, bh); if (q > 18) write(s, cx + q / 2 - 1, y1 + 19, "#fff", "11px JetBrains Mono, monospace", "center"); cx += q; });
+    const y2 = 344, top = Math.max(...sizes) / B; write("MEMORY FOR ACTIVATIONS, SET BY THE LARGEST PASS", 0, y2 - 10); ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(0, y2, W, 22); ctx.fillStyle = "#fbbf24"; ctx.fillRect(0, y2, top * W, 22); write(Math.round(top * 100) + "% of the full batch", top > 0.7 ? 8 : top * W + 8, y2 + 15, top > 0.7 ? "#0a1022" : "#fbbf24", "600 11px JetBrains Mono, monospace");
+  }, [r]);
 
-    // ── panel 1: the gradient, component by component ──
-    const y0 = 30, h1 = 170, w = W - pad - 24;
-    const mx = Math.max(...full.map(Math.abs), ...acc.map(Math.abs), 1e-9);
-    const mid = y0 + h1 / 2;
-    ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, y0, w, h1);
-    ctx.beginPath(); ctx.moveTo(pad, mid); ctx.lineTo(pad + w, mid); ctx.stroke();
-    const bw = w / D;
-    for (let k = 0; k < D; k++) {
-      const x = pad + k * bw + bw * 0.16, bwi = bw * 0.32;
-      const hf = (full[k] / mx) * (h1 / 2 - 8), ha = (acc[k] / mx) * (h1 / 2 - 8);
-      ctx.fillStyle = "rgba(96,165,250,0.55)"; ctx.fillRect(x, hf > 0 ? mid - hf : mid, bwi, Math.abs(hf));
-      ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.2; ctx.strokeRect(x, hf > 0 ? mid - hf : mid, bwi, Math.abs(hf));
-      const x2 = x + bwi + bw * 0.06;
-      const col = exact ? "#34d399" : "#f87171";
-      ctx.fillStyle = col + "88"; ctx.fillRect(x2, ha > 0 ? mid - ha : mid, bwi, Math.abs(ha));
-      ctx.strokeStyle = col; ctx.strokeRect(x2, ha > 0 ? mid - ha : mid, bwi, Math.abs(ha));
-      ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace";
-      ctx.fillText("w" + k, pad + k * bw + bw / 2 - 6, y0 + h1 + 13);
-    }
-    ctx.font = "10px JetBrains Mono, monospace";
-    ctx.fillStyle = "#60a5fa"; ctx.fillText("full batch (truth)", pad + 8, y0 + 14);
-    ctx.fillStyle = exact ? "#34d399" : "#f87171"; ctx.fillText("accumulated over " + M + " microbatch" + (M > 1 ? "es" : ""), pad + 8, y0 + 27);
-    ctx.fillStyle = "#64748b"; ctx.fillText("gradient", 6, mid);
-
-    // ── panel 2: what accumulation actually buys ──
-    const y1 = y0 + h1 + 40, h2 = 30;
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
-    ctx.fillText("microbatch split (activation memory is set by the LARGEST one):", 14, y1 - 8);
-    let cx = pad;
-    sizes.forEach((s, i) => {
-      const ww2 = (s / B) * w;
-      ctx.fillStyle = i % 2 ? "rgba(192,132,252,0.30)" : "rgba(192,132,252,0.50)";
-      ctx.fillRect(cx, y1, ww2 - 1, h2);
-      ctx.fillStyle = "#e0e7ff"; ctx.font = "10px JetBrains Mono, monospace";
-      if (ww2 > 22) ctx.fillText(String(s), cx + ww2 / 2 - 6, y1 + 19);
-      cx += ww2;
-    });
-    ctx.strokeStyle = "#1e3a6e"; ctx.strokeRect(pad, y1, w, h2);
-    ctx.fillStyle = "#64748b";
-    ctx.fillText("batch " + B + "  ·  peak activations " + (Math.max(...sizes) / B).toFixed(3) +
-      "x full  ·  " + M + " passes per optimizer step", 14, y1 + h2 + 20);
-    ctx.fillStyle = exact ? "#34d399" : "#f87171";
-    ctx.font = "600 12px JetBrains Mono, monospace";
-    ctx.fillText(exact ? "IDENTICAL to the full-batch gradient" : "DIFFERENT gradient - rel error " + relErr.toExponential(1), 14, H - 12);
-  }, [mIdx, loss, split, howMode]);
-
-  const stage = (
-    <canvas ref={cvRef} width={W} height={H}
-      style={{ width: "100%", maxWidth: W * 1.3, borderRadius: 6, border: "1px solid var(--border)", background: "#0b1530" }} />
-  );
-
+  const stage = <canvas ref={cvRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
-    <>
-      <Slider label="MICROBATCHES (M = 2^k)" min={0} max={4} step={1} value={mIdx} onChange={setMIdx}
-        help="Splits a batch of 64 into M pieces. Peak activation memory falls like 1/M while the effective batch stays 64 - that is the entire point of the technique." />
-      <SegmentedControl label="// LOSS" value={loss} onChange={setLoss}
-        options={[{ value: "mean", label: "PER-EXAMPLE MEAN" }, { value: "nce", label: "IN-BATCH CONTRASTIVE" }]}
-        help="A per-example mean decomposes over any partition of the batch. A contrastive loss draws its negatives from inside the batch, so it does not - and no accumulation recipe fixes that." />
-      <SegmentedControl label="// SPLIT" value={split} onChange={setSplit}
-        options={[{ value: "equal", label: "EQUAL" }, { value: "uneven", label: "UNEVEN" }]}
-        help="UNEVEN is the shape a real dataset gives you at the end of an epoch, when the last microbatch is a remainder." />
-      <SegmentedControl label="// ACCUMULATE BY" value={howMode} onChange={setHow}
-        options={[{ value: "divM", label: "÷ M" }, { value: "size", label: "WEIGHT BY SIZE" }]}
-        help="Dividing each microbatch mean by M is the standard recipe and it is exact - but only when the microbatches are the same size. Weighting by size is exact either way." />
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
-        <StatReadout label="REL ERROR vs FULL BATCH" value={relErr.toExponential(2)} accent={exact ? "#34d399" : "#f87171"} />
-        <StatReadout label="EXACT?" value={exact ? "yes" : "NO"} accent={exact ? "#34d399" : "#f87171"} />
-        <StatReadout label="COSINE WITH TRUTH" value={cos.toFixed(4)} accent="#60a5fa" />
-        <StatReadout label="NORM RATIO" value={normRatio.toFixed(4)} accent="#c084fc" />
-        <StatReadout label="PEAK ACTIVATIONS" value={(Math.max(...sizes) / B).toFixed(3) + "x"} accent="#c084fc" />
-        <StatReadout label="PASSES PER STEP" value={String(M)} accent="#94a3b8" />
+    <ControlGroup>
+      <SegmentedControl label="// SMALL BATCHES PER STEP" value={M} onChange={setM} options={[1, 2, 4, 8, 16].map((v) => ({ value: v, label: String(v) }))}
+        help="Into how many passes the 64 examples are divided before the weights are updated once." />
+      <SegmentedControl label="// SPLIT" value={split} onChange={setSplit} options={[{ value: "equal", label: "Equal" }, { value: "uneven", label: "Uneven" }]}
+        help="Uneven parts are common in practice: the last batch of an epoch, or texts with different numbers of tokens." />
+      <SegmentedControl label="// COMBINE BY" value={how} onChange={setHow} tone="violet" options={[{ value: "divM", label: "Plain average" }, { value: "size", label: "Weighted by size" }, { value: "sum", label: "Just adding" }]}
+        help="How the gradients of the small batches are put together." />
+      <SegmentedControl label="// LOSS" value={loss} onChange={setLoss} tone="violet" options={[{ value: "mean", label: "Mean over examples" }, { value: "nce", label: "Contrastive" }]}
+        help="A contrastive loss compares each example with all others in its batch. A normal loss looks at each one alone." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="SAME AS THE BIG BATCH" value={same ? "yes" : "no"} accent={col} />
+        <StatReadout label="ERROR" value={(same ? 0 : err * 100).toFixed(same ? 0 : 1) + "%"} accent={col} />
+        <StatReadout label="STEP LENGTH" value={length.toFixed(2) + "×"} accent="#c084fc" />
+        <StatReadout label="DIRECTION OFF BY" value={(angle * 180 / Math.PI).toFixed(1) + "°"} accent="#c084fc" />
       </div>
-    </>
+      <Legend items={[{ color: "#60a5fa", label: "one big batch" }, { color: col, label: "accumulated" }]} />
+    </ControlGroup>
   );
-
   const explainer = (
     <>
       <DemoP>
-        Gradient accumulation is the answer to "this batch size does not fit". Run M
-        smaller forward-backward passes, add their gradients, and step once. Peak
-        activation memory is set by the largest microbatch, so it falls like 1/M, while
-        the optimizer sees the batch you actually wanted. The bars are the test: blue
-        is the true full-batch gradient, and the second bar is what accumulation
-        produced.
+        A batch that does not fit into memory can be processed in parts. Run a forward and
+        a backward pass for each part, add up the gradients, and update the weights once.
+        Memory is set by the largest part, while the optimizer sees the whole batch.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          With a per-example mean loss and equal microbatches it is{" "}
-          <strong>exact</strong>. Not close, exact, at a relative error around
-          10<sup>-16</sup>, which is floating point and nothing else. A mean over the
-          batch is a mean of the microbatch means when the pieces are the same size.
+          With a normal loss and equal parts the result is <b>exactly the same</b>. The mean
+          of equal group means is the overall mean.
         </DemoLI>
         <DemoLI>
-          Switch SPLIT to <strong>UNEVEN</strong> and the bars come apart. Dividing by
-          M makes a small microbatch count as much as a large one, and the measured
-          error jumps to <strong>15%</strong>. Nothing errors and nothing warns. The
-          run just optimises a slightly different objective.
+          With uneven parts, a plain average counts the examples of a small part too much.
+          <b> Weight by size</b> and it is exact again.
         </DemoLI>
         <DemoLI>
-          Switching ACCUMULATE BY to <strong>WEIGHT BY SIZE</strong> takes it back to
-          10<sup>-16</sup>. The averaging was the bug, not the accumulation.
+          A <b>contrastive</b> loss compares the examples of a batch with each other. Small
+          parts have fewer rivals, so accumulation cannot reproduce the big batch.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The second failure has no fix. Switch LOSS to{" "}
-        <strong>IN-BATCH CONTRASTIVE</strong>. InfoNCE scores each example against{" "}
-        <em>the other examples in its batch</em>, so the loss is not a sum of
-        per-example terms and cannot be decomposed over a partition at all. Splitting
-        into 2 microbatches gives a relative error of <strong>0.31</strong>, and into
-        8, <strong>0.74</strong>, worse as the microbatch shrinks, because the number
-        of negatives each example sees shrinks with it.
-      </DemoP>
-      <DemoP>
-        The two other readouts say precisely what kind of wrong it is. The cosine stays
-        at <strong>0.996 / 0.983 / 0.981</strong> while the norm ratio collapses{" "}
-        <strong>0.70 → 0.43 → 0.27</strong>. The direction survives almost intact and
-        the magnitude does not, so at 8 microbatches you are taking a step roughly a
-        quarter the length the objective asks for. The run trains. It just trains on a
-        weaker objective than the config file claims, and nothing in the logs says so.
+        None of these mistakes gives an error message. The training runs and is only
+        slightly worse. A quick test helps: calculate one step with and one without
+        accumulation on a small model, and compare the gradients.
       </DemoP>
     </>
   );
@@ -239,7 +170,7 @@ function AccumDemo() {
       <DemoP>
         The same decomposability question decides several other things at once. BatchNorm computes
         statistics over whatever is in front of it, so accumulation silently changes them the way it changes the negatives of InfoNCE, which is part of why
-        {" "}<a href={`${window.__DM_BASE || "../../"}visualize/batch-norm/`}>normalisation choice</a>{" "}
+        {" "}<a href={`${window.__DM_BASE || "../../"}visualize/batch-norm/`}>normalization choice</a>{" "}
         and distributed training are entangled, and why LayerNorm is the default in transformers.
         Losses with a per-example reduction, such as cross-entropy, MSE and most of what a language model
         trains on, are safe.
@@ -256,8 +187,9 @@ function AccumDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Gradient Accumulation"
-      subtitle="Buy a big batch on a small GPU - exactly, for a per-example mean, and only approximately for anything that looks across the batch."
+      subtitle="A big batch on a small GPU. Exact in one case, quietly wrong in three others."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/training-systems/gradient-accumulation/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -265,5 +197,28 @@ function AccumDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Blue is the gradient of one batch with 64 examples. The other color is what you get from several small batches. The arrows on the right show the step that follows from each.",
+  tries: [
+    { ask: "Divide the batch into four equal parts. Is the result the same?",
+      set: { "// SMALL BATCHES PER STEP": "4", "// SPLIT": "Equal", "// COMBINE BY": "Plain average", "// LOSS": "Mean over examples" }, do: [], after: 300, check: ["SAME AS THE BIG BATCH = yes"],
+      see: "Exactly the same, with a quarter of the memory.",
+      why: "The mean of four equal group means is the overall mean. You pay with time: four passes instead of one." },
+    { ask: "Make the parts uneven.",
+      set: { "// SMALL BATCHES PER STEP": "4", "// SPLIT": "Uneven", "// COMBINE BY": "Plain average", "// LOSS": "Mean over examples" }, do: [], after: 300, check: ["SAME AS THE BIG BATCH = no", "ERROR > 10%"],
+      see: "15% error and a different direction. There is no warning.",
+      why: "The 6 examples of the last part count as much as the 26 of the first. Choose Weighted by size and the error is gone." },
+    { ask: "Use a contrastive loss and 8 parts.",
+      set: { "// SMALL BATCHES PER STEP": "8", "// SPLIT": "Equal", "// COMBINE BY": "Plain average", "// LOSS": "Contrastive" }, do: [], after: 600, check: ["STEP LENGTH < 0.5"],
+      see: "The direction is roughly right, but the step is only a quarter as long.",
+      why: "Each example is compared with the 7 others in its part instead of 63. The task became easier, so the gradient is smaller. No weighting can repair this." },
+  ],
+  math: [String.raw`\nabla L=\sum_{m}\frac{n_m}{B}\,\nabla L_m`, "Weight the gradient of part m by its share of the examples. With equal parts the weight is 1/M."],
+  trap: "Batch normalization calculates its statistics per small batch, so accumulation does not reproduce a big batch there either. Use layer or group normalization.",
+  say: "Accumulation gives the gradient of a large batch with the memory of a small one, at the cost of more passes. It is exact if the loss is a mean over independent examples and the parts are weighted correctly, for language models by number of tokens. It is not exact with batch norm or in-batch negatives. Clip the gradient after accumulating, not in between.",
+};
 
 window.mountDemo(<AccumDemo />);

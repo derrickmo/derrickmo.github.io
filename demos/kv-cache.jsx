@@ -3,240 +3,106 @@
 // step token by token, and visualize: the K-matrix (left), the V-matrix
 // (middle), and the per-step FLOP cost (right bars).
 
-const { useRef: _useRef, useState: _useState, useEffect: _useEffect } = React;
+const { useRef: _useRef, useState: _useState, useEffect: _useEffect, useMemo: _useMemo } = React;
 const {
-  DemoLayout, DemoP, DemoUL, DemoLI,
-  Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle,
+  DemoLayout, DemoP, DemoUL, DemoLI, Slider, DemoButton, StatReadout, Legend, ControlGroup, Toggle, SegmentedControl,
 } = window;
 
-const Dk = 6;                  // head dim
-const VOCAB = 12;              // tiny vocab
-const MAX = 14;                // max generation length
-
-// Random fixed embeddings + Wq/Wk/Wv so the visuals are reproducible.
-function fixedRng(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
-const rng = fixedRng(7);
-const EMB = Array.from({ length: VOCAB }, () => Array.from({ length: Dk }, () => rng() * 2 - 1));
-const Wq = Array.from({ length: Dk }, () => Array.from({ length: Dk }, () => (rng() * 2 - 1) * 0.6));
-const Wk = Array.from({ length: Dk }, () => Array.from({ length: Dk }, () => (rng() * 2 - 1) * 0.6));
-const Wv = Array.from({ length: Dk }, () => Array.from({ length: Dk }, () => (rng() * 2 - 1) * 0.6));
-
-function matVec(M, v) { return M.map(row => row.reduce((s, r, j) => s + r * v[j], 0)); }
-function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
-function softmax(xs) { const m = Math.max(...xs); const e = xs.map(x => Math.exp(x - m)); const z = e.reduce((s, x) => s + x, 0); return e.map(x => x / z); }
-
-// Generate a token deterministically from the previous (pretend the LM samples
-// argmax over a Wo·attn_out). We just hash the attention output to a vocab id.
-function tokenFromOutput(out) {
-  const h = out.reduce((s, x, i) => s + x * (i + 1), 0);
-  return Math.abs(Math.round(h * 7)) % VOCAB;
-}
+const W = 720, H = 430, MAX = 16;
+const WORDS = "The cat sat on the mat and watched the rain fall on the old stone wall".split(" ");
+// A model of the 7B class: 32 layers, heads of 128 numbers, 2 bytes per number.
+const perToken = (kvHeads) => 2 * 32 * kvHeads * 128 * 2, WEIGHTS = 14e9, GPU = 24e9;
+const size = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(b < 1e7 ? 2 : 0) + " MB");
 
 function KVCacheDemo() {
   const canvasRef = _useRef(null);
-  const dprRef = _useRef(1);
-  const [step, setStep] = _useState(1);
-  const [useCache, setUseCache] = _useState(true);
-  const [auto, setAuto] = _useState(false);
-  const seqRef = _useRef([3]); // start with one token
-  const KRef = _useRef([]);    // cached keys
-  const VRef = _useRef([]);    // cached values
-  const [, force] = _useState(0);
-  const flopsRef = _useRef(0); // cumulative
-  const stepFlopsRef = _useRef([]); // per-step
+  const [step, setStep] = _useState(8);
+  const [cache, setCache] = _useState(true);
+  const [running, setRunning] = _useState(false);
+  const [ctxK, setCtxK] = _useState(8);
+  const [users, setUsers] = _useState(1);
+  const [heads, setHeads] = _useState(32);
+  const bytes = perToken(heads), total = bytes * ctxK * 1024 * users, fits = WEIGHTS + total <= GPU;
 
-  function reset() {
-    seqRef.current = [3];
-    KRef.current = [];
-    VRef.current = [];
-    flopsRef.current = 0;
-    stepFlopsRef.current = [];
-    setStep(1);
-  }
+  _useEffect(() => {
+    if (!running) return;
+    let raf; const due = window.makePacer();
+    const loop = (t) => { for (let i = due(t, 4); i > 0; i--) setStep((s) => { if (s >= MAX) { setRunning(false); return s; } return s + 1; }); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
+  }, [running]);
 
-  function attendOnce() {
-    const seq = seqRef.current;
-    const t = seq.length - 1;
-    const x = EMB[seq[t]];
-    const q = matVec(Wq, x);
-
-    let K, V;
-    if (useCache) {
-      // Only compute the new K, V for the current token; reuse old.
-      const newK = matVec(Wk, x), newV = matVec(Wv, x);
-      KRef.current.push(newK); VRef.current.push(newV);
-      K = KRef.current; V = VRef.current;
-    } else {
-      // Recompute K and V for every token in the sequence (no cache).
-      K = []; V = [];
-      for (let i = 0; i < seq.length; i++) {
-        const xi = EMB[seq[i]];
-        K.push(matVec(Wk, xi));
-        V.push(matVec(Wv, xi));
+  _useEffect(() => {
+    const ctx = window.fitCanvas(canvasRef.current, W, H); ctx.clearRect(0, 0, W, H);
+    const write = (s, x, y, c = "#94a3b8", f = "9px JetBrains Mono, monospace", al = "left") => { ctx.fillStyle = c; ctx.font = f; ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillText(s, x, y); };
+    const x0 = 52, y0 = 76, cw = 23, rh = 21;
+    write("ONE ROW PER NEW WORD: WHOSE KEYS AND VALUES HAVE TO BE CALCULATED?", 0, 10);
+    WORDS.forEach((w, j) => { ctx.save(); ctx.translate(x0 + (j + 0.6) * cw, y0 - 6); ctx.rotate(-Math.PI / 3.2); write(w, 0, 0, j < step ? "#e2e8f0" : "#475569", "10px JetBrains Mono, monospace"); ctx.restore(); });
+    for (let i = 0; i < MAX; i++) {
+      write("step " + (i + 1), 0, y0 + i * rh + 14, i === step - 1 ? "#fbbf24" : i < step ? "#94a3b8" : "#334155");
+      for (let j = 0; j <= i; j++) {
+        const now = i < step, fresh = i === j, x = x0 + j * cw + 1, y = y0 + i * rh + 1;
+        ctx.fillStyle = !now ? "rgba(148,163,184,0.06)" : fresh ? "#60a5fa" : cache ? "rgba(52,211,153,0.20)" : "rgba(248,113,113,0.75)"; ctx.fillRect(x, y, cw - 2, rh - 2);
       }
     }
+    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.6; ctx.strokeRect(x0, y0 + (step - 1) * rh, step * cw, rh);
+    // total work, with and without
+    const ax = 474, a = window.drawAxes(ctx, [ax, 32, W - 6, 178], { x: [1, MAX], y: [0, 140], xTicks: [1, 4, 8, 12, 16], yTicks: [0, 40, 80, 120], xLabel: "words written" });
+    write("KEY-VALUE PAIRS CALCULATED IN TOTAL", ax - 28, 14);
+    for (const [f, c, on] of [[(n) => n * (n + 1) / 2, "#f87171", !cache], [(n) => n, "#60a5fa", cache]]) { ctx.strokeStyle = c; ctx.lineWidth = on ? 3 : 1.6; ctx.globalAlpha = on ? 1 : 0.55; ctx.beginPath(); for (let n = 1; n <= step; n++) ctx.lineTo(a.sx(n), a.sy(f(n))); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a.sx(step), a.sy(f(step)), 4, 0, 7); ctx.fill(); write(f(step), Math.min(a.sx(step) + 7, W - 22), a.sy(f(step)) - 5, c, "11px JetBrains Mono, monospace"); ctx.globalAlpha = 1; }
+    // the price
+    const mx = Math.max(GPU, WEIGHTS + total) * 1.08, X = (b) => ax - 28 + b / mx * (W - ax + 22), y = 290;
+    write("THE PRICE: MEMORY OF A 7B MODEL", ax - 28, 236); ctx.fillStyle = "#475569"; ctx.fillRect(X(0), y, X(WEIGHTS) - X(0), 34); ctx.fillStyle = fits ? "#34d399" : "#f87171"; ctx.fillRect(X(WEIGHTS), y, Math.max(1.5, X(WEIGHTS + total) - X(WEIGHTS)), 34);
+    write("weights 14 GB", X(0), y + 50, "#cbd5e1", "10px JetBrains Mono, monospace"); write("cache " + size(total), X(0), y + 68, fits ? "#34d399" : "#f87171", "600 12px JetBrains Mono, monospace");
+    ctx.strokeStyle = "#fbbf24"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(X(GPU), y - 14); ctx.lineTo(X(GPU), y + 40); ctx.stroke(); ctx.setLineDash([]); write("24 GB GPU", X(GPU) - 4, y - 18, "#fbbf24", undefined, "right");
+    write(`${bytes / 1000 < 1000 ? Math.round(bytes / 1000) + " KB" : (bytes / 1e6).toFixed(2) + " MB"} per token × ${(ctxK * 1024).toLocaleString()} tokens × ${users} ${users > 1 ? "users" : "user"}`, ax - 28, y + 90);
+  }, [step, cache, total, bytes, users, ctxK, fits]);
 
-    const scale = 1 / Math.sqrt(Dk);
-    const scores = K.map(k => dot(q, k) * scale);
-    const attn = softmax(scores);
-    const out = Array(Dk).fill(0);
-    for (let i = 0; i < V.length; i++) for (let j = 0; j < Dk; j++) out[j] += attn[i] * V[i][j];
-
-    // FLOPs accounting (Dk*Dk matmul per Wk/Wv computation; Dk dot product per score).
-    // Cached: 3 small matmuls (Q, K, V for the new token) + L dots for scores.
-    // Uncached: 1 Q + L K + L V matmuls + L dots.
-    const L = seq.length;
-    const matmul = Dk * Dk;
-    const stepFlops = useCache
-      ? (3 * matmul) + (L * Dk)
-      : ((1 + 2 * L) * matmul) + (L * Dk);
-    flopsRef.current += stepFlops;
-    stepFlopsRef.current.push(stepFlops);
-    return out;
-  }
-
-  function step1() {
-    if (seqRef.current.length >= MAX) return;
-    const out = attendOnce();
-    const next = tokenFromOutput(out);
-    seqRef.current.push(next);
-    setStep(s => s + 1);
-  }
-
-  _useEffect(() => {
-    if (KRef.current.length === 0 && seqRef.current.length === 1) {
-      // initialize cache for the prompt token
-      const x0 = EMB[seqRef.current[0]];
-      KRef.current = [matVec(Wk, x0)];
-      VRef.current = [matVec(Wv, x0)];
-    }
-    // eslint-disable-next-line
-  }, []);
-
-  _useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => {
-      if (seqRef.current.length >= MAX) { setAuto(false); return; }
-      step1();
-    }, 450);
-    return () => clearInterval(id);
-    // eslint-disable-next-line
-  }, [auto, useCache]);
-
-  // Reset everything when cache toggle flips so the comparison is fair.
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [useCache]);
-
-  // Draw
-  const W = 520, H = 460;
-  function draw() {
-    const cv = canvasRef.current; if (!cv) return;
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
-    const K = useCache ? KRef.current : (() => { const out = []; for (const tok of seqRef.current) out.push(matVec(Wk, EMB[tok])); return out; })();
-    const V = useCache ? VRef.current : (() => { const out = []; for (const tok of seqRef.current) out.push(matVec(Wv, EMB[tok])); return out; })();
-
-    const padL = 24, padT = 30;
-    const cellH = 22, cellW = 22;
-    const colGap = 32;
-
-    function drawGrid(x0, label, M, accent) {
-      ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-      ctx.fillText(label, x0, padT - 8);
-      ctx.strokeStyle = "rgba(96,165,250,0.18)";
-      ctx.strokeRect(x0, padT, Dk * cellW, MAX * cellH);
-      for (let t = 0; t < MAX; t++) {
-        for (let j = 0; j < Dk; j++) {
-          if (t < M.length) {
-            const v = M[t][j];
-            const mag = Math.min(1, Math.abs(v));
-            ctx.fillStyle = v >= 0 ? `rgba(${accent[0]},${accent[1]},${accent[2]},${0.1 + 0.8 * mag})` : `rgba(192,132,252,${0.1 + 0.8 * mag})`;
-            ctx.fillRect(x0 + j * cellW + 1, padT + t * cellH + 1, cellW - 2, cellH - 2);
-          }
-        }
-        // row labels
-        ctx.fillStyle = t < seqRef.current.length ? "#e2e8f0" : "#334155";
-        ctx.font = "9px JetBrains Mono, monospace";
-        ctx.fillText("t" + t, x0 - 18, padT + t * cellH + 14);
-      }
-    }
-    drawGrid(padL + 18, "K (keys)", K, [96, 165, 250]);
-    drawGrid(padL + 18 + Dk * cellW + colGap + 18, "V (values)", V, [52, 211, 153]);
-
-    // FLOPs bar chart on the right
-    const x0 = padL + 18 + 2 * (Dk * cellW) + 2 * colGap + 18;
-    const barW = (W - x0 - 12) / MAX;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("FLOPs / step", x0, padT - 8);
-    ctx.strokeStyle = "rgba(96,165,250,0.18)";
-    ctx.strokeRect(x0, padT, MAX * barW, MAX * cellH);
-    const fs = stepFlopsRef.current;
-    const maxF = Math.max(1, ...fs);
-    for (let t = 0; t < fs.length; t++) {
-      const h = (fs[t] / maxF) * (MAX * cellH - 8);
-      ctx.fillStyle = useCache ? "#60a5fa" : "#c084fc";
-      ctx.fillRect(x0 + t * barW + 1, padT + MAX * cellH - h - 2, barW - 2, h);
-    }
-    // x-axis line
-    ctx.strokeStyle = "rgba(96,165,250,0.3)"; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x0, padT + MAX * cellH); ctx.lineTo(x0 + MAX * barW, padT + MAX * cellH); ctx.stroke();
-  }
-
-  _useEffect(() => {
-    const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, W, H);
-    draw(); force(x => x + 1);
-    // eslint-disable-next-line
-  }, [step, useCache]);
-
-  const seq = seqRef.current;
-  const total = flopsRef.current;
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Toggle label="// KV CACHE" checked={useCache} onChange={setUseCache}
-        help="When ON, we only compute K and V for the new token each step (the rest stay in the cache). When OFF, we recompute K and V for every token in the prefix, which is wasted work and the standard 'no-cache'
-        baseline." />
-      <DemoButton onClick={step1} primary disabled={seq.length >= MAX}>STEP +1 TOKEN</DemoButton>
-      <DemoButton onClick={() => setAuto(a => !a)} tone="violet">{auto ? "PAUSE" : "AUTO"}</DemoButton>
-      <DemoButton onClick={reset}>RESET</DemoButton>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="TOKENS" value={seq.length} />
-        <StatReadout label="TOTAL FLOPS" value={total.toLocaleString()} accent={useCache ? "var(--blue-lt)" : "#c084fc"} />
+      <Toggle label="// KV CACHE" checked={cache} onChange={setCache} help="Keep the keys and values of all earlier words, or calculate them again for every new word." />
+      <Slider label="// WORDS WRITTEN" min={1} max={MAX} value={step} onChange={(v) => { setRunning(false); setStep(v); }} help="How many words the model has produced so far." />
+      <div style={{ display: "flex", gap: 8 }}>
+        <DemoButton onClick={() => { if (step >= MAX) setStep(1); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
+        <DemoButton onClick={() => { setRunning(false); setStep((s) => Math.min(MAX, s + 1)); }}>NEXT WORD</DemoButton>
       </div>
-      <Legend items={[
-        { color: "#60a5fa", label: "K row" },
-        { color: "#34d399", label: "V row" },
-        { color: useCache ? "#60a5fa" : "#c084fc", label: "step FLOPs" },
-      ]} />
+      <Slider label="// CONTEXT, THOUSAND TOKENS" min={1} max={128} step={1} value={ctxK} onChange={setCtxK} tone="violet" help="Length of prompt plus answer. The cache grows in proportion to it." />
+      <Slider label="// USERS AT ONCE" min={1} max={32} value={users} onChange={setUsers} tone="violet" help="Every conversation needs its own cache. The weights are shared." />
+      <SegmentedControl label="// KEY-VALUE HEADS" value={heads} onChange={setHeads} options={[{ value: 32, label: "32" }, { value: 8, label: "8" }, { value: 1, label: "1" }]}
+        help="32 query heads can share fewer key-value heads. 8 is grouped-query attention, 1 is multi-query attention." />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <StatReadout label="CALCULATED IN THIS STEP" value={(cache ? 1 : step) + (cache || step === 1 ? " pair" : " pairs")} accent={cache ? "#60a5fa" : "#f87171"} />
+        <StatReadout label="CALCULATED IN TOTAL" value={cache ? step : step * (step + 1) / 2} accent={cache ? "#60a5fa" : "#f87171"} />
+        <StatReadout label="CACHE SIZE" value={size(total)} accent={fits ? "#34d399" : "#f87171"} />
+        <StatReadout label="FITS ON A 24 GB GPU" value={fits ? "yes" : "no"} accent={fits ? "#34d399" : "#f87171"} />
+      </div>
+      <Legend items={[{ color: "#60a5fa", label: "new" }, { color: "rgba(52,211,153,0.5)", label: "read from the cache" }, { color: "#f87171", label: "calculated again" }]} />
     </ControlGroup>
   );
   const explainer = (
     <>
       <DemoP>
-        Autoregressive generation feeds the model one new token at a time. The
-        expensive part of each step is the keys (<i>K</i>) and values (<i>V</i>) that
-        self-attention needs for every token in the prefix.
+        A language model writes one token at a time. For every new one, attention needs
+        the <b>key</b> and the <b>value</b> of all earlier tokens. These never change once
+        they are calculated, because a token cannot see what comes after it.
       </DemoP>
       <DemoUL>
         <DemoLI>
-          Without a cache you recompute every K and V every step, which is quadratic
-          work.
+          <b>Without a cache</b> all of them are calculated again for every new token. The
+          total work grows with the square of the length.
         </DemoLI>
         <DemoLI>
-          The <b>KV cache</b> stashes them, so a new step computes one new K and one
-          new V, then runs a single dot product against the cache.
+          <b>With a cache</b> only one new pair per layer is calculated. Attention still
+          has to read all stored pairs, but that is much cheaper.
         </DemoLI>
         <DemoLI>
-          Toggle the cache off and per-step FLOPs grows linearly with sequence
-          length, so total cost is <i>O(n&sup2;)</i> over n steps. Toggle it on and
-          per-step FLOPs stays nearly flat, just the new row.
+          The price is <b>memory</b>. It grows with the length of the text and with the
+          number of users, and it often decides how many requests fit on one GPU.
         </DemoLI>
       </DemoUL>
       <DemoP>
-        The K and V grids show the cache filling row by row. With the cache off you
-        are recomputing the same rows you already saw, every single step.
+        This is why the first token takes longer than the following ones. The prompt has
+        to be processed in full (prefill), after that every step is short (decode).
       </DemoP>
     </>
   );
@@ -273,12 +139,36 @@ function KVCacheDemo() {
   );
 
   return (
-    <DemoLayout title="KV Cache"
-      subtitle="Toggle the KV cache and watch per-step compute either stay flat or grow with prefix length. This is the trick that makes LLM inference tractable."
+    <DemoLayout
+      guide={GUIDE} title="KV Cache"
+      subtitle="Why a language model writes fast: it remembers its own arithmetic. And why that costs so much memory."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/llm-systems/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="blue" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each row is one step of writing. Every cell in it is an earlier word whose key and value the step needs. Blue ones are calculated for the first time, green ones are read from memory, red ones are calculated again.",
+  tries: [
+    { ask: "Write 16 words without a cache. How much is calculated twice?",
+      set: { "// KV CACHE": false, "// WORDS WRITTEN": 16 }, do: [], after: 300, check: ["CALCULATED IN TOTAL = 136"],
+      see: "136 key-value pairs, although there are only 16 different ones.",
+      why: "Step n needs n pairs, so the sum is 1 + 2 + … + 16. At 1,000 words it would be half a million." },
+    { ask: "Switch the cache on.",
+      set: { "// KV CACHE": true, "// WORDS WRITTEN": 16 }, do: [], after: 300, check: ["CALCULATED IN TOTAL = 16"],
+      see: "16 pairs, one per word.",
+      why: "The key and value of a word depend only on the words before it, so they never change." },
+    { ask: "Now the price. A conversation of 32,000 tokens on one GPU.",
+      set: { "// KV CACHE": true, "// CONTEXT, THOUSAND TOKENS": 32, "// USERS AT ONCE": 1, "// KEY-VALUE HEADS": "32" }, do: [], after: 300, check: ["FITS ON A 24 GB GPU = no"],
+      see: "The cache needs 17 GB, more than the model itself.",
+      why: "Set the key-value heads to 8. That is grouped-query attention, and the cache shrinks to a quarter with little loss in quality." },
+  ],
+  math: [String.raw`\text{bytes}=2\cdot L\cdot h_{kv}\cdot d_h\cdot T\cdot b`, "2 for key and value, times layers, key-value heads, numbers per head, tokens, and bytes per number."],
+  trap: "Saying that the cache makes each step constant. The projections are, but attention still reads every stored key. Long contexts therefore get slower, limited by memory speed.",
+  say: "Keys and values of past tokens never change, so we store them and turn quadratic recomputation into one new pair per layer and token. The cache then dominates memory: layers × KV heads × head size × length × batch. I reduce it with grouped-query attention, quantization, paging as in vLLM, and shared prefixes.",
+};
 
 window.mountDemo(<KVCacheDemo />);
