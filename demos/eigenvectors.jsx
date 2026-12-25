@@ -86,7 +86,7 @@ function EigenDemo() {
     // the iterate, and where the matrix sends it
     arrow(u, "#c084fc", "v", 2.4);
     const Mu = app(M, u);
-    ctx.globalAlpha = 0.55; arrow(norm(Mu), "#e0e7ff", "Mv normalised", 1.2); ctx.globalAlpha = 1;
+    ctx.globalAlpha = 0.55; arrow(norm(Mu), "#e0e7ff", "M v, normalized", 1.2); ctx.globalAlpha = 1;
 
     ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
     ctx.fillText(E ? "dashed lines = the two eigen-directions" : "complex eigenvalues: no real direction is preserved", 14, H - 14);
@@ -183,8 +183,9 @@ function EigenDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Eigenvectors"
-      subtitle="The directions a matrix does not rotate - and power iteration walking an arbitrary vector onto the dominant one."
+      subtitle="Most vectors turn when a matrix hits them. Find the few that do not, and see why repeated multiplication finds the strongest."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/linear-algebra/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -192,5 +193,28 @@ function EigenDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The dashed circle holds all vectors of length 1. The blue ellipse is where the matrix sends them. The dashed lines are the eigenvector directions: vectors on them get longer or shorter but do not turn.",
+  tries: [
+    { ask: "Run three steps of power iteration. How close does an arbitrary vector get?",
+      set: { "POWER ITERATION STEP": 3 }, do: [], after: 400, check: ["ALIGNMENT > 0.99"],
+      see: "The violet arrow is almost exactly on the green direction, and the estimate is close to 3.",
+      why: "Every multiplication by the matrix grows the part along the largest eigenvalue 3 times and the other part 1 time. After three steps the ratio is 27 to 1." },
+    { ask: "Make the two eigenvalues nearly equal and take three steps again.",
+      set: { "M · [0][0]": 2.2, "M · [0][1] = [1][0]": 0.1, "M · [1][1]": 2, "POWER ITERATION STEP": 3 }, do: [], after: 400, check: ["ALIGNMENT < 0.99"],
+      see: "It has barely moved. Even 12 steps do not finish the job.",
+      why: "The speed depends on the ratio of the two eigenvalues. When they are close, neither direction pulls ahead." },
+    { ask: "Raise the off-diagonal entry until one eigenvalue is negative.",
+      set: { "M · [0][1] = [1][0]": 3 }, do: [], after: 400, check: ["λ₂ < 0"],
+      see: "The second eigenvalue is −1. Vectors along that direction are flipped as well as scaled.",
+      why: "The matrix now flips one axis, so its determinant is negative. A covariance matrix can never do this. If yours has a clearly negative eigenvalue, something is wrong upstream." },
+  ],
+  math: [String.raw`M v=\lambda v,\qquad v_{t+1}=\frac{M v_t}{\lVert M v_t\rVert}`, "An eigenvector keeps its direction. Multiplying by M again and again makes almost any vector turn toward the one with the largest eigenvalue."],
+  trap: "Assuming every matrix has real eigenvectors. A rotation has none. Symmetric matrices, such as covariance matrices, always do, and theirs are perpendicular.",
+  say: "Eigenvectors are the directions a matrix only stretches, and eigenvalues are the stretch factors. PCA takes the eigenvectors of the covariance matrix. PageRank is power iteration. The ratio of the largest to the smallest eigenvalue tells me how slowly gradient descent will converge.",
+};
 
 window.mountDemo(<EigenDemo />);

@@ -41,8 +41,7 @@ function HMMViterbiDemo() {
   function rng(s0) { let s = s0 >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
   function pick(r, probs) { let u = r(), c = 0; for (let i = 0; i < probs.length; i++) { c += probs[i]; if (u <= c) return i; } return probs.length - 1; }
 
-  function reset() {
-    const r = rng(seed * 7368787 + 31);
+  function simulate(r) {
     const off = (1 - persist) / (K - 1);
     const A = Array.from({ length: K }, (_, j) => Array.from({ length: K }, (_, k) => (j === k ? persist : off)));
     // emission: state k prefers obs k (diagonal), emisNoise spreads to the others
@@ -75,7 +74,12 @@ function HMMViterbiDemo() {
     for (let t = T - 1; t > 0; t--) path[t - 1] = psi[t][path[t]];
 
     let correct = 0; for (let t = 0; t < T; t++) if (path[t] === trueS[t]) correct++;
-    sim.current = { A, B, pi, trueS, obs, delta, psi, path, acc: correct / T, naive: obs.filter((o, t) => o === trueS[t]).length / T };
+    return { A, B, pi, trueS, obs, delta, psi, path, acc: correct / T, naive: obs.filter((o, t) => o === trueS[t]).length / T };
+  }
+  function reset() {
+    const RUNS = 400, r = rng(99991); let a = 0, b = 0;
+    for (let i = 0; i < RUNS; i++) { const s = simulate(r); a += s.acc / RUNS; b += s.naive / RUNS; }
+    sim.current = { ...simulate(rng(seed * 7368787 + 31)), avg: a, avgNaive: b };
     revealRef.current = 1;
     setTick(t => t + 1);
   }
@@ -91,7 +95,7 @@ function HMMViterbiDemo() {
       if (now - last > 360) {
         last = now;
         const st = sim.current;
-        if (st) { revealRef.current = revealRef.current >= T ? 1 : revealRef.current + 1; setTick(t => t + 1); }
+        if (st) { revealRef.current = revealRef.current >= T + 14 ? 1 : revealRef.current + 1; setTick(t => t + 1); }
       }
       draw();
       rafRef.current = requestAnimationFrame(tick);
@@ -179,8 +183,10 @@ function HMMViterbiDemo() {
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW SEQUENCE</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <StatReadout label="VITERBI ACCURACY" value={st ? Math.round(st.acc * 100) + "%" : "—"} accent="#a855f7" />
-        <StatReadout label="READING OFF OBS" value={st ? Math.round(st.naive * 100) + "%" : "—"} accent="#94a3b8" />
+        <StatReadout label="VITERBI, THIS ONE" value={st ? Math.round(st.acc * 100) + "%" : "—"} accent="#a855f7" />
+        <StatReadout label="EACH DAY ALONE" value={st ? Math.round(st.naive * 100) + "%" : "—"} accent="#94a3b8" />
+        <StatReadout label="VITERBI, 400 RUNS" value={st ? Math.round(st.avg * 100) + "%" : "—"} accent="#a855f7" />
+        <StatReadout label="EACH DAY ALONE, 400 RUNS" value={st ? Math.round(st.avgNaive * 100) + "%" : "—"} accent="#94a3b8" />
       </div>
       <Legend items={STATES.map(s => ({ color: s.col, label: s.name }))} />
     </ControlGroup>
@@ -251,12 +257,36 @@ function HMMViterbiDemo() {
   );
 
   return (
-    <DemoLayout title="HMM & the Viterbi Algorithm"
-      subtitle="Watch real Viterbi dynamic programming recover the most-likely hidden regime path from a noisy stream of market moves. Tune regime persistence and emission noise to make the hidden sequence easy or near-impossible to decode."
+    <DemoLayout
+      guide={GUIDE} title="HMM & the Viterbi Algorithm"
+      subtitle="Recover hidden market regimes from noisy daily moves, by scoring whole paths instead of single days."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each column is one day. The word on top is the move you see. The three rows are the hidden regimes, and bigger dots score higher. A white ring marks the regime that was really active. The violet line is the path Viterbi reconstructs.",
+  tries: [
+    { ask: "Regimes last long here (0.9). How much does Viterbi gain over reading each day alone?",
+      set: {  }, do: [], after: 5600, check: ["VITERBI, 400 RUNS > 70%"],
+      see: "Over 400 sequences Viterbi gets about 77% of days right, against 65% for reading each day alone.",
+      why: "A single down day inside a bull run is more likely noise than a change of regime. Viterbi weighs both explanations over the whole sequence." },
+    { ask: "Let regimes change often, persistence 0.4. What is left of the gain?",
+      set: { "// REGIME PERSISTENCE": 0.4 }, do: [], after: 5600, check: ["VITERBI, 400 RUNS < 70%"],
+      see: "Nothing. Both methods score about the same.",
+      why: "With persistence near one third, yesterday says almost nothing about today. Context only helps when the hidden state has memory." },
+    { ask: "Persistence 0.95 and very noisy moves, 0.5. Can context save it?",
+      set: { "// REGIME PERSISTENCE": 0.95, "// EMISSION NOISE": 0.5 }, do: [], after: 5600, check: ["EACH DAY ALONE, 400 RUNS < 55%"],
+      see: "Partly. Reading each day alone drops to 50%, while Viterbi keeps about 65 to 70%.",
+      why: "Each observation is weak evidence, but a long run of weak evidence for the same state adds up." },
+  ],
+  math: [String.raw`\delta_t(k)=\max_{j}\ \delta_{t-1}(j)\,A_{jk}\ \cdot B_k(o_t)`, "Best score of any path that ends in state k today: the best way to arrive, times how well k explains today's observation."],
+  trap: "Mixing up two questions. Viterbi gives the single most likely whole path. If you want the most likely state on each day, use the forward-backward algorithm. The two answers can differ.",
+  say: "Viterbi is dynamic programming over a trellis. For each step and state it keeps only the best path into it, then traces back. That costs time steps times states squared, instead of an exponential number of paths. I work in log space to avoid underflow.",
+};
 
 window.mountDemo(<HMMViterbiDemo />);

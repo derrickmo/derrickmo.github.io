@@ -101,7 +101,7 @@ function Slider({ label, min, max, step = 1, value, onChange, suffix = "", tone 
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ display: "inline-flex", alignItems: "center" }}>
-          <label htmlFor={id} className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</label>{tip}
+          <label htmlFor={id} className="t-mono-s" style={{ color: "var(--muted)", ...__asIs }}>{__caps(label)}</label>{tip}
         </span>
         <span className="t-mono" style={{ color: accent, fontSize: 13 }}>{__stepValue(value, step, min)}{suffix}</span>
       </span>
@@ -122,7 +122,7 @@ function SegmentedControl({ label, options, value, onChange, tone = "blue", help
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {label && (
         <span style={{ display: "inline-flex", alignItems: "center" }}>
-          <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</span>{tip}
+          <span className="t-mono-s" style={{ color: "var(--muted)", ...__asIs }}>{__caps(label)}</span>{tip}
         </span>
       )}
       {note}
@@ -165,7 +165,7 @@ function Toggle({ label, checked, onChange, tone = "blue", help }) {
             display: "flex", alignItems: "center", justifyContent: "space-between",
             gap: 12, padding: "10px 12px", cursor: "pointer", border: 0, background: "none", flex: "1 1 auto", minWidth: 0,
           }}>
-          <span className="t-mono-s" style={{ color: "var(--muted)", textAlign: "left" }}>{label}</span>
+          <span className="t-mono-s" style={{ color: "var(--muted)", textAlign: "left", ...__asIs }}>{__caps(label)}</span>
           <span style={{
             width: 38, height: 20, borderRadius: 999, position: "relative",
             background: checked ? accent : "var(--dim)", transition: "background .2s", flexShrink: 0,
@@ -326,6 +326,11 @@ window.drawEdgeLabels = function drawEdgeLabels(ctx, items, nodes = [], bg = "#0
 };
 
 // ─── Stat readout ─────────────────────────────────────────────
+// Control and readout names are set in capitals. A CSS transform would also turn σ into Σ, β into
+// B and n into N, which are different symbols, so only whole ASCII words are raised here.
+const __caps = (s) => (typeof s === "string" ? s.replace(/(^|[^\p{L}\p{N}_'])([a-z][a-z']+)(?![\p{L}\p{N}_])/gu, (_, a, w) => a + w.toUpperCase()) : s);
+const __asIs = { textTransform: "none" };
+
 function StatReadout({ label, value, accent = "var(--blue-lt)" }) {
   return (
     // data-dm-stat is how DemoLayout's live region finds these. The label and value
@@ -335,7 +340,7 @@ function StatReadout({ label, value, accent = "var(--blue-lt)" }) {
       padding: "12px 14px", border: "1px solid var(--border)", borderRadius: "var(--r-md)",
       background: "rgba(13,24,52,0.4)", display: "flex", flexDirection: "column", gap: 4,
     }}>
-      <span className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10 }}>{label}</span>
+      <span className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10, ...__asIs }}>{__caps(label)}</span>
       <span style={{ fontFamily: "var(--f-display)", fontWeight: 700, fontSize: 22, color: accent, letterSpacing: "-0.01em", lineHeight: 1 }}>{value}</span>
     </div>
   );
@@ -348,7 +353,7 @@ function Legend({ items }) {
       {items.map(it => (
         <span key={it.label} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
           <span style={{ width: 12, height: 12, borderRadius: 3, background: it.color, border: it.border || "none" }} />
-          <span className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10 }}>{it.label}</span>
+          <span className="t-mono-s" style={{ color: "var(--muted)", fontSize: 10, ...__asIs }}>{__caps(it.label)}</span>
         </span>
       ))}
     </div>
@@ -361,7 +366,7 @@ function TextField({ label, value, onChange, placeholder, rows = 2, tone = "blue
   useControl({ kind: "text", label: __textOf(label), value, set: onChange });
   return (
     <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {label && <span className="t-mono-s" style={{ color: "var(--muted)" }}>{label}</span>}
+      {label && <span className="t-mono-s" style={{ color: "var(--muted)", ...__asIs }}>{__caps(label)}</span>}
       <textarea value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} rows={rows}
         className="t-body"
         style={{

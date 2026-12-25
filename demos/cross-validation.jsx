@@ -24,6 +24,7 @@ function CrossValDemo() {
   const [degree, setDegree] = _useState(3);
   const [k, setK] = _useState(5);
   const [noise, setNoise] = _useState(0.18);
+  const [N, setN] = _useState(24);
   const [seed, setSeed] = _useState(1);
   const [, setTick] = _useState(0);
   const sim = _useRef(null);
@@ -59,7 +60,7 @@ function CrossValDemo() {
 
   function reset() {
     const r = rng(seed * 7919 + 5);
-    const N = 48; const pts = [];
+    const pts = [];
     for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1 + (r() - 0.5) * 0.04; pts.push([x, truef(x) + randn(r) * noise]); }
     // shuffled fold assignment
     const order = Array.from({ length: N }, (_, i) => i);
@@ -87,7 +88,7 @@ function CrossValDemo() {
     foldRef.current = 0; frameRef.current = 0;
     setTick(t => t + 1);
   }
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [k, noise, seed]);
+  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [k, noise, seed, N]);
 
   _useEffect(() => {
       // A11Y-0002: this loop starts on its own and never stops, so under reduced
@@ -145,8 +146,9 @@ function CrossValDemo() {
     let emax = 0; for (let d = 0; d <= DMAX; d++) emax = Math.max(emax, st.cvMean[d] + st.cvStd[d], st.trainE[d]);
     emax = emax * 1.1 || 1;
     const QX = (d) => bx0 + (d / DMAX) * bw;
-    const QY = (e) => by0 + bh - Math.min(1, e / emax) * bh;
-    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ERROR vs MODEL COMPLEXITY (polynomial degree)", bx0, by0 - 8);
+    const lo = Math.log10(Math.min(...st.trainE) * 0.6), hi = Math.log10(Math.min(100, Math.max(...st.cvMean) * 1.8)), QY = (e) => by0 + bh - Math.max(0, Math.min(1, (Math.log10(Math.max(1e-9, e)) - lo) / (hi - lo))) * bh;
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ERROR (LOG SCALE) AGAINST POLYNOMIAL DEGREE", bx0, by0 - 8);
+    ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left"; [0.001, 0.01, 0.1, 1, 10, 100].forEach((v) => { const p = Math.log10(v); if (p > lo && p < hi) { ctx.fillStyle = "#64748b"; ctx.fillText(String(v), bx0 + 4, QY(v) - 3); ctx.fillStyle = "rgba(148,163,184,0.1)"; ctx.fillRect(bx0, QY(v), bw, 1); } }); ctx.textAlign = "left";
     ctx.strokeStyle = "rgba(148,163,184,0.12)"; ctx.strokeRect(bx0, by0, bw, bh);
     // CV ±std band
     ctx.fillStyle = "rgba(168,85,247,0.14)"; ctx.beginPath();
@@ -185,6 +187,8 @@ function CrossValDemo() {
         help="Number of cross-validation folds. More folds = more training data per fit (less pessimistic bias) but higher variance and cost; k=5 or 10 is the usual compromise. k=N is leave-one-out." />
       <Slider label="// NOISE" min={0.02} max={0.4} step={0.02} value={noise} onChange={setNoise}
         help="Standard deviation of the noise added to the true curve. More noise pushes the CV-optimal degree LOWER, because there is less real signal to justify a complex model. Resets the data." />
+      <Slider label="// DATA POINTS" min={12} max={80} step={1} value={N} onChange={setN}
+        help="How many labeled points you have in total. Fewer points make a complex model fail sooner and make the CV estimate noisier." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => st && setDegree(st.best)} primary>SELECT BEST (CV)</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESAMPLE</DemoButton>
@@ -271,12 +275,36 @@ function CrossValDemo() {
   );
 
   return (
-    <DemoLayout title="Cross-Validation"
-      subtitle="Train error always falls with complexity, so it cannot pick a model. Watch honest k-fold CV rotate a held-out fold through the data and trace a U-shaped error curve whose minimum is the right amount of complexity. The bias/variance tradeoff, measured."
+    <DemoLayout
+      guide={GUIDE} title="Cross-Validation"
+      subtitle="Training error always says the bigger model is better. Hold out a part of the data in turn and find out when that stops being true."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Top: all your data, with the current held-out fold circled in yellow and the fitted curve in violet. Bottom: error at every degree on a log scale. Green is training error, violet is cross-validated error, and the shaded band shows how much the folds disagree.",
+  tries: [
+    { ask: "Which curve would you trust to choose the degree? Go to degree 9 and compare them.",
+      set: { "// MODEL COMPLEXITY (degree)": 9 }, do: [], after: 500, check: [],
+      see: "Training error keeps falling to the right. CV error turns around and climbs, so the two curves pull apart.",
+      why: "Training error grades the model on points it has already seen. Each CV score comes from points the model never saw while fitting." },
+    { ask: "Collect 80 points instead of 24. What happens to the penalty for degree 9?",
+      set: { "// MODEL COMPLEXITY (degree)": 9, "// DATA POINTS": 80 }, do: [], after: 500, check: ["CV ERROR (deg) < 0.08"],
+      see: "It nearly disappears. The violet curve is flat from degree 3 on, and it sits just above the green one.",
+      why: "With enough data an overly flexible model does little harm. Choosing the right complexity matters most when data is scarce." },
+    { ask: "Use 2 folds instead of 5. Is the estimate still fair?",
+      set: { "// FOLDS  k": 2 }, do: [], after: 500, check: [],
+      see: "Complex models now look much worse than before, and the choice shifts toward simple ones.",
+      why: "Each model now trains on only half the data, so CV is scoring a weaker model than the one you will ship. More folds reduce that bias and cost more training runs. 5 or 10 is the usual compromise." },
+  ],
+  math: [String.raw`\text{CV}=\frac1k\sum_{i=1}^{k}\text{err}\big(f^{(-i)},\ \text{fold}_i\big)`, "Train k times, each time without one fold, and score on the fold that was left out."],
+  trap: "Scaling features or selecting them on the full data before splitting. The held-out fold has then already influenced the model, and the score is too good. Put every step inside the fold.",
+  say: "K-fold cross-validation gives every point one turn as unseen data. I use it to pick hyperparameters, keep a separate test set for the final number, use stratified folds for rare classes, and split by time or by user when rows are not independent.",
+};
 
 window.mountDemo(<CrossValDemo />);

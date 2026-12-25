@@ -124,7 +124,7 @@ function SimpsonsDemo() {
         <StatReadout label="POOLED" value={(pooledSlope >= 0 ? "+" : "") + pooledSlope.toFixed(2)} accent={pooledSlope >= 0 ? "#34d399" : "#f87171"} />
         <StatReadout label="WITHIN" value={(avgWithin >= 0 ? "+" : "") + avgWithin.toFixed(2)} accent={avgWithin >= 0 ? "#34d399" : "#f87171"} />
       </div>
-      <StatReadout label="PARADOX" value={flip ? "REVERSED" : "consistent"} accent={flip ? "#fbbf24" : "#34d399"} />
+      <StatReadout label="PARADOX" value={flip ? "REVERSED" : "NONE"} accent={flip ? "#fbbf24" : "#34d399"} />
       <Legend items={[
         { color: "#e2e8f0", label: "pooled trend" },
         { color: "#60a5fa", label: "group trends" },
@@ -182,12 +182,36 @@ function SimpsonsDemo() {
   );
 
   return (
-    <DemoLayout title="Simpson's Paradox"
-      subtitle="Every subgroup trends up, the pooled data trends down. See how a confounder reverses the conclusion, and why you have to condition on it."
+    <DemoLayout
+      guide={GUIDE} title="Simpson's Paradox"
+      subtitle="Every group trends up. All of them together trend down. See how both can be true, and which one to believe."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each color is one group with its own trend line. The dashed white line is the trend you get by ignoring the groups.",
+  tries: [
+    { ask: "Hide the groups. What would you conclude from this picture alone?",
+      set: { "// SHOW GROUPS": false }, do: [], after: 400, check: ["PARADOX has REVERSED"],
+      see: "That more X means less Y. Nothing in the plot warns you that it is the wrong conclusion.",
+      why: "The data does not carry a warning. You have to know that groups exist and that they affect both X and Y." },
+    { ask: "Remove the confounding. Do the two trends agree?",
+      set: { "// CONFOUNDING STRENGTH": 0 }, do: [], after: 400, check: ["PARADOX has NONE"],
+      see: "Yes. The groups lie on top of each other, and the pooled line follows them.",
+      why: "The reversal comes entirely from the groups sitting at different heights and positions. The trend inside each group never changed." },
+    { ask: "Set the within-group slope to 0, so X has no effect. What does the pooled line say?",
+      set: { "// WITHIN-GROUP SLOPE": 0 }, do: [], after: 400, check: ["POOLED < -0.5"],
+      see: "It still slopes down steeply. A real correlation, with no effect behind it.",
+      why: "The whole slope is the difference between groups. This is how a drug that does nothing can look harmful when it is given mostly to the sickest patients." },
+  ],
+  math: [String.raw`\text{slope}_{\text{pooled}}=w\cdot\text{slope}_{\text{within}}+(1-w)\cdot\text{slope}_{\text{between}}`, "The pooled trend mixes the trend inside the groups with the trend between their centers. If the second is strong enough, it wins."],
+  trap: "Always splitting into groups. If the grouping variable is caused by X, splitting on it removes part of the real effect. The causal story decides, not the data.",
+  say: "It is when a trend in every group reverses in the combined data, because group membership affects both variables. I check key metrics by segment, and I decide whether to adjust from the causal graph: adjust for confounders, not for mediators.",
+};
 
 window.mountDemo(<SimpsonsDemo />);

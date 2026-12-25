@@ -202,12 +202,36 @@ function IVDemo() {
   );
 
   return (
-    <DemoLayout title="Instrumental Variables"
-      subtitle="Recover a causal effect when a hidden confounder biases the obvious regression. An instrument that moves the treatment but not the outcome directly lets 2SLS read the true effect. Then break relevance and exclusion to see it fail."
+    <DemoLayout
+      guide={GUIDE} title="Instrumental Variables"
+      subtitle="A hidden cause spoils your regression and you cannot measure it. Use something that nudges X and nothing else."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each dot is one case. Dashed green is the true effect, red is ordinary regression, violet is the instrumental variable estimate.",
+  tries: [
+    { ask: "Raise the hidden confounding to 2. Which line moves?",
+      set: { "// CONFOUNDING (U→X,Y)": 2 }, do: [], after: 400, check: ["OLS β̂ > 1.5"],
+      see: "Only the red one. The violet line stays close to the truth, with a little more noise.",
+      why: "Regression uses all the variation in X, including the part driven by the hidden cause. The instrument uses only the part of X that Z moved." },
+    { ask: "Make the instrument weak, 0.1, and resample a few times.",
+      set: { "// INSTRUMENT STRENGTH (Z→X)": 0.1 }, do: ["RESAMPLE", 300, "RESAMPLE", 300, "RESAMPLE"], after: 400, check: ["FIRST-STAGE F < 20"],
+      see: "The violet line swings around wildly, and it can point the wrong way. The first-stage F drops far below its earlier value.",
+      why: "The estimate divides by how much Z moves X. Dividing by nearly nothing blows up any noise. A common rule asks for F above 10, and stricter ones for much more." },
+    { ask: "Break the key assumption: let Z affect Y directly.",
+      set: { "// EXCLUSION VIOLATION (Z→Y)": 1 }, do: [], after: 400, check: ["IV β̂ > 1.4", "FIRST-STAGE F > 50"],
+      see: "The violet line is now confidently wrong. The F statistic still looks excellent.",
+      why: "All of Z's effect on Y is credited to X. No statistic can reveal this, so you have to argue it from how the instrument works." },
+  ],
+  math: [String.raw`\hat\beta_{IV}=\frac{\text{Cov}(Z,Y)}{\text{Cov}(Z,X)}`, "How much Y moves when the instrument moves, divided by how much X moves when the instrument moves."],
+  trap: "Defending an instrument only by its strength. A strong first stage shows relevance. It says nothing about exclusion, which is where most instruments fail.",
+  say: "An instrument shifts the treatment but affects the outcome only through it, like a random nudge to use a feature. It has to be relevant, which I can test, and excluded, which I have to argue. The result describes the people whose behavior the instrument changed.",
+};
 
 window.mountDemo(<IVDemo />);

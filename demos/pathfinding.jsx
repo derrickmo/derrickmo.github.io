@@ -16,9 +16,21 @@ function emptyGrid() {
   return Array.from({ length: ROWS }, () => Array(COLS).fill(0));
 }
 
+// Two walls that send the four algorithms different ways: greedy search hugs the wrong side of
+// both, and with diagonal moves the Manhattan estimate costs A* its guarantee.
+function twoWalls() {
+  const g = emptyGrid();
+  for (let y = 5; y <= 14; y++) g[y][7] = 1;
+  for (let y = 2; y <= 11; y++) g[y][19] = 1;
+  for (let x = 16; x <= 21; x++) g[5][x] = 1;
+  for (let x = 14; x <= 21; x++) g[10][x] = 1;
+  return g;
+}
+const ALGOS = [["astar", "A*"], ["dijkstra", "Dijkstra"], ["greedy", "Greedy"], ["bfs", "BFS"]], TABLE = 104;
+
 function PathfindingDemo() {
   const canvasRef = _useRef(null);
-  const gridRef = _useRef(emptyGrid());
+  const gridRef = _useRef(twoWalls());
   const startRef = _useRef({ x: 3, y: 9 });
   const goalRef = _useRef({ x: 23, y: 9 });
   const searchRef = _useRef(null);
@@ -29,7 +41,7 @@ function PathfindingDemo() {
   const [algo, setAlgo] = _useState("astar");
   const [heur, setHeur] = _useState("manhattan");
   const [diag, setDiag] = _useState(false);
-  const [speed, setSpeed] = _useState(8);
+  const [speed, setSpeed] = _useState(120);
   const [running, setRunning] = _useState(false);
   const [stats, setStats] = _useState({ visited: 0, path: 0, status: "IDLE" });
 
@@ -114,11 +126,25 @@ function PathfindingDemo() {
   }
   function stepN(n) { for (let i = 0; i < n; i++) { const s = searchRef.current; if (!s || s.done) break; stepOnce(); } }
 
+  const costOf = (path) => { let t = 0; for (let i = 1; i < path.length; i++) t += path[i].x !== path[i - 1].x && path[i].y !== path[i - 1].y ? Math.SQRT2 : 1; return t; };
+  const fmtCost = (v) => String(+v.toFixed(1));
+
+  // Run all four to the end on the current map, off screen, for the comparison under the grid.
+  function compareAll() {
+    const keep = [algoRef.current, searchRef.current], out = [];
+    for (const [id, name] of ALGOS) {
+      algoRef.current = id; initSearch(); let guard = ROWS * COLS * 9; while (!searchRef.current.done && guard--) stepOnce();
+      const s = searchRef.current; out.push({ id, name, visited: s.closed.size, cost: s.found ? costOf(s.path) : null });
+    }
+    [algoRef.current, searchRef.current] = keep;
+    return out;
+  }
+
   function updateStats() {
     const s = searchRef.current;
     setStats({
       visited: s ? s.closed.size : 0,
-      path: s && s.found ? s.path.length : 0,
+      path: s && s.found ? fmtCost(costOf(s.path)) : 0,
       status: !s ? "IDLE" : s.done ? (s.found ? "FOUND" : "NO PATH") : "RUNNING",
     });
   }
@@ -128,7 +154,7 @@ function PathfindingDemo() {
     const cv = canvasRef.current; if (!cv) return;
     const ctx = cv.getContext("2d");
     ctx.setTransform(dprRef.current, 0, 0, dprRef.current, 0, 0);
-    ctx.clearRect(0, 0, COLS * CELL, ROWS * CELL);
+    ctx.clearRect(0, 0, COLS * CELL, ROWS * CELL + TABLE);
     const s = searchRef.current;
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
       const k = key(x, y);
@@ -144,6 +170,17 @@ function PathfindingDemo() {
     }
     drawMarker(ctx, startRef.current, "#3b82f6", "S");
     drawMarker(ctx, goalRef.current, "#a855f7", "G");
+
+    const rows = compareAll(), top = ROWS * CELL + 12, most = Math.max(...rows.map(r => r.visited)), shortest = Math.min(...rows.map(r => r.cost ?? Infinity));
+    ctx.font = "10px JetBrains Mono, monospace"; ctx.textBaseline = "middle";
+    ctx.textAlign = "left"; ctx.fillStyle = "#94a3b8"; ctx.fillText("ALL FOUR ON THIS MAP", 4, top); ctx.fillText("cells visited", 170, top); ctx.textAlign = "right"; ctx.fillText("path length", COLS * CELL - 6, top);
+    rows.forEach((r, i) => {
+      const y = top + 19 + i * 18, on = r.id === algoRef.current;
+      ctx.textAlign = "left"; ctx.fillStyle = on ? "#fff" : "#94a3b8"; ctx.fillText((on ? "▸ " : "  ") + r.name, 4, y);
+      const w = 290 * r.visited / most; ctx.fillStyle = on ? "#60a5fa" : "rgba(96,165,250,0.35)"; ctx.fillRect(100, y - 5, w, 10);
+      ctx.fillStyle = "#cbd5e1"; ctx.fillText(String(r.visited), 106 + w, y);
+      ctx.textAlign = "right"; ctx.fillStyle = r.cost === null ? "#f87171" : r.cost > shortest + 0.05 ? "#fbbf24" : "#34d399"; ctx.fillText(r.cost === null ? "no path" : fmtCost(r.cost), COLS * CELL - 6, y);
+    });
   }
   function drawMarker(ctx, p, color, label) {
     ctx.fillStyle = color;
@@ -158,7 +195,7 @@ function PathfindingDemo() {
   function cellFromEvent(e) {
     const rect = canvasRef.current.getBoundingClientRect();
     const x = Math.floor((e.clientX - rect.left) / (rect.width / COLS));
-    const y = Math.floor((e.clientY - rect.top) / (rect.height / ROWS));
+    const y = Math.floor((e.clientY - rect.top) / (rect.height / (ROWS * CELL + TABLE)) / CELL);
     return { x: Math.max(0, Math.min(COLS - 1, x)), y: Math.max(0, Math.min(ROWS - 1, y)) };
   }
   const isStart = c => c.x === startRef.current.x && c.y === startRef.current.y;
@@ -168,6 +205,7 @@ function PathfindingDemo() {
 
   function onDown(e) {
     if (running) return;
+    if ((e.clientY - e.currentTarget.getBoundingClientRect().top) / e.currentTarget.getBoundingClientRect().height > ROWS * CELL / (ROWS * CELL + TABLE)) return;
     const c = cellFromEvent(e);
     if (isStart(c)) dragRef.current = "start";
     else if (isGoal(c)) dragRef.current = "goal";
@@ -207,6 +245,7 @@ function PathfindingDemo() {
   }
   function handleResetSearch() { setRunning(false); clearSearch(); draw(); updateStats(); }
   function handleClearWalls() { setRunning(false); gridRef.current = emptyGrid(); clearSearch(); draw(); updateStats(); }
+  function handleWalls(g) { setRunning(false); gridRef.current = g; startRef.current = { x: 3, y: 9 }; goalRef.current = { x: 23, y: 9 }; clearSearch(); draw(); updateStats(); }
   function handleMaze() {
     setRunning(false);
     const g = emptyGrid();
@@ -222,16 +261,16 @@ function PathfindingDemo() {
   // ── mount ──────────────────────────────────────────────────
   _useEffect(() => {
     const cv = canvasRef.current;
-    dprRef.current = window.sizeCanvas(cv, COLS * CELL, ROWS * CELL);
+    dprRef.current = window.sizeCanvas(cv, COLS * CELL, ROWS * CELL + TABLE);
     draw();
   }, []);
 
   _useEffect(() => {
     if (!running) return;
-    let alive = true;
-    const loop = () => {
+    let alive = true; const due = window.makePacer();
+    const loop = (t) => {
       if (!alive) return;
-      stepN(speedRef.current);
+      stepN(due(t, speedRef.current));
       draw();
       const s = searchRef.current;
       updateStats();
@@ -268,20 +307,21 @@ function PathfindingDemo() {
       )}
       <Toggle label="// DIAGONAL MOVES" checked={diag} onChange={v => resetOnSetting(setDiag, v)}
         help="Allow 8-way movement instead of 4-way. Diagonals cost √2 and let paths cut corners, so pair with the Euclid or Chebyshev heuristic." />
-      <Slider label="// SPEED" min={1} max={30} value={speed} onChange={setSpeed} suffix=" /frame"
-        help="How many search steps run per frame. Visual pacing only: it does not change which path is found." />
+      <Slider label="// SPEED" min={10} max={600} step={10} value={speed} onChange={setSpeed} suffix=" cells/s"
+        help="How many cells are expanded per second. It changes the pace, not the path." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={handleResetSearch}>RESET</DemoButton>
-        <DemoButton onClick={handleClearWalls}>CLEAR</DemoButton>
+        <DemoButton onClick={handleClearWalls}>CLEAR WALLS</DemoButton>
+        <DemoButton onClick={() => handleWalls(twoWalls())}>TWO WALLS</DemoButton>
         <DemoButton onClick={handleMaze} tone="violet">MAZE</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <StatReadout label="VISITED" value={stats.visited} />
-        <StatReadout label="PATH" value={stats.path} accent="var(--violet-lt)" />
+        <StatReadout label="PATH LENGTH" value={stats.path} accent="var(--violet-lt)" />
       </div>
       <StatReadout label="STATUS" value={stats.status}
         accent={stats.status === "FOUND" ? "var(--violet-lt)" : stats.status === "NO PATH" ? "#f87171" : "var(--blue-lt)"} />
@@ -346,13 +386,37 @@ function PathfindingDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="A* Pathfinding"
-      subtitle="Informed search, live. Drop walls, drag the endpoints, and watch four classic algorithms race to the goal."
+      subtitle="Four search algorithms, one map. Draw walls and see which one finds the shortest path, and how much it had to look at."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       repoHref="https://github.com/derrickmo"
       tone="blue"
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "S is the start and G the goal. Dark blue cells are finished, light blue ones are waiting in the queue, violet is the path found. The bars below run all four algorithms on this exact map, so you can compare them at a glance. Draw walls, or drag S and G.",
+  tries: [
+    { ask: "Greedy always moves toward the goal. What does that cost on this map?",
+      set: { "// ALGORITHM": "Greedy" }, do: ["TWO WALLS", "RUN"], after: 3500, check: ["STATUS has FOUND", "PATH LENGTH > 40"],
+      see: "It looks at the fewest cells of all four, and its path is 46 steps long. The other three find one of 32.",
+      why: "It ranks cells only by how close they look to the goal and ignores the distance already walked. So it squeezes along the walls instead of going around them." },
+    { ask: "Run A* on the same map and compare the bars.",
+      set: { "// ALGORITHM": "A*" }, do: ["TWO WALLS", "RUN"], after: 5000, check: ["STATUS has FOUND"],
+      see: "A* finds the same 32-step path as Dijkstra while visiting about 60% as many cells.",
+      why: "A* adds the distance walked so far to the estimate of what is left. As long as the estimate is never too high, the first path it finishes is the shortest." },
+    { ask: "Allow diagonal moves but keep the Manhattan estimate. Is A* still optimal?",
+      set: { "// ALGORITHM": "A*", "// DIAGONAL MOVES": true, "// HEURISTIC": "Manhattan" }, do: ["TWO WALLS", "RUN"], after: 4000, check: ["STATUS has FOUND"],
+      see: "No. Its path is 27.2 and Dijkstra finds 26.1. BFS misses it too, because it counts moves, and a diagonal move is longer than a straight one.",
+      why: "Manhattan distance says 2 for a diagonal step that costs 1.41. An estimate that is too high breaks the promise. Switch to Euclid and A* is exact again." },
+  ],
+  math: [String.raw`f(n)=g(n)+h(n),\qquad h(n)\le h^{*}(n)`, "Cost so far plus an estimate of the cost to go. If the estimate never exceeds the true cost, A* finds the shortest path."],
+  trap: "Saying A* is always faster than Dijkstra. With a poor estimate it visits the same cells. With h = 0 it is Dijkstra.",
+  say: "A* is Dijkstra with a sense of direction. It expands by cost so far plus an estimate of the remaining cost, and stays optimal if that estimate never overshoots. I pick the heuristic from the allowed moves: Manhattan for four directions, octile for eight.",
+};
 
 window.mountDemo(<PathfindingDemo />);

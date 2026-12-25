@@ -26,9 +26,10 @@ function KalmanDemo() {
   const canvasRef = _useRef(null);
   const dprRef = _useRef(1);
   const rafRef = _useRef(0);
-  const [qNoise, setQNoise] = _useState(0.6);   // process noise intensity
-  const [rNoise, setRNoise] = _useState(16);    // measurement noise std (world units)
+  const [qNoise, setQNoise] = _useState(-1);     // process noise intensity, as a power of ten
+  const [rNoise, setRNoise] = _useState(18);    // measurement noise std (world units)
   const [showBand, setShowBand] = _useState(true);
+  const [cut, setCut] = _useState(false);       // sensor offline: predict only
   const [running, setRunning] = _useState(true);
   const [seed, setSeed] = _useState(1);
   const [, setTick] = _useState(0);
@@ -39,7 +40,7 @@ function KalmanDemo() {
 
   // true target position at time t (world units): a smooth maneuvering track
   function truePos(t) {
-    return 70 * Math.sin(t * 0.045) + 34 * Math.sin(t * 0.13 + 1.1) + 16 * Math.sin(t * 0.31 + 0.4);
+    return 80 * Math.sin(t * 0.035) + 24 * Math.sin(t * 0.08 + 1.1);
   }
 
   function reset() {
@@ -49,16 +50,18 @@ function KalmanDemo() {
       x: [truePos(0), 0],                 // initial state estimate
       P: [[400, 0], [0, 400]],            // initial covariance (uncertain)
       hist: [],                            // {t, tru, meas, est, std}
-      seSum: 0, meSum: 0, n: 0, K0: 0,
+      K0: 0,
     };
+    // Start with a full window, so a changed setting shows its effect at once.
+    for (let i = 0; i < WIN; i++) step(false);
     setTick(t => t + 1);
   }
-  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [seed]);
+  _useEffect(() => { reset(); /* eslint-disable-next-line */ }, [seed, qNoise, rNoise]);
 
-  function step() {
+  function step(offline = cut) {
     const st = sim.current; if (!st) return;
     const { r } = st;
-    const q = qNoise, Rvar = rNoise * rNoise;
+    const q = Math.pow(10, qNoise), Rvar = rNoise * rNoise;
     st.t += 1;
     const tru = truePos(st.t);
     const meas = tru + randn(r) * rNoise;
@@ -79,7 +82,8 @@ function KalmanDemo() {
 
     // --- update (H = [1,0]) ---
     const S = Pp00 + Rvar;
-    const K0 = Pp00 / S, K1 = Pp10 / S;
+    // With no measurement there is no correction, and the uncertainty only grows.
+    const K0 = offline ? 0 : Pp00 / S, K1 = offline ? 0 : Pp10 / S;
     const y = meas - xp0;
     const ex = xp0 + K0 * y, ev = xp1 + K1 * y;
     const nP00 = (1 - K0) * Pp00, nP01 = (1 - K0) * Pp01;
@@ -89,13 +93,8 @@ function KalmanDemo() {
     st.K0 = K0;
 
     const std = Math.sqrt(Math.max(0, nP00));
-    st.hist.push({ t: st.t, tru, meas, est: ex, std });
+    st.hist.push({ t: st.t, tru, meas: offline ? null : meas, est: ex, std });
     if (st.hist.length > WIN) st.hist.shift();
-    // rolling RMSE over the visible window
-    st.seSum += (ex - tru) ** 2;
-    st.meSum += (meas - tru) ** 2;
-    st.n += 1;
-    if (st.n > WIN) { /* keep a running estimate; recompute from window for honesty */ }
   }
 
   _useEffect(() => {
@@ -108,13 +107,14 @@ function KalmanDemo() {
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
     /* eslint-disable-next-line */
-  }, [running, qNoise, rNoise, showBand]);
+  }, [running, qNoise, rNoise, showBand, cut]);
 
   // RMSE computed from the current visible window (honest, matches what you see)
   function windowRMSE() {
     const st = sim.current; if (!st || !st.hist.length) return { est: 0, meas: 0 };
-    let se = 0, me = 0; for (const h of st.hist) { se += (h.est - h.tru) ** 2; me += (h.meas - h.tru) ** 2; }
-    return { est: Math.sqrt(se / st.hist.length), meas: Math.sqrt(me / st.hist.length) };
+    let se = 0, me = 0, m = 0, inside = 0;
+    for (const h of st.hist) { se += (h.est - h.tru) ** 2; if (h.meas !== null) { me += (h.meas - h.tru) ** 2; m++; } inside += Math.abs(h.est - h.tru) <= 2 * h.std; }
+    return { est: Math.sqrt(se / st.hist.length), meas: Math.sqrt(me / Math.max(1, m)), inside: inside / st.hist.length };
   }
 
   function draw() {
@@ -127,7 +127,7 @@ function KalmanDemo() {
 
     const padL = 16, padR = 16, padT = 34, padB = 26;
     const plotW = W - padL - padR, plotH = H - padT - padB;
-    const SCALE = plotH / 2 / 150;     // world ±150 -> half height
+    const SCALE = plotH / 2 / 125;     // world ±125 -> half height
     const midY = padT + plotH / 2;
     const PX = (i) => padL + (i / (WIN - 1)) * plotW;
     const PY = (p) => midY - p * SCALE;
@@ -136,9 +136,11 @@ function KalmanDemo() {
     ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(W - padR, midY); ctx.stroke();
     ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace";
-    ctx.fillText("POSITION vs TIME  ·  true track, noisy sensor, Kalman estimate + 2sigma", padL, 20);
+    ctx.fillText("POSITION OVER TIME", padL, 20); ctx.textAlign = "right"; ctx.fillText("now →", W - padR, H - 8); ctx.textAlign = "left";
+    if (cut) { ctx.fillStyle = "#f87171"; ctx.fillText("SENSOR OFF: PREDICTION ONLY", padL + 160, 20); }
 
     if (hist.length > 1) {
+      ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
       // ±2σ uncertainty band
       if (showBand) {
         ctx.beginPath();
@@ -156,10 +158,10 @@ function KalmanDemo() {
       ctx.stroke();
       // measurements
       ctx.fillStyle = "rgba(96,165,250,0.85)";
-      for (let i = 0; i < hist.length; i++) { ctx.beginPath(); ctx.arc(PX(i), PY(hist[i].meas), 2.4, 0, 7); ctx.fill(); }
+      for (let i = 0; i < hist.length; i++) if (hist[i].meas !== null) { ctx.beginPath(); ctx.arc(PX(i), PY(hist[i].meas), 2.4, 0, 7); ctx.fill(); }
       // current estimate head
       const li = hist.length - 1;
-      ctx.fillStyle = "#a855f7"; ctx.beginPath(); ctx.arc(PX(li), PY(hist[li].est), 4.5, 0, 7); ctx.fill();
+      ctx.fillStyle = "#a855f7"; ctx.beginPath(); ctx.arc(PX(li), PY(hist[li].est), 4.5, 0, 7); ctx.fill(); ctx.restore();
     }
   }
 
@@ -175,12 +177,14 @@ function KalmanDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <Slider label="// MEASUREMENT NOISE  R" min={2} max={40} step={1} value={rNoise} onChange={setRNoise} tone="violet"
+      <Slider label="// SENSOR NOISE" min={2} max={40} step={1} value={rNoise} onChange={setRNoise} tone="violet"
         help="Std-dev of the sensor noise (blue dots). Bigger R = noisier sensor, so the filter leans on its motion model and the estimate smooths more (gain K shrinks)." />
-      <Slider label="// PROCESS NOISE  Q" min={0.02} max={4} step={0.02} value={qNoise} onChange={setQNoise}
+      <Slider label="// PROCESS NOISE Q (10^n)" min={-4} max={3} step={0.5} value={qNoise} onChange={setQNoise}
         help="How much the filter distrusts its constant-velocity model. Raise Q to track sharp maneuvers (gain K grows, estimate hugs measurements); lower Q for a smoother but laggier track that overshoots on turns." />
       <Toggle label="SHOW 2-SIGMA BAND" checked={showBand} onChange={setShowBand}
         help="Shade the estimate's ±2 standard-deviation interval from the covariance P. It widens during prediction and snaps tighter after each measurement update." />
+      <Toggle label="// CUT THE SENSOR" checked={cut} onChange={setCut}
+        help="Stop the measurements, as when a car loses GPS in a tunnel. The filter keeps predicting from its last speed, and the band widens at every step." />
       <div style={{ display: "flex", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
@@ -190,6 +194,7 @@ function KalmanDemo() {
         <StatReadout label="SENSOR RMSE" value={st ? rm.meas.toFixed(1) : "—"} accent="#60a5fa" />
         <StatReadout label="KALMAN GAIN K" value={st ? st.K0.toFixed(2) : "—"} accent="#34d399" />
         <StatReadout label="NOISE REDUCED" value={st ? lift.toFixed(2) + "x" : "—"} accent="#fbbf24" />
+        <StatReadout label="TRUTH INSIDE BAND" value={st ? Math.round(rm.inside * 100) + "%" : "—"} accent={rm.inside > 0.85 ? "#34d399" : "#f87171"} />
       </div>
       <Legend items={[
         { color: "#34d399", label: "true position" },
@@ -221,14 +226,19 @@ function KalmanDemo() {
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Watch NOISE REDUCED: the RMSE of the estimate sits well below the raw sensor,
-        so the filter genuinely denoises in real time. Crank MEASUREMENT NOISE R up
-        and K shrinks, so the estimate ignores the wild dots and glides on its model.
-        Crank PROCESS NOISE Q up and K grows, so the estimate chases every dot and
-        gets jumpy. The art is matching Q and R to reality: too little Q and the
-        estimate lags and overshoots on the sharp turns, too much and you have just
-        re-drawn the noise.
+        Watch <b>NOISE REDUCED</b>: at the opening settings the estimate has about half
+        the error of the raw sensor. Two more things to look at:
       </DemoP>
+      <DemoUL>
+        <DemoLI>
+          <b>TRUTH INSIDE BAND</b> should sit near 95%. If it is much lower, the
+          filter is too sure of itself.
+        </DemoLI>
+        <DemoLI>
+          <b>CUT THE SENSOR</b> and the estimate coasts on its last known speed while
+          the band widens. Turn it back on and one good measurement pulls it in.
+        </DemoLI>
+      </DemoUL>
     </>
   );
 
@@ -258,12 +268,36 @@ function KalmanDemo() {
   );
 
   return (
-    <DemoLayout title="Kalman Filter"
-      subtitle="A real 2-state (position, velocity) Kalman filter tracks a maneuvering target from noisy measurements. Tune process noise Q and sensor noise R to move the Kalman gain, and watch the estimate denoise the sensor in real time."
+    <DemoLayout
+      guide={GUIDE} title="Kalman Filter"
+      subtitle="Track a moving target from noisy readings. Decide how far to trust the model and how far to trust the sensor."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Green is where the target really is. Blue dots are the noisy sensor readings, the only thing the filter sees. Violet is its estimate, and the shaded band is where it believes the truth lies 95% of the time. Time runs to the right.",
+  tries: [
+    { ask: "Tell the filter its motion model is almost perfect: Q at 10^-4. What goes wrong?",
+      set: { "// PROCESS NOISE Q (10^n)": -4 }, do: [], after: 600, check: ["TRUTH INSIDE BAND < 85%"],
+      see: "The estimate is smooth, late and wrong at every turn, while its band is very thin. The truth falls outside far more often than the 5% it promises.",
+      why: "With a tiny Q the filter trusts its constant-speed model over the sensor. It is confident and wrong, which is the worst way for a filter to fail." },
+    { ask: "Now the opposite, Q at 10^3.",
+      set: { "// PROCESS NOISE Q (10^n)": 3 }, do: [], after: 600, check: ["KALMAN GAIN K > 0.7"],
+      see: "The estimate jumps from dot to dot. Noise reduction falls to nearly 1x, so the filter does almost nothing.",
+      why: "A large Q says the motion is unpredictable, so the gain goes toward 1 and the filter simply repeats the last reading." },
+    { ask: "Cut the sensor for a few seconds. What happens to the band?",
+      set: { "// CUT THE SENSOR": true }, do: ["RESUME", 3500], after: 300, check: ["KALMAN GAIN K < 0.01"],
+      see: "It opens like a trumpet. The estimate continues in a straight line at the last known speed.",
+      why: "Only the predict step runs, and every prediction adds uncertainty. When the sensor returns, the gain is large, so the first reading pulls the estimate in quickly." },
+  ],
+  math: [String.raw`\hat x=\hat x^{-}+K\,(z-\hat x^{-}),\qquad K=\frac{P^{-}}{P^{-}+R}`, "New estimate = prediction plus a share K of the surprise. K is large when the prediction is uncertain and small when the sensor is noisy."],
+  trap: "Looking only at the error. Also check whether the truth falls inside the predicted band as often as it should. An overconfident filter ends up ignoring good measurements.",
+  say: "It alternates two steps: predict with the motion model, which adds uncertainty, then correct with the measurement, which removes some. The gain weighs the two by their variances. It is optimal for linear systems with Gaussian noise. Otherwise I would use an extended or unscented filter, or a particle filter.",
+};
 
 window.mountDemo(<KalmanDemo />);

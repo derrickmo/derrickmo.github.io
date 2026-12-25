@@ -45,14 +45,18 @@ function FloatPrecisionDemo() {
   // responsive; that does not approximate the error, it INVERTS it — the scaled partial read
   // 1003.86 (over) where the real million-term sum reads 991.14 (under). The page then
   // disagreed with its own prose. 1e6 fround adds measure 6.4 ms, so just do the work.
-  const reps = N;
-  let naive = F.round(0), comp = F.round(0), cc = F.round(0);
-  const t = F.round(term);
-  for (let i = 0; i < reps; i++) {
-    naive = F.round(naive + t);
-    const y = F.round(t - cc), s2 = F.round(comp + y);
-    cc = F.round(F.round(s2 - comp) - y); comp = s2;
-  }
+  const run = React.useMemo(() => {
+    let naive = F.round(0), comp = F.round(0), cc = F.round(0);
+    const t = F.round(term), every = Math.max(1, Math.floor(N / 120)), errN = [[0, 0]], errK = [[0, 0]];
+    for (let i = 1; i <= N; i++) {
+      naive = F.round(naive + t);
+      const y = F.round(t - cc), s2 = F.round(comp + y);
+      cc = F.round(F.round(s2 - comp) - y); comp = s2;
+      if (i % every === 0) { const want = i * term; errN.push([i, (naive - want) / want * 100]); errK.push([i, (comp - want) / want * 100]); }
+    }
+    return { naive, comp, errN, errK };
+  }, [fmt, N, term]);
+  const { naive, comp } = run;
   const naiveSum = naive, kahanSum = comp;
   const shown = kahan ? kahanSum : naiveSum;
   const relErr = Math.abs(shown - trueSum) / trueSum * 100;
@@ -65,45 +69,17 @@ function FloatPrecisionDemo() {
     const ctx = window.fitCanvas ? window.fitCanvas(cv, W, H) : cv.getContext("2d");
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#0b1530"; ctx.fillRect(0, 0, W, H);
 
-    const pad = 46, w = W - pad * 2, h = H - pad * 2;
-    ctx.strokeStyle = "#1e3a6e"; ctx.lineWidth = 1;
-    ctx.strokeRect(pad, pad, w, h);
-
-    // running sum vs the true line, sampled
-    const pts = 90;
-    let a = F.round(0), b = F.round(0), c2 = F.round(0);
-    const stepN = Math.max(1, Math.floor(reps / pts));
-    const seriesN = [], seriesK = [];
-    for (let i = 0, k = 0; i < reps; i++) {
-      a = F.round(a + t);
-      const y = F.round(t - c2), s2 = F.round(b + y); c2 = F.round(F.round(s2 - b) - y); b = s2;
-      if (i % stepN === 0) { seriesN.push(a); seriesK.push(b); k++; }
+    // How far the running total is from the exact one. Drawing the totals themselves shows two
+    // lines on top of each other, because a 1% gap is a pixel or two.
+    const all = run.errN.concat(run.errK).map((p) => p[1]), lo = Math.min(0, ...all), hi = Math.max(0, ...all), padY = Math.max(1e-5, (hi - lo) * 0.12);
+    const short = (v) => (v >= 1e6 ? v / 1e6 + "M" : v >= 1000 ? v / 1000 + "k" : String(v));
+    const { sx, sy } = window.drawAxes(ctx, [64, 40, W - 20, H - 44], { x: [0, N], y: [lo - padY, hi + padY], xTicks: [0, N / 4, N / 2, 3 * N / 4, N], xFmt: short, yFmt: (v) => (Math.abs(v) < 1e-12 ? "0" : +v.toPrecision(3)) + "%", xLabel: "terms added", yLabel: "error of the running total" });
+    ctx.strokeStyle = "#94a3b8"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx(0), sy(0)); ctx.lineTo(sx(N), sy(0)); ctx.stroke(); ctx.setLineDash([]);
+    for (const [arr, col, on] of [[run.errN, "#fbbf24", !kahan], [run.errK, "#34d399", kahan]]) {
+      ctx.strokeStyle = col; ctx.globalAlpha = on ? 1 : 0.45; ctx.lineWidth = on ? 2.6 : 1.6; ctx.beginPath();
+      arr.forEach((p, i) => { i ? ctx.lineTo(sx(p[0]), sy(p[1])) : ctx.moveTo(sx(p[0]), sy(p[1])); }); ctx.stroke(); ctx.globalAlpha = 1;
     }
-    const all = seriesN.concat(seriesK, [trueSum]);
-    const lo = Math.min(...all), hi = Math.max(...all);
-    const span = (hi - lo) || 1;
-    const X = (i, arr) => pad + (i / (arr.length - 1 || 1)) * w;
-    const Y = (v) => pad + h - ((v - lo) / span) * h;
-
-    // the truth
-    ctx.strokeStyle = "#64748b"; ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(pad, Y(trueSum)); ctx.lineTo(pad + w, Y(trueSum)); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#94a3b8";
-    ctx.fillText("exact  " + trueSum.toPrecision(6), pad + 4, Y(trueSum) - 6);
-
-    const draw = (arr, colour) => {
-      ctx.strokeStyle = colour; ctx.lineWidth = 1.8; ctx.beginPath();
-      arr.forEach((v, i) => { const x = X(i, arr), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      ctx.stroke();
-    };
-    draw(seriesN, "#fbbf24");
-    if (kahan) draw(seriesK, "#34d399");
-
-    ctx.fillStyle = "#fbbf24"; ctx.fillText("naive", pad + w - 88, pad + 16);
-    if (kahan) { ctx.fillStyle = "#34d399"; ctx.fillText("compensated", pad + w - 88, pad + 32); }
-    ctx.fillStyle = "#64748b";
-    ctx.fillText("terms accumulated ->", pad, H - 16);
+    if (N * term > stallsAt) { const x = sx(Math.min(N, stallsAt / term)); ctx.strokeStyle = "#60a5fa"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, H - 44); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#93c5fd"; ctx.font = "10px JetBrains Mono, monospace"; ctx.textAlign = "left"; ctx.fillText("adding does nothing from about here", x + 6, 54); }
   }, [fmt, logN, logTerm, kahan]);
 
   const stage = (
@@ -129,6 +105,7 @@ function FloatPrecisionDemo() {
         <StatReadout label="RELATIVE ERROR" value={relErr < 0.001 ? relErr.toExponential(1) + "%" : relErr.toFixed(3) + "%"} accent={relErr > 0.1 ? "#f87171" : "#34d399"} />
         <StatReadout label="STALLS AT" value={stallsAt.toExponential(1)} accent="#60a5fa" />
       </div>
+      <Legend items={[{ color: "#fbbf24", label: "NAIVE" }, { color: "#34d399", label: "COMPENSATED" }]} />
     </>
   );
 
@@ -189,8 +166,9 @@ function FloatPrecisionDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Floating-Point Precision"
-      subtitle="Where the arithmetic stops telling the truth - 1.0 + 1e-8 = 1.0, a million small terms that sum to the wrong number, and the fp16 floor."
+      subtitle="Add a small number a million times and get the wrong answer. See where the digits go and how to keep them."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/complexity/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -198,5 +176,28 @@ function FloatPrecisionDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The figure adds the same small number over and over and shows how far the running total has drifted from the exact answer. Zero, the dashed line, is perfect. Amber is plain addition and green is compensated addition.",
+  tries: [
+    { ask: "Add 0.001 a million times in 32-bit. How far off is the total?",
+      set: {  }, do: [], after: 600, check: ["RELATIVE ERROR > 0.5%"],
+      see: "Almost 1%: 991 instead of 1000. The line bends each time the total crosses a power of two.",
+      why: "Representable numbers get farther apart as they grow. Each addition is rounded to the nearest one, and here the rounding keeps going the same way." },
+    { ask: "Same type, compensated summation.",
+      set: { "// SUMMATION": "COMPENSATED" }, do: [], after: 600, check: ["RELATIVE ERROR < 0.001%"],
+      see: "The error is practically gone, with the same 32-bit numbers.",
+      why: "A second variable remembers the part that was rounded away and adds it back on the next step." },
+    { ask: "Now 16-bit. Where does the sum end up?",
+      set: { "// FORMAT": "FP16" }, do: [], after: 1500, check: ["RELATIVE ERROR > 90%"],
+      see: "It gets stuck at a small number, more than 99% short. After that, adding does nothing at all.",
+      why: "Once the gap between neighboring numbers is more than twice the term, the total rounds back to itself. This is why mixed precision training keeps sums and weight updates in 32-bit." },
+  ],
+  math: [String.raw`\text{fl}(a+b)=(a+b)(1+\delta),\qquad |\delta|\le\varepsilon/2`, "Every operation is exact up to a tiny relative error. ε is about 1.2 × 10⁻⁷ in fp32 and 0.001 in fp16."],
+  trap: "Comparing floats with ==. Compare against a tolerance that scales with the numbers. And subtracting two nearly equal numbers can wipe out most of the correct digits.",
+  say: "Floating point has fixed relative precision, so adding a small number to a large one can do nothing. For stability I work in log space, use log-sum-exp, add an epsilon to denominators, accumulate in higher precision, and use loss scaling with fp16.",
+};
 
 window.mountDemo(<FloatPrecisionDemo />);

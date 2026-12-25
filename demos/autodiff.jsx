@@ -37,18 +37,18 @@ function forwardMode(x, y, seedX) {
   d[3] = d[2] * v[1] + v[2] * d[1];
   d[4] = Math.cos(v[0]) * d[0];
   d[5] = d[3] + d[4];
-  return d[5];
+  return d;
 }
 
 const LABELS = ["x", "y", "x²", "x²·y", "sin x", "f"];
-const POS = [[70, 120], [70, 290], [200, 120], [330, 205], [200, 290], [460, 205]];
+const POS = [[70, 250], [70, 90], [200, 185], [330, 120], [200, 310], [470, 215]];
 const EDGES = [[0, 2], [2, 3], [1, 3], [0, 4], [3, 5], [4, 5]];
 
 function AutodiffDemo() {
   const cvRef = _useRef(null);
   const [x, setX] = _useState(1.3), [y, setY] = _useState(0.7);
   const [mode, setMode] = _useState("reverse");
-  const [nInputs, setNInputs] = _useState(1000);
+  const [logInputs, setLogInputs] = _useState(3), nInputs = Math.pow(10, logInputs);
 
   const { v, g, out } = reverse(x, y);
   const fwdX = forwardMode(x, y, true), fwdY = forwardMode(x, y, false);
@@ -92,11 +92,12 @@ function AutodiffDemo() {
       ctx.fillText(v[i].toFixed(2), p[0], p[1] + 12);
       // the adjoint each node carries during the backward sweep
       if (rev) { ctx.fillStyle = "#c084fc"; ctx.fillText("g " + g[i].toFixed(2), p[0], p[1] + 40); }
+      else { ctx.fillStyle = "#60a5fa"; ctx.fillText("d " + fwdX[i].toFixed(2), p[0], p[1] + 40); }
       ctx.textAlign = "left";
     });
     ctx.font = "10px JetBrains Mono, monospace"; ctx.fillStyle = "#64748b";
     ctx.fillText(rev ? "one backward sweep carries an adjoint g to every node"
-      : "one forward sweep carries a derivative for ONE input direction", 14, H - 14);
+      : "one forward sweep carries d, the derivative by x only. y needs another sweep", 14, H - 14);
   }, [x, y, mode]);
 
   const stage = (
@@ -113,7 +114,7 @@ function AutodiffDemo() {
       <SegmentedControl label="// MODE" value={mode} onChange={setMode}
         options={[{ value: "reverse", label: "REVERSE" }, { value: "forward", label: "FORWARD" }]}
         help="Same graph, opposite sweep. Reverse gets every input's partial in one pass; forward gets one input's partial per pass." />
-      <Slider label="// INPUTS n" min={1} max={1000000} step={1} value={nInputs} onChange={setNInputs}
+      <Slider label="// INPUTS (10^n)" min={0} max={9} step={1} value={logInputs} onChange={setLogInputs}
         help="For a scalar loss, forward mode needs one sweep per input and reverse needs exactly one. This is the whole reason training uses reverse." />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
         <StatReadout label="f(x, y)" value={out.toFixed(5)} accent="#34d399" />
@@ -181,8 +182,9 @@ function AutodiffDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Automatic Differentiation"
-      subtitle="Forward and reverse mode on one graph - and why a scalar loss over many parameters makes reverse the only sensible choice."
+      subtitle="One graph, two directions to apply the chain rule. See why training always goes backward."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/calculus/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -190,5 +192,28 @@ function AutodiffDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "The graph is f = x²·y + sin x, one node per operation. The gray number in each circle is its value. The number below it is the derivative being carried: g in reverse mode, d in forward mode. Arrows show the direction of travel.",
+  tries: [
+    { ask: "Switch to forward mode. Which derivative does one sweep give you?",
+      set: { "// MODE": "FORWARD" }, do: [], after: 400, check: [],
+      see: "Only the one for x. The numbers under the circles start at 1 for x and 0 for y, and the last one is ∂f/∂x.",
+      why: "Forward mode asks how everything changes when this one input moves. The other input is a separate question and needs its own sweep." },
+    { ask: "Give the function a billion inputs, like a large network. Compare the two sweep counts.",
+      set: { "// INPUTS (10^n)": 9 }, do: [], after: 400, check: ["REVERSE SWEEPS = 1"],
+      see: "Forward mode would need 1,000,000,000 sweeps. Reverse mode still needs one.",
+      why: "Reverse mode starts from the single output, the loss, and carries its derivative back to every input at once." },
+    { ask: "Move x to where its two paths cancel, about −1.35 with y = 0.1. What is ∂f/∂x?",
+      set: { "x": -1.35, "y": 0.1 }, do: [], after: 400, check: ["∂f/∂x < 0.1"],
+      see: "Close to 0. The path through x² brings a negative number, the path through sin x a positive one, and they nearly cancel.",
+      why: "When an input reaches the output by more than one path, its derivative is the sum over the paths. This is why frameworks accumulate gradients instead of overwriting them." },
+  ],
+  math: [String.raw`\bar v_i=\sum_{j\in\text{users}(i)}\bar v_j\,\frac{\partial v_j}{\partial v_i}`, "The gradient at a node is the sum, over everything that uses it, of that node's gradient times the local derivative."],
+  trap: "Forgetting that reverse mode has to remember every intermediate value. That memory, not the arithmetic, is what limits training, and gradient checkpointing exists to trade it for recomputation.",
+  say: "Autodiff applies the chain rule to the operations that actually ran, so it is exact, unlike finite differences. Reverse mode costs one sweep per output, forward mode one per input. Training has one output, the loss, and millions of inputs, so we use reverse mode.",
+};
 
 window.mountDemo(<AutodiffDemo />);

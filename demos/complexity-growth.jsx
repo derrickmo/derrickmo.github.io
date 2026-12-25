@@ -171,8 +171,9 @@ function ComplexityDemo() {
 
   return (
     <DemoLayout
+      guide={GUIDE}
       title="Complexity Growth"
-      subtitle="Big-O measured with a stopwatch in your browser - doubling n really does multiply the quadratic kernel by four."
+      subtitle="Real timings from your own browser. Double the input and see which code doubles and which one quadruples."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/foundations/complexity/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials"
@@ -180,5 +181,28 @@ function ComplexityDemo() {
     />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Each point is a real measurement taken just now in your browser: three loops over the same array, timed at several sizes. The readouts show how much the time grows when n doubles.",
+  tries: [
+    { ask: "Measure at the default size. How much slower is the double loop at the largest n?",
+      set: {  }, do: ["MEASURE AGAIN"], after: 2500, check: [],
+      see: "Thousands of times slower. Doubling n roughly quadruples its time, while the other two roughly double.",
+      why: "A double loop does n times n steps. Twice the data means four times the pairs." },
+    { ask: "Turn on the log scale. What do the three curves become?",
+      set: { "LOG SCALE": true }, do: [], after: 1500, check: [],
+      see: "Nearly straight lines. The quadratic one is about twice as steep as the others.",
+      why: "On log axes a power of n is a straight line, and its slope is the power. This is the quickest way to read the complexity of real code from timings." },
+    { ask: "Use the smallest size and measure again. Do the ratios still look clean?",
+      set: { "LARGEST n": 1 }, do: ["MEASURE AGAIN"], after: 2000, check: [],
+      see: "Less so. The ratios can wander, and the gap between the methods is much smaller.",
+      why: "At small sizes, fixed costs and timer noise are as large as the work itself. Big-O describes growth, not speed, so it says little about small inputs." },
+  ],
+  math: [String.raw`T(2n)/T(n)\ \to\ 2^{k}\quad\text{for } T(n)\propto n^{k}`, "Double the input and look at the ratio. 2 means linear, 4 means quadratic, 8 means cubic."],
+  trap: "Ignoring constants for small inputs. Many library sorts switch to insertion sort, which is quadratic, for short arrays, because it is faster there.",
+  say: "I state time and space complexity, name what n is, and say whether it is the worst or the average case. Then I check it against real sizes: ten million items makes n squared impossible and n log n easy.",
+};
 
 window.mountDemo(<ComplexityDemo />);

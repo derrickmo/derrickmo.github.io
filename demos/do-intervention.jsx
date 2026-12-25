@@ -14,7 +14,7 @@ const {
   Slider, Toggle, DemoButton, StatReadout, Legend, ControlGroup,
 } = window;
 
-const W = 540, H = 480;
+const W = 540, H = 380;
 let __rng;   // made on first use: controls.jsx sets the global, and module order is not promised
 const rng = () => (__rng = __rng || window.repeatableRandom());
 function randn() { let u = 0, v = 0; while (!u) u = rng()(); while (!v) v = rng()(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -87,13 +87,13 @@ function DoInterventionDemo() {
     ctx.fillStyle = "#64748b"; ctx.font = "9px JetBrains Mono, monospace"; ctx.fillText("Y vs X (color = Z)", px, py - 4);
 
     // ── effect estimate bars ──
-    const by = 260, mxv = Math.max(Math.abs(naive), Math.abs(adjusted), Math.abs(beta), 0.5) * 1.1;
+    const by = 260, mxv = Math.max(Math.abs(naive), Math.abs(adjusted), Math.abs(beta), 0.5) * 1.2;
     ctx.fillStyle = "#94a3b8"; ctx.font = "11px JetBrains Mono, monospace"; ctx.fillText("ESTIMATED EFFECT OF X ON Y", 20, by - 6);
     const bar = (yy, label, v, col, hi) => {
       ctx.fillStyle = hi ? "#e2e8f0" : "#94a3b8"; ctx.fillText(label, 20, yy + 12);
       ctx.fillStyle = "rgba(148,163,184,0.15)"; ctx.fillRect(190, yy, W - 260, 16);
-      ctx.fillStyle = col; ctx.fillRect(190, yy, (W - 260) * Math.min(1, Math.abs(v) / mxv), 16);
-      ctx.fillStyle = "#e2e8f0"; ctx.fillText(v.toFixed(2), 190 + (W - 260) * Math.min(1, Math.abs(v) / mxv) + 6, yy + 12);
+      ctx.fillStyle = col; ctx.fillRect(190, yy, (W - 270) * Math.min(1, Math.abs(v) / mxv), 16);
+      ctx.fillStyle = "#e2e8f0"; ctx.fillText(v.toFixed(2), 190 + (W - 270) * Math.min(1, Math.abs(v) / mxv) + 6, yy + 12);
       if (hi) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(188, yy - 2, W - 256, 20); }
     };
     bar(by + 6, "naive (observed)", naive, "rgba(248,113,113,0.8)", !doMode);
@@ -195,12 +195,36 @@ function DoInterventionDemo() {
   );
 
   return (
-    <DemoLayout title="do() & Backdoor Adjustment"
-      subtitle="Observing X is not setting X. A confounder biases the naive estimate; cut its arrow with do(X), or adjust for it, to recover the true causal effect."
+    <DemoLayout
+      guide={GUIDE} title="do() & Backdoor Adjustment"
+      subtitle="Watching X and Y move together tells you little about what happens if you change X. Cut the arrow and see."
       stage={stage} controls={controls} explainer={explainer} concepts={concepts}
       lessonHref={`${window.__DM_BASE || "../../"}learn/ml-theory/`}
       repoHref="https://github.com/derrickmo/machine_learning_tutorials" tone="violet" />
   );
 }
+
+// What the page says around the figure. `npm run sweep -- --guides` runs every try in a browser
+// and evaluates its check, so change the text and the check together.
+const GUIDE = {
+  read: "Left: what causes what. Z pushes both X and Y. Right: the data that produces, colored by Z, with the naive fit in red and the true effect in dashed green. Below: three estimates of the same effect.",
+  tries: [
+    { ask: "Set the true effect to 0. Does the observed data show an effect anyway?",
+      set: { "// TRUE EFFECT β": 0 }, do: [], after: 400, check: ["OBSERVED > 0.3"],
+      see: "Yes, a strong one. The naive bar is far from zero although X does nothing to Y.",
+      why: "Z raises both, so they rise together. That path from X back through Z to Y is called the backdoor path." },
+    { ask: "Now set X yourself: turn on the intervention.",
+      set: { "// TRUE EFFECT β": 0, "// do(X): INTERVENE": true }, do: [], after: 400, check: [],
+      see: "The arrow from Z to X is cut, the colors mix, and the slope goes flat. No effect, which is the truth.",
+      why: "When you assign X at random, Z can no longer influence it. That is exactly what a randomized experiment does." },
+    { ask: "You cannot run the experiment. Double the confounding and look at the adjusted bar.",
+      set: { "// CONFOUNDING": 2 }, do: [], after: 400, check: ["CONFOUNDING BIAS > 0.6"],
+      see: "The naive bar is badly off, and the adjusted bar still matches the true effect.",
+      why: "Comparing cases with the same Z blocks the backdoor path. It only works because Z was measured. A confounder you did not record cannot be adjusted for." },
+  ],
+  math: [String.raw`P(Y\mid do(X))=\sum_{z}P(Y\mid X,z)\,P(z)`, "Work out the effect within each value of Z, then average using how common each value is in the whole population."],
+  trap: "Adding every available variable to the regression. Adjusting for something caused by both X and Y creates a bias that was not there before. Draw the graph first.",
+  say: "Seeing X is not the same as setting X. With an experiment I randomize, which cuts every arrow into X. Without one I adjust for a set of variables that blocks the backdoor paths, and I state clearly that this assumes no unmeasured confounding.",
+};
 
 window.mountDemo(<DoInterventionDemo />);
