@@ -46,7 +46,7 @@ function ProbingClassifierDemo() {
   const pc = (v) => Math.round(v * 100) + "%", stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); train(m, 100); setTick((v) => v + 1); }}>100 PASSES</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>

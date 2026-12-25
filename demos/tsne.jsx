@@ -164,7 +164,7 @@ function TSNEDemo() {
         help="How far apart the blobs sit in the original 12-D space. Lower = overlapping clusters that t-SNE struggles to pull apart cleanly." />
       <Slider label="// LEARNING RATE" min={40} max={400} step={10} value={lr} onChange={setLr}
         help="Step size for the KL gradient descent. Too low crawls; too high makes points fly apart into a ball. The classic t-SNE failure mode is a bad learning rate." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
       </div>

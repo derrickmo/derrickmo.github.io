@@ -309,11 +309,11 @@ function PathfindingDemo() {
         help="Allow 8-way movement instead of 4-way. Diagonals cost √2 and let paths cut corners, so pair with the Euclid or Chebyshev heuristic." />
       <Slider label="// SPEED" min={10} max={600} step={10} value={speed} onChange={setSpeed} suffix=" cells/s"
         help="How many cells are expanded per second. It changes the pace, not the path." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleResetSearch}>RESET</DemoButton>
         <DemoButton onClick={handleClearWalls}>CLEAR WALLS</DemoButton>
         <DemoButton onClick={() => handleWalls(twoWalls())}>TWO WALLS</DemoButton>

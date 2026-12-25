@@ -155,7 +155,7 @@ function PerceptronDemo() {
         help="Flips labels near the true boundary, making the classes overlap. At 0 the data is linearly separable and the perceptron is guaranteed to converge; above 0 it's non-separable and the boundary will swing forever, never settling. Resets the data." />
       <Slider label="// POINTS  N" min={20} max={120} step={10} value={N} onChange={setN}
         help="Number of training points. More points (still separable) usually means a smaller margin and more updates before convergence." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => { reset(); setRunning(true); }}>START AGAIN</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>NEW POINTS</DemoButton>

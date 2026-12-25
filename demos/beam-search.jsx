@@ -83,7 +83,7 @@ function BeamSearchDemo() {
         help="How many unfinished sentences are kept after each word. 1 is the same as greedy." />
       <Slider label="// LENGTH NORMALIZATION" min={0} max={1.2} step={0.1} value={alpha} onChange={(v) => { setAlpha(v); setStep(null); }} tone="violet"
         help="Divide the log-probability by length to this power. 0 switches it off, and 0.6 to 1 is usual." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setStep((s) => (s == null || s >= rounds.length - 1 ? 1 : s + 1))} primary>NEXT WORD</DemoButton>
         <DemoButton onClick={() => setStep(null)}>SHOW ALL</DemoButton>
       </div>

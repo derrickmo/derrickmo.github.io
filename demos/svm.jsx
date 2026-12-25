@@ -11,10 +11,11 @@ const W = 440, H = 440, SC = 130;
 const cx = W / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
 const ix = (sx) => (sx - cx) / SC, iy = (sy) => (cy - sy) / SC;
-const rand = window.repeatableRandom();   // the same points for every C and gamma
+let rand;   // made on first use, because the helper lives in another file: the same points for every C and gamma
 const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
 function genData(kind, n = 70) {
+  rand ||= window.repeatableRandom();
   rand.restart();
   const pts = [];
   if (kind === "linear") {

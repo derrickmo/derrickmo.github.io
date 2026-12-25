@@ -94,7 +94,7 @@ function ChannelCapacityDemo() {
         help="Noise: the chance each transmitted bit arrives flipped. p=0 is a perfect channel (capacity 1 bit); p=0.5 is useless (output is independent of input, capacity 0) - the channel is symmetric so p and 1-p behave the same." />
       <Slider label="// INPUT P(X=1) q" min={0} max={1} step={0.02} value={q} onChange={setQ}
         help="How you use the channel: the fraction of 1s you send. Mutual information is maximized by a uniform input (q=0.5); skew it and you transmit less than the channel could carry." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setQ(0.5)} primary>OPTIMAL INPUT</DemoButton>
         <DemoButton onClick={() => { setP(0.1); setQ(0.5); }}>RESET</DemoButton>
       </div>

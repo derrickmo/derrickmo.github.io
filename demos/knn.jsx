@@ -8,11 +8,12 @@ const {
 } = window;
 
 const W = 700, H = 440, MAP = 400, MX = 14, MY = 26;
-const rand = window.repeatableRandom();   // the same points for every k, so only k changes
+let rand;   // made on first use, because the helper lives in another file: the same points for every k, so only k changes
 const COLORS = ["#60a5fa", "#c084fc", "#34d399"];
 const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
 function genData(kind, n = 90) {
+  rand ||= window.repeatableRandom();
   rand.restart(); const pts = []; const R = () => rand() * 2 - 1;
   for (let i = 0; i < n; i++) {
     let x, y, label;
@@ -116,7 +117,7 @@ function KnnDemo() {
       <SegmentedControl label="// ADD-POINT CLASS" value={cls} onChange={setCls}
         options={COLORS.slice(0, classCount).map((c, i) => ({ value: i, label: "Class " + i }))}
         help="Which class label the points you click on the canvas get. Drop a few and watch the decision regions redraw instantly." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={reseed} primary>NEW DATA</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>

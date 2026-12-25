@@ -54,7 +54,7 @@ function ReplicatorDynamicsDemo() {
   const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "crosshair" }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); go(2000); setTick((v) => v + 1); }}>SKIP 100</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setStart([0.5, 0.3, 0.2]); run.current = null; setTick((v) => v + 1); }} tone="violet">RESET</DemoButton>

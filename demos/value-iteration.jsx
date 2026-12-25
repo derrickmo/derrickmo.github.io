@@ -71,7 +71,7 @@ function ValueIterationDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { setRunning(false); setN(s.done ? 1 : s.k + 1); }} primary>ONE SWEEP</DemoButton>
         <DemoButton onClick={() => { if (!running && s.done) setN(0); setRunning((r) => !r); }}>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setN(1000); }} tone="violet">SOLVE</DemoButton>

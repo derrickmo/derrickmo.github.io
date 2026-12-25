@@ -154,7 +154,7 @@ function ContrastiveLearningDemo() {
         help="Step size for the gradient descent on embeddings. Purely controls convergence speed of the demo." />
       <Slider label="// SPEED" min={1} max={20} step={1} value={speed} onChange={setSpeed}
         help="Animation speed. Visual only." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESET</DemoButton>
       </div>

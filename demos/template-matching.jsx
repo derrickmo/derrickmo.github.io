@@ -131,7 +131,7 @@ function TemplateMatchingDemo() {
         help="Turn the objects in the picture while the template stays upright." />
       <Slider label="// TARGETS" min={1} max={5} step={1} value={nTargets} onChange={setNTargets}
         help="How many copies of the template are hidden in the image (faint green = ground truth). The top peaks of the score map are reported as detections." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
         <DemoButton onClick={() => { setMethod("ncc"); setBright(0.3); setNoise(0.06); setNTargets(3); }}>RESET</DemoButton>
       </div>

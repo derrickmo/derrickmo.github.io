@@ -126,7 +126,7 @@ function CLTDemo() {
         help="How many draws are averaged into each sample mean. Larger n makes the histogram more bell-shaped and narrower, with its spread shrinking as 1/√n." />
       <Slider label="// SPEED" min={20} max={3000} step={20} value={speed} onChange={setSpeed} suffix=" /s"
         help="How many averages are drawn per second. It changes the pace, not the statistics." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={reset}>RESET</DemoButton>
       </div>

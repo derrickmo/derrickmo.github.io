@@ -125,7 +125,7 @@ function MutualInformationDemo() {
         help="How Y depends on X. Linear is what correlation detects; Parabola and Ring are strong dependences with near-ZERO correlation; None is truly independent (MI should be ~0, up to estimator bias)." />
       <Slider label="// NOISE" min={0} max={0.9} step={0.05} value={noise} onChange={setNoise}
         help="How much randomness blurs the relationship. More noise weakens the dependence and lowers mutual information toward zero." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
         <DemoButton onClick={() => { setKind("quadratic"); setNoise(0.15); }}>RESET</DemoButton>
       </div>

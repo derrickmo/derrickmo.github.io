@@ -131,7 +131,7 @@ const GUIDE = {
       see: "Three changes: k becomes s, e becomes i, and a g is added.",
       why: "The yellow path follows the cheapest choices back to the start. Diagonal steps with equal letters cost nothing." },
     { ask: "What do the cells in between mean?",
-      set: { "// WORDS": "kitten, sitting", "// A REPLACEMENT COSTS": 1, "// CELL": 20 }, do: [], after: 500, check: ["EDIT DISTANCE = —"],
+      set: { "// WORDS": "kitten, sitting", "// A REPLACEMENT COSTS": 1, "// CELL": 20 }, do: [], after: 500, check: ["LETTERS KEPT has \u2014"],
       see: "This cell answers a smaller question: how to get from “kit” to “sitting”.",
       why: "Every beginning of the words is a question of its own. The answers are reused, so each one is computed only once." },
     { ask: "What if replacing costs double?",

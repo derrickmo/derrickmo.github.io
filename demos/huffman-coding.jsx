@@ -124,7 +124,7 @@ function HuffmanCodingDemo() {
         help="How many distinct symbols the source emits. A uniform source over 2^k symbols needs exactly k bits each; the interest is in non-uniform sources, where Huffman saves bits." />
       <Slider label="// SKEW" min={0.25} max={1} step={0.05} value={skew} onChange={setSkew}
         help="How unequal the symbol probabilities are (p_i proportional to skew^i). 1 = uniform (high entropy, little to compress); lower = very skewed (low entropy, frequent symbols get short codes)." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSkew(1)} primary>UNIFORM</DemoButton>
         <DemoButton onClick={() => { setN(5); setSkew(0.55); }}>RESET</DemoButton>
       </div>

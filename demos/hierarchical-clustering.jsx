@@ -162,7 +162,7 @@ function HierClustDemo() {
       <SegmentedControl label="// DATA" value={dataset} onChange={setDataset}
         options={[{ value: "blobs", label: "Blobs" }, { value: "chain", label: "Chain" }, { value: "uniform", label: "Uniform" }]}
         help="Point layout. Blobs have clear clusters; Chain is an elongated curve where single-linkage chains nicely but Ward/complete cut it into chunks; Uniform has no real structure (any clustering is arbitrary)." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>

@@ -246,7 +246,7 @@ function LBFGSDemo() {
         help="Overlay plain steepest descent (gold) using the SAME backtracking line search, so the only difference is the search direction L-BFGS computes from its curvature memory." />
       <Slider label="// SPEED" min={1} max={60} step={1} value={speed} onChange={setSpeed} suffix=" steps/s"
         help="Optimizer Iterations per second. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
         <DemoButton onClick={resetRun}>RESET</DemoButton>

@@ -163,7 +163,7 @@ function AdversarialExamplesDemo() {
         help="Iterations for PGD. More steps find a stronger adversarial point within the same epsilon ball. (Ignored for FGSM.)" />
       <Toggle label="// ADVERSARIAL TRAINING" checked={advTrain} onChange={setAdvTrain} tone="violet"
         help="Retrain the model on attacked examples (Madry-style robust training). It widens the margin around the data, so the same epsilon attack stops working, at some cost to clean accuracy and a smoother boundary." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW MODEL</DemoButton>
         <DemoButton onClick={() => { srcRef.current = START; setAdvTrain(false); setAttack("fgsm"); setEps(0.3); }}>RESET</DemoButton>
       </div>

@@ -11,10 +11,11 @@ const {
 const W = 700, H = 440, MAP = 440, SC = 140;
 const cx = MAP / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
-const rand = window.repeatableRandom();
+let rand;   // made on first use, because the helper lives in another file
 const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
 function genData(kind, units = 1, n = 160) {
+  rand ||= window.repeatableRandom();
   rand.restart(); const pts = [];
   if (kind === "correlated") {
     const ang = Math.PI / 5;

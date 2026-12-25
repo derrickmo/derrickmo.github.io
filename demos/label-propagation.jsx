@@ -166,7 +166,7 @@ function LabelPropDemo() {
       <SegmentedControl label="// DATA" value={dataset} onChange={setDataset}
         options={[{ value: "moons", label: "Moons" }, { value: "circles", label: "Circles" }, { value: "blobs", label: "Blobs" }]}
         help="Shape of the two classes. Moons and concentric circles are non-convex, so propagation follows the curve where a linear model can't; blobs are the easy convex case." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
         <DemoButton onClick={() => { stepRef.current = 0; if (sim.current) { const st2 = sim.current; for (let i = 0; i < st2.N; i++) if (!st2.isSeed[i]) { st2.F[i][0] = 0; st2.F[i][1] = 0; } st2.conv = false; } }}>REPLAY</DemoButton>
       </div>

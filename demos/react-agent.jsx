@@ -76,7 +76,7 @@ function ReactAgentDemo() {
   const start = (k) => { setSeed((v) => v + 1); setShown(k); };
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { if (running) setRunning(false); else { if (done) start(1); setRunning(true); } }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); if (done) start(1); else setShown(shown + 1); }}>STEP</DemoButton>
         <DemoButton onClick={() => { setRunning(false); start(99); }} tone="violet">NEW TRY</DemoButton>

@@ -68,7 +68,9 @@ function OverfittingDemo() {
 
   function gen() {
     const f = TRUE[fn];
-    const draw1 = (k) => { const X = Array.from({ length: k }, () => Math.random() * 2 - 1).sort((a, b) => a - b); return [X, X.map(x => f(x) + gaussStd() * noise)]; };
+    // One random point per equal slice, never at its edge. Two points almost on top of each other need
+    // coefficients so large that the solver cannot hit both, and "error zero" would not be true.
+    const draw1 = (k) => { const X = Array.from({ length: k }, (_, i) => (i + 0.1 + 0.8 * Math.random()) / k * 2 - 1); return [X, X.map(x => f(x) + gaussStd() * noise)]; };
     const [trX, trY] = draw1(n), [teX, teY] = draw1(NTEST);
     dataRef.current = { trX, trY, teX, teY };
   }

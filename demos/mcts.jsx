@@ -71,11 +71,11 @@ function MCTSDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={next} primary>NEXT PHASE</DemoButton>
         <DemoButton onClick={() => many(1)}>1 ROUND</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => many(30)}>30 ROUNDS</DemoButton>
         <DemoButton onClick={() => many(500)}>500 ROUNDS</DemoButton>
         <DemoButton onClick={reset} tone="violet">RESET</DemoButton>

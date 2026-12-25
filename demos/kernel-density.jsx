@@ -177,7 +177,7 @@ function KDEDemo() {
         help="Number of samples drawn from the true density. More data lets you safely shrink the bandwidth (lower variance), recovering finer structure." />
       <Toggle label="SHOW PER-POINT KERNELS" checked={showKernels} onChange={setShowKernels}
         help="Draw the individual kernel bump sitting on each data point. The violet curve is just their normalized sum." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setBw(+silverman().toFixed(2))} primary>AUTO (SILVERMAN)</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESAMPLE</DemoButton>
       </div>

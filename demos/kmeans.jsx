@@ -170,14 +170,14 @@ function KMeansDemo() {
         help="How the starting centroids are placed. K-Means++ spreads them apart for faster, better convergence; Random can drop two in one blob and get stuck in a poor solution." />
       <Slider label="// SPEED" min={1} max={10} value={speed} onChange={setSpeed} suffix=" /s"
         help="Assign/update steps per second. Visual pacing only: it does not change where the clusters end up." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleReset}>RE-SEED CENTROIDS</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => reseed(genBlobs)} tone="violet">NEW BLOBS</DemoButton>
         <DemoButton onClick={() => reseed(genUniform)}>UNIFORM</DemoButton>
       </div>

@@ -117,7 +117,7 @@ function PokerDemo() {
           <DemoButton onClick={newHand} primary>NEXT HAND</DemoButton>
         </div>
       ) : turnHuman ? (
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
           <DemoButton onClick={() => act("p")}>{labels[0]}</DemoButton>
           <DemoButton onClick={() => act("b")} primary>{labels[1]}</DemoButton>
         </div>

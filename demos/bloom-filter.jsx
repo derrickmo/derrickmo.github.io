@@ -128,7 +128,7 @@ function BloomDemo() {
         help={`Bits set per key. Too few and absent keys easily slip through; too many and the array fills up fast. The sweet spot is k = (m/n)*ln2 ≈ ${kOpt} here, and fewer or more both raise the false-positive rate.`} />
       <Slider label="// KEYS INSERTED  n" min={10} max={200} step={10} value={nTarget} onChange={setNTarget}
         help="How many keys to insert. Watch the bit array fill and the false-positive rate climb as the load n/m grows. A Bloom filter degrades gracefully but predictably as it gets crowded." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => reset()}>RESET</DemoButton>
       </div>

@@ -146,7 +146,7 @@ function HarrisDemo() {
       <SegmentedControl label="// RIGHT VIEW" value={view} onChange={setView} tone="blue"
         options={[{ value: "response", label: "Signed R" }, { value: "mag", label: "Corner heat" }]}
         help="Signed R colors corners hot (violet/white) and edges cold (blue), showing why Harris separates the two; Corner heat shows only the positive corner response." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setPick([150, 110])}>FLAT SPOT</DemoButton>
         <DemoButton onClick={() => setPick([90, 137])}>EDGE</DemoButton>
         <DemoButton onClick={() => setPick([123, 21])}>CORNER</DemoButton>

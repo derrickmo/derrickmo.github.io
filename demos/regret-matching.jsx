@@ -63,11 +63,11 @@ function RegretMatchingDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "PLAY"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); go(1); setTick((v) => v + 1); }}>ONE ROUND</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { setRunning(false); go(1000); setTick((v) => v + 1); }}>1000 ROUNDS</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setReset((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>

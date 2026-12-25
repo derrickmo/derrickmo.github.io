@@ -213,7 +213,7 @@ function VariationalInferenceDemo() {
         help="Monte-Carlo samples used to estimate the ELBO gradient each step (reparameterization trick). Few samples = noisy, jittery updates; more = smoother but costlier." />
       <Slider label="// SPEED" min={5} max={400} step={5} value={speed} onChange={setSpeed} suffix=" steps/s"
         help="Gradient steps per second. Visual pacing only." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
         <DemoButton onClick={resetRun}>RESET</DemoButton>

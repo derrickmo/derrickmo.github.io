@@ -75,12 +75,12 @@ function BanditDemo() {
   const controls = (
     <ControlGroup>
       <SegmentedControl label="// SHOW" value={strategy} onChange={setStrategy} options={KEYS.map((s) => ({ value: s, label: NAMES[s] }))} help="All three play the same machines at the same time. Choose whose beliefs you want to see." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); many(1); }}>PULL ONCE</DemoButton>
         <DemoButton onClick={() => { setRunning(false); many(1000); }} tone="violet">1000 PULLS</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { setRunning(false); game.current = null; setTick((v) => v + 1); }}>RESET</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setSeed((s) => s + 1); }}>NEW MACHINES</DemoButton>
       </div>

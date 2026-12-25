@@ -176,7 +176,7 @@ function IsomapDemo() {
         help="The 1-D shape the points lie on. All three curve through 2-D so straight-line distance is misleading; the Tight Roll has arms close together, making short-circuits (and PCA's failure) most dramatic." />
       <Slider label="// NOISE" min={0} max={0.08} step={0.005} value={noise} onChange={setNoise}
         help="Scatter off the ideal curve. A little is fine; too much thickens the manifold until neighbors jump across arms and the geodesic graph short-circuits. Resets the data." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>

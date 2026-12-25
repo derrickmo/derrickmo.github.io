@@ -148,7 +148,7 @@ function ReservoirDemo() {
         help="How many items to keep. The uniform target each position should hit is exactly k/N, the green dashed line. Bigger k raises that line." />
       <Slider label="// STREAM LENGTH  N" min={12} max={60} step={1} value={N} onChange={setN}
         help="Total items in the stream (the algorithm never needs to know this in advance; it is only here to draw the histogram). Larger N makes late items rarer to accept (k/i shrinks) yet keeps every position equally likely overall." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => reset()}>RESET STATS</DemoButton>
       </div>

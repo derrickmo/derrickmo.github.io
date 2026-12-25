@@ -133,7 +133,7 @@ function ClassificationMetricsDemo() {
         help="Base probability the model predicts the correct class; its errors leak toward the majority class (as real models do). Lower skill widens the gap between accuracy and macro-F1." />
       <Slider label="// F-BETA" min={0.5} max={2} step={0.1} value={beta} onChange={setBeta}
         help="The precision/recall tradeoff knob in F-beta. beta<1 weights precision more (cost of false positives); beta>1 weights recall more (cost of misses); beta=1 is the ordinary F1." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
         <DemoButton onClick={() => { setK(3); setImbalance(0.5); setSkill(0.7); setBeta(1); }}>RESET</DemoButton>
       </div>

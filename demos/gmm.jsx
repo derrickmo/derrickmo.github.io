@@ -11,11 +11,12 @@ const {
 const W = 460, H = 460, SC = 130;
 const cx = W / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
-const rand = window.repeatableRandom();
+let rand;   // made on first use, because the helper lives in another file
 const gauss = () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const PAL = [[96, 165, 250], [192, 132, 252], [52, 211, 153], [251, 191, 36]];
 
 function genData(n = 200) {
+  rand ||= window.repeatableRandom();
   const blobs = [
     { mx: -0.6, my: 0.45, sx: 0.26, sy: 0.18, rot: 0.5 },
     { mx: 0.6, my: 0.5, sx: 0.32, sy: 0.14, rot: -0.4 },
@@ -166,11 +167,11 @@ function GMMDemo() {
       <SegmentedControl label="// COMPONENTS (K)" value={String(K)} onChange={v => setK(parseInt(v))}
         options={[{ value: "2", label: "2" }, { value: "3", label: "3" }, { value: "4", label: "4" }]}
         help="How many Gaussians to fit. Match it to the true number of blobs. Too few merges clusters, too many splits one cluster into overlapping pieces." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { stopRun(); step(); }} primary>STEP EM</DemoButton>
         <DemoButton onClick={toggleRun} tone="violet">{running ? "PAUSE" : "RUN"}</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={reset}>RESET FIT</DemoButton>
         <DemoButton onClick={() => { stopRun(); dataRef.current = genData(); reset(); }}>NEW DATA</DemoButton>
       </div>

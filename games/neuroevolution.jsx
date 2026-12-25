@@ -10,7 +10,7 @@ const {
 const Wc = 640, Hc = 360, H = Hc + 160;                  // the course, and the strip with curve and network below it
 const R = 8, PW = 58, SPACING = 210, SPEED = 2, GRAV = 0.42, FLAP = -7, POP = 60, GOAL = 40;
 const gap = (k) => Math.max(42, 70 - k);                 // half the opening of pipe k: it gets narrower
-const net = window.evoNet(4, 6, { start: 0.02 });
+let net;   // made on first use, because the helper lives in another file
 const sees = (bird, p) => [(bird.y - p.y) / 100, bird.vy / 10, (p.x - bird.x) / 300, bird.y / Hc - 0.5];
 const NAMES = ["over gap", "speed", "distance", "height"];
 
@@ -37,6 +37,7 @@ function advance(world) {
 }
 
 function NeuroEvolutionGame() {
+  net ||= window.evoNet(4, 6, { start: 0.02 });
   const canvasRef = _useRef(null), sim = _useRef(null), live = _useRef({ mode: "ai", rate: 0.1, speed: 4, running: true });
   const [, force] = _useState(0);
   const [mode, setMode] = _useState("ai"), [speed, setSpeed] = _useState(4), [rate, setRate] = _useState(0.1), [running, setRunning] = _useState(true);

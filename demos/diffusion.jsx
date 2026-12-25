@@ -26,6 +26,7 @@ function DiffusionDemo() {
   const [shape, setShape] = _useState("moons");
   const [cosine, setCosine] = _useState(true);
   const [level, setLevel] = _useState(0);
+  const levelRef = _useRef(0); levelRef.current = level;   // where the animation picks up, without restarting it on every frame
   const [steps, setSteps] = _useState(40);
   const [mode, setMode] = _useState("idle");   // idle, noise, sample
   const [seed, setSeed] = _useState(1);
@@ -50,7 +51,7 @@ function DiffusionDemo() {
   });
   _useEffect(() => {
     if (mode === "idle") return;
-    let raf, v = level; const due = window.makePacer();
+    let raf, v = levelRef.current; const due = window.makePacer();
     const loop = (now) => { const n = due(now, mode === "noise" ? 40 : Math.max(2, steps / 3)); if (n) { let go = true; for (let i = 0; i < n && go; i++) { if (mode === "noise") { v = Math.min(1, v + 0.01); go = v < 1; } else go = clean(); } if (mode === "noise") setLevel(v); setTick((q) => q + 1); if (!go) { setMode("idle"); return; } } raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
   }, [mode, steps, cosine, key]);
@@ -59,7 +60,7 @@ function DiffusionDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { s.x = null; setLevel(0); setMode("noise"); }}>ADD NOISE</DemoButton>
         <DemoButton onClick={() => { begin(); setMode("sample"); setTick((v) => v + 1); }} primary>MAKE NEW POINTS</DemoButton>
         <DemoButton onClick={() => { stop(); setLevel(0); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>

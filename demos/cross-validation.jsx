@@ -186,7 +186,7 @@ function CrossValDemo() {
         help="Standard deviation of the noise added to the true curve. More noise pushes the CV-optimal degree LOWER, because there is less real signal to justify a complex model. Resets the data." />
       <Slider label="// DATA POINTS" min={12} max={80} step={1} value={N} onChange={setN}
         help="How many labeled points you have in total. Fewer points make a complex model fail sooner and make the CV estimate noisier." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => st && setDegree(st.best)} primary>SELECT BEST (CV)</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESAMPLE</DemoButton>
       </div>

@@ -183,7 +183,7 @@ function BayesianLinearRegressionDemo() {
         help="Width of the Gaussian basis functions. Narrow = wiggly, locally flexible fits; wide = smoother, stiffer fits. Controls how far a single data point's influence spreads." />
       <Slider label="// POSTERIOR SAMPLES" min={0} max={8} step={1} value={nSamp} onChange={setNSamp}
         help="Number of functions drawn from the posterior over weights. They spread out where there is no data (uncertainty) and bunch together near observations." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={addRandom} primary>ADD POINT</DemoButton>
         <DemoButton onClick={clearData}>CLEAR</DemoButton>
       </div>

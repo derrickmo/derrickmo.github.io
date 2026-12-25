@@ -8,10 +8,10 @@ const {
 } = window;
 
 const W = 700, H = 420, MAP = 392, MX = 14, MY = 14;
-const rand = window.repeatableRandom(), wrand = window.repeatableRandom(3);   // data and starting weights, each repeatable
+let rand, wrand;   // made on first use, because the helper lives in another file: data and starting weights, each repeatable
 
 function genData(kind, n = 220) {
-  rand.restart(); const pts = [];
+  rand ||= window.repeatableRandom(); rand.restart(); const pts = [];
   const R = () => rand() * 2 - 1;
   for (let i = 0; i < n; i++) {
     let x, y, label;
@@ -31,7 +31,7 @@ const dact = (z, a, kind) => kind === "relu" ? (z > 0 ? 1 : 0) : (1 - a * a);
 const sig = z => 1 / (1 + Math.exp(-z));
 
 function buildNet(hidden, units) {
-  wrand.restart(); const sizes = [2]; for (let i = 0; i < hidden; i++) sizes.push(units); sizes.push(1);
+  wrand ||= window.repeatableRandom(3); wrand.restart(); const sizes = [2]; for (let i = 0; i < hidden; i++) sizes.push(units); sizes.push(1);
   const Wt = [], b = [];
   for (let l = 0; l < sizes.length - 1; l++) {
     const fin = sizes[l], fout = sizes[l + 1];
@@ -173,7 +173,7 @@ function NeuralPlaygroundDemo() {
         help="Step size for gradient descent. Too low learns slowly; too high makes the loss thrash and the boundary flicker instead of settling." />
       <Slider label="// SPEED" min={10} max={1000} step={10} value={speed} onChange={setSpeed} suffix=" epochs/s"
         help="Training passes per second. Higher just fast-forwards the same training." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
         <DemoButton onClick={rebuild}>RE-INIT</DemoButton>
         <DemoButton onClick={reseed} tone="violet">NEW DATA</DemoButton>

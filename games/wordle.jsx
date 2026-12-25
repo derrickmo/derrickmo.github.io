@@ -150,9 +150,9 @@ function WordleDemo() {
         </DemoLI>
       </DemoUL>
       <DemoP>
-        Watch the number of words that are <b>still possible</b>
+        Watch the number of words that are <b>still possible</b>{" "}
         collapse. A strong opener can cut 422 options to a dozen in one
-        move. "The AI needs" runs that greedy strategy to completion on the hidden word
+        move. "The AI needs" runs that greedy strategy to completion on the hidden word,
         so you have a target to beat. It is the same information-gain principle behind
         decision-tree splits and active learning, just wearing a game.
       </DemoP>

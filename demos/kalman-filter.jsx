@@ -185,7 +185,7 @@ function KalmanDemo() {
         help="Shade the estimate's ±2 standard-deviation interval from the covariance P. It widens during prediction and snaps tighter after each measurement update." />
       <Toggle label="// CUT THE SENSOR" checked={cut} onChange={setCut}
         help="Stop the measurements, as when a car loses GPS in a tunnel. The filter keeps predicting from its last speed, and the band widens at every step." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
       </div>

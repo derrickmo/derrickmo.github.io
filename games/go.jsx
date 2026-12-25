@@ -117,7 +117,7 @@ function GoDemo() {
           </button>
         ))}
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={humanPass}>PASS</DemoButton>
         <DemoButton onClick={reset} primary>NEW GAME</DemoButton>
       </div>

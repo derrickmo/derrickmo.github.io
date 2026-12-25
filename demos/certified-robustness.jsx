@@ -162,7 +162,7 @@ function CertifiedRobustnessDemo() {
         help="The smoothing noise level. The certified radius is sigma * Phi^-1(pA): bigger sigma can certify a larger radius, but it also pushes the noise cloud across the boundary, lowering the vote fraction pA. The tradeoff that sets the best sigma." />
       <Slider label="// MC SAMPLES" min={50} max={2000} step={50} value={nSamp} onChange={setNSamp}
         help="Monte-Carlo noise samples used to estimate the top-class vote fraction pA. The radius uses a lower bound that holds 99.9% of the time, so few samples mean a small circle." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW MODEL</DemoButton>
         <DemoButton onClick={() => { srcRef.current = [0.0, 0.4]; setSigma(0.35); }}>RESET</DemoButton>
       </div>

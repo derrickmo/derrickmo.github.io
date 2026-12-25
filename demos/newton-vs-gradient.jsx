@@ -310,7 +310,7 @@ function NewtonVsGradientDemo() {
         help="Draw the local second-order Taylor model Newton builds at its current point as a dashed ellipse. Newton jumps to that ellipse's center (the small cross)." />
       <Slider label="// SPEED" min={2} max={240} step={2} value={speed} onChange={setSpeed} suffix=" steps/s"
         help="Optimizer steps per second. Visual pacing only; it does not change the math." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
         <DemoButton onClick={resetRun}>RESET</DemoButton>

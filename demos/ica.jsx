@@ -58,7 +58,7 @@ function ICADemo() {
   const controls = (
     <ControlGroup>
       <Slider label="// TURN THE AXES" min={0} max={90} step={1} value={deg} onChange={setDeg} help="Try to find the angle at which the two lower curves are clean. After 90 degrees everything repeats." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setDeg(best)} primary>FIND THE BEST ANGLE</DemoButton>
         <DemoButton onClick={() => { setSeed((v) => v + 1); setDeg(0); }} tone="violet">RESET</DemoButton>
       </div>

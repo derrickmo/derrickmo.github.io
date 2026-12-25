@@ -59,7 +59,7 @@ function RopeDemo() {
     <ControlGroup>
       <Slider label="// QUERY AT POSITION" min={0} max={MAXP} step={1} value={q} onChange={setQ} help="Where the asking word stands in the text." />
       <Slider label="// KEY AT POSITION" min={0} max={MAXP} step={1} value={k} onChange={setK} tone="violet" help="Where the other word stands." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => move(50)} primary>MOVE BOTH BY 50</DemoButton>
         <DemoButton onClick={() => move(-50)}>BACK BY 50</DemoButton>
       </div>

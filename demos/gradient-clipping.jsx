@@ -131,7 +131,7 @@ function GradientClippingDemo() {
         help="How fast the gradient grows inside the wall. Steeper means a bigger kick for the same mistake. Restarts the run." />
       <Slider label="// SPEED" min={1} max={40} step={1} value={speed} onChange={setSpeed} suffix=" steps/s"
         help="Steps per second. It changes the pace, not the result." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { if (!running && sim.current.step >= 120) reset(); setRunning(r => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { reset(); setRunning(true); }}>RESTART</DemoButton>
       </div>

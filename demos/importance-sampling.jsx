@@ -159,7 +159,7 @@ function ImportanceSamplingDemo() {
         help="Where the proposal q is centered. At 0 it equals the target and you're back to naive sampling (terrible for big t). Shift it toward t to pour samples into the tail; push it far past t and the weights blow up and ESS collapses again." />
       <Slider label="// PROPOSAL WIDTH  sigma_q" min={0.5} max={2.5} step={0.1} value={sigq} onChange={setSigq}
         help="Spread of the proposal. Too narrow and q misses regions p covers, making a few weights explode (high variance, low ESS); a bit wider than the target is the safe choice for importance weights." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
       </div>

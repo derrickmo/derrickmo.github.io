@@ -50,7 +50,7 @@ function ReflectionDemo() {
   const stage = <canvas ref={canvasRef} style={{ maxWidth: "100%", borderRadius: 4 }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { if (running) { setRunning(false); return; } if (done) { setSeed((v) => v + 1); setShown(1); } setRunning(true); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); setShown(99); }} tone="violet">NEW ANSWER</DemoButton>
       </div>

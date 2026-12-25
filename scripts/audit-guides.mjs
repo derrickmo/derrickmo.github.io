@@ -26,6 +26,7 @@ for (const dir of ["demos", "games"]) for (const f of readdirSync(join(ROOT, dir
   let g; try { g = new Function(`return (${found[1]})`)(); } catch (e) { say("GUIDE does not parse: " + e.message); continue; }
 
   for (const k of ["read", "trap", "say"]) if ([].concat(g[k] || []).join(" ").length < 40) say(`"${k}" is missing or too short`);
+  if (Array.isArray(g.read) && g.read.length > 3) say(`"read" has ${g.read.length} points, 3 at most`);
   if (!Array.isArray(g.math) || g.math.length !== 2 || !g.math.every((x) => typeof x === "string" && x)) say(`"math" needs [formula, meaning]`);
   if (!Array.isArray(g.tries) || g.tries.length < 3 || g.tries.length > 4) say(`needs 3 experiments (4 at most), has ${(g.tries || []).length}`);
   (g.tries || []).forEach((t, i) => {

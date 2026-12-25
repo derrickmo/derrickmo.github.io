@@ -218,7 +218,7 @@ function GradientDescentDemo() {
         help="How big each step is. Too small crawls. Too large overshoots and can diverge, so watch the loss blow up." />
       <Slider label="// SPEED" min={5} max={300} step={5} value={speed} onChange={setSpeed} suffix=" steps/s"
         help="Only for watching. It does not change the math." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={handleRun} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={handleStep} disabled={running}>STEP</DemoButton>
         <DemoButton onClick={resetRun}>RESET</DemoButton>

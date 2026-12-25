@@ -163,6 +163,8 @@ const PROBE = `(() => {
   const bad = [...d.querySelectorAll("main *")].filter((e) => { if (e.children.length || e.closest("pre,code")) return false; const t = e.textContent.trim(); return /\\[object Object\\]/.test(t) || (t.length < 40 && /(^|[^A-Za-z])(NaN|undefined|Infinity)%?$/.test(t)); }).slice(0, 3).map((e) => e.textContent.trim().slice(0, 40));
   // A control poking out of the bordered panel it sits in: visible at a glance, invisible to a build.
   const out = [...d.querySelectorAll("main button, main input, main select")].filter((e) => { const r = e.getBoundingClientRect(); if (!r.width) return false; for (let a = e.parentElement; a && a.tagName !== "MAIN"; a = a.parentElement) { const c = getComputedStyle(a); if (/auto|scroll|hidden/.test(c.overflowX)) return false; if (parseFloat(c.borderRightWidth) > 0) return r.right > a.getBoundingClientRect().right + 1; } return false; }).slice(0, 3).map((e) => (e.textContent || e.getAttribute("aria-label") || e.type).trim().slice(0, 20));
+  // Sentences run together ("they agree.Red strokes"), as 64 demos showed them until 2026-12-25.
+  bad.push(...[...d.querySelectorAll("[data-dm-read] p, [data-dm-read] li, [data-dm-try] div")].flatMap((e) => (e.children.length ? [] : e.textContent.match(/.{0,12}[a-z)][.!?][A-Z][a-z].{0,8}/g) || [])).slice(0, 2).map((t) => "glued: " + t));
   const imgs = [...d.images].filter((i) => i.complete && !i.naturalWidth && i.getAttribute("src")).map((i) => i.getAttribute("src")).slice(0, 3);
   return { iw: innerWidth, len: txt.length, h1: d.querySelectorAll("h1").length, main: !!d.querySelector("main"), slid, bad, imgs, out };
 })()`;

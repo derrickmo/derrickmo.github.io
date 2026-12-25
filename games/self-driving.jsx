@@ -9,7 +9,7 @@ const {
 const W = 520, HT = 380, H = HT + 160;                   // the track, and the strip with curve and network below it
 const HALF = 18, SPEED = 3, TURN = 0.12, RANGE = 130, POP = 40, LAPS = 2;
 const SENS = [-1.05, -0.52, 0, 0.52, 1.05], NAMES = ["far left", "left", "ahead", "right", "far right"];
-const net = window.evoNet(5, 6);
+let net;   // made on first use, because the helper lives in another file
 
 const SHAPES = {
   oval: { label: "Oval", pts: Array.from({ length: 12 }, (_, i) => [260 + 205 * Math.cos(i * Math.PI / 6), 190 + 145 * Math.sin(i * Math.PI / 6)]) },
@@ -30,6 +30,7 @@ function look(t, x, y, a) { const dx = Math.cos(a) * 4, dy = Math.sin(a) * 4; le
 const sees = (t, c) => SENS.map((s) => 2 * look(t, c.x, c.y, c.a + s) - 1);
 
 function SelfDrivingDemo() {
+  net ||= window.evoNet(5, 6);
   const canvasRef = _useRef(null), sim = _useRef(null), live = _useRef({});
   const [, force] = _useState(0);
   const [track, setTrack] = _useState("bends"), [speed, setSpeed] = _useState(3), [rate, setRate] = _useState(0.2), [running, setRunning] = _useState(true);

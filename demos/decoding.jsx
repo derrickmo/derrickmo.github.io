@@ -71,7 +71,7 @@ function DecodingDemo() {
         help="Keep the smallest group of tokens that together reach this probability. 1 switches it off." />
       <Slider label="// MIN-P" min={0} max={0.5} step={0.05} value={minp} onChange={setMinp}
         help="Keep tokens that are at least this fraction as likely as the most likely one. 0 switches it off." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => draw(1)} primary>SAMPLE ONE</DemoButton>
         <DemoButton onClick={() => draw(200)}>SAMPLE 200</DemoButton>
       </div>
@@ -102,11 +102,8 @@ function DecodingDemo() {
         </DemoLI>
         <DemoLI>
           <b>Top-p</b>, nucleus sampling, keeps the smallest set whose probabilities
-          sum to p.
-        </DemoLI>
-        <DemoLI>
-          <b>Min-p</b> keeps every token that is at least a given fraction as likely as
-          the best one.
+          sum to p. <b>Min-p</b> keeps every token that is at least a given fraction as
+          likely as the best one.
         </DemoLI>
       </DemoUL>
       <DemoP>

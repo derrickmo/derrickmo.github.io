@@ -187,7 +187,7 @@ function WatershedDemo() {
         help="How far neighboring objects reach into each other." />
       <Slider label="// SMOOTHING" min={0} max={12} step={1} value={blur} onChange={setBlur} tone="blue"
         help="Blurs the distance map before the peaks are searched. Every peak becomes one region." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { if (done) { progRef.current = 0; setDone(false); setPlaying(true); } else setPlaying(p => !p); }} tone="violet" primary>{done ? "FLOOD AGAIN" : playing ? "PAUSE" : "PLAY"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)} tone="blue">NEW SCENE</DemoButton>
       </div>

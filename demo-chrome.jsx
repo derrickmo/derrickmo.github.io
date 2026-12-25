@@ -397,7 +397,7 @@ function __applyHash() {
 }
 
 const __smallBtn = { padding: "8px 10px", borderRadius: 4, border: "1px solid var(--border)", background: "transparent", color: "var(--muted)", cursor: "pointer", flex: "1 1 auto", fontSize: 10 };
-function __PanelTools({ fig }) {
+function __PanelTools() {
   const [note, setNote] = _useState("");
   const say = (s) => { setNote(s); setTimeout(() => setNote(""), 1800); };
   const copy = () => {
@@ -407,10 +407,6 @@ function __PanelTools({ fig }) {
   };
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
-      {fig.small && (
-        <button type="button" data-dm-help="" onClick={fig.toggle} aria-pressed={fig.zoomed} className="t-mono-s" style={{ ...__smallBtn, flex: "1 1 100%" }}
-          title="Show the figure at its full size and scroll it sideways">{fig.zoomed ? "FIT FIGURE TO SCREEN" : "ENLARGE FIGURE"}</button>
-      )}
       <button type="button" data-dm-help="" className="t-mono-s" style={__smallBtn} onClick={() => { __applySetup({}, null); say("SETTINGS RESET"); }}
         title="Put every control back to the value it had when the page opened">RESET SETTINGS</button>
       <button type="button" data-dm-help="" className="t-mono-s" style={__smallBtn} onClick={copy}
@@ -627,13 +623,23 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
                 </div>
                 {_split.stats.length > 0 && <div data-dm-readouts="">{_split.stats}</div>}
               </div>
-              {(_split.legends.length > 0 || _split.notes.length > 0) && (
-                <div data-dm-legend="" style={{ display: "flex", flexDirection: "column", gap: 8 }}>{_split.legends}{_split.notes}</div>
+              {(_split.legends.length > 0 || _split.notes.length > 0 || _fig.small) && (
+                <div data-dm-legend="" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {/* Next to the figure, not under the controls: this is what makes small labels readable on a phone. */}
+                  {_fig.small && (
+                    <button type="button" data-dm-help="" onClick={_fig.toggle} aria-pressed={_fig.zoomed} className="t-mono-s" style={{ ...__smallBtn, flex: "none" }}
+                      title="Show the figure at its full size and scroll it sideways">{_fig.zoomed ? "FIT FIGURE TO SCREEN" : "ENLARGE FIGURE"}</button>
+                  )}
+                  {_split.legends}{_split.notes}
+                </div>
               )}
               {guide && guide.read && (
                 <div data-dm-read="" style={{ borderLeft: `2px solid ${accent}`, padding: "2px 0 2px 14px" }}>
                   <MonoLabel color={accent}>// HOW TO READ IT</MonoLabel>
-                  <p className="t-body" style={{ margin: "6px 0 0", color: "var(--white)", opacity: 0.88, fontSize: 15, lineHeight: 1.6, maxWidth: 760 }}>{guide.read}</p>
+                  {/* A list, not {guide.read}: React joins an array of strings without a space between them. */}
+                  {Array.isArray(guide.read)
+                    ? <ul className="t-body" style={{ margin: "6px 0 0", paddingLeft: 18, color: "var(--white)", opacity: 0.88, fontSize: 15, lineHeight: 1.6, maxWidth: 760 }}>{guide.read.map((r) => <li key={r} style={{ marginBottom: 3 }}>{r}</li>)}</ul>
+                    : <p className="t-body" style={{ margin: "6px 0 0", color: "var(--white)", opacity: 0.88, fontSize: 15, lineHeight: 1.6, maxWidth: 760 }}>{guide.read}</p>}
                 </div>
               )}
             </div>
@@ -643,7 +649,7 @@ function DemoLayout({ topic, title, subtitle, stage, controls, explainer, concep
                 background: "rgba(13, 24, 52, 0.4)", padding: "18px 18px 16px", colorScheme: "dark",
               }}>
                 {_split.panel}
-                <__PanelTools fig={_fig} />
+                <__PanelTools />
               </div>
               {guide && guide.tries && guide.tries.length > 0 && <__TryThis tries={guide.tries} accent={accent} stageRef={_stageRef} />}
             </div>

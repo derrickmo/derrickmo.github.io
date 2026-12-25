@@ -62,7 +62,7 @@ function KVCacheDemo() {
     <ControlGroup>
       <Toggle label="// KV CACHE" checked={cache} onChange={setCache} help="Keep the keys and values of all earlier words, or calculate them again for every new word." />
       <Slider label="// WORDS WRITTEN" min={1} max={MAX} value={step} onChange={(v) => { setRunning(false); setStep(v); }} help="How many words the model has produced so far." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => { if (step >= MAX) setStep(1); setRunning((r) => !r); }} primary>{running ? "PAUSE" : "RUN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setStep((s) => Math.min(MAX, s + 1)); }}>NEXT WORD</DemoButton>
       </div>

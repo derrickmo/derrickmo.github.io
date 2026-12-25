@@ -67,11 +67,11 @@ function SuccessorRepresentationDemo() {
   const stage = <canvas ref={canvasRef} onClick={click} style={{ maxWidth: "100%", borderRadius: 4, cursor: "pointer" }} />;
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "WALK"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); go(5000); setTick((v) => v + 1); }}>5000 STEPS</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => move(SPOTS[(SPOTS.indexOf(goal) + 1) % SPOTS.length])}>MOVE THE REWARD</DemoButton>
         <DemoButton onClick={() => { setRunning(false); setSeed((v) => v + 1); }} tone="violet">RESET</DemoButton>
       </div>

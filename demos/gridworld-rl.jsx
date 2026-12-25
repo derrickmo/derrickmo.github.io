@@ -82,11 +82,11 @@ function GridworldDemo() {
 
   const controls = (
     <ControlGroup>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning((r) => !r)} primary>{running ? "PAUSE" : "TRAIN"}</DemoButton>
         <DemoButton onClick={() => { setRunning(false); many(100); }}>100 EPISODES</DemoButton>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={reset}>FORGET ALL</DemoButton>
         <DemoButton onClick={() => { reset(); setMap(makeMap(grid + 1)); setGrid(grid + 1); }} tone="violet">NEW GRID</DemoButton>
       </div>

@@ -179,7 +179,7 @@ function HMMViterbiDemo() {
         help="How often a regime emits an 'off' move (Bull printing a down day, etc.). At 0 each regime is a dead giveaway; raise it and the observations stop identifying the state, so accuracy falls." />
       <Slider label="// SEQUENCE LENGTH  T" min={8} max={20} step={1} value={T} onChange={setT}
         help="Number of time steps (trellis columns). Longer sequences give the transition model more leverage to smooth over noisy emissions." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>NEW SEQUENCE</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>

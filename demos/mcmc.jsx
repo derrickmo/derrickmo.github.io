@@ -178,7 +178,7 @@ function MCMCDemo() {
         help="The distribution to sample. Bimodal has two separated modes (watch the chain struggle to hop between them with small steps); Banana is a curved ridge where a single step size is too big in one direction and too small in another." />
       <Toggle label="SHOW BURN-IN SAMPLES" checked={showBurn} onChange={setShowBurn}
         help={`Show (gray) or hide the first ${BURN} samples. Early samples are biased by the arbitrary starting point and are discarded as 'burn-in' before estimating anything.`} />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
       </div>

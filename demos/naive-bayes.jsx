@@ -153,7 +153,7 @@ function NaiveBayesDemo() {
         help="Switch which class-conditional covariance is used for the regions and ellipses. Naive Bayes forces a diagonal (axis-aligned) Gaussian per class; QDA fits the full covariance. Compare the two accuracies as you raise the tilt." />
       <Slider label="// POINTS  N" min={40} max={300} step={20} value={N} onChange={setN}
         help="Number of training points (split evenly between the two classes). More data sharpens the fitted Gaussians and the estimated boundary." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>

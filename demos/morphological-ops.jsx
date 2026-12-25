@@ -113,7 +113,7 @@ function MorphologicalOpsDemo() {
         help="Radius of the structuring element (1 = 3x3, 2 = 5x5, 3 = 7x7). Bigger elements remove or fill larger features." />
       <Slider label="// NOISE" min={0} max={0.2} step={0.01} value={noise} onChange={setNoise}
         help="Salt-and-pepper noise added to the binary image. Opening cleans the white specks; closing fills the black holes, the classic denoising use of morphology." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setSeed(s => s + 1)} primary>RESAMPLE</DemoButton>
         <DemoButton onClick={() => { setOp("open"); setSeSize(1); setNoise(0.05); }}>RESET</DemoButton>
       </div>

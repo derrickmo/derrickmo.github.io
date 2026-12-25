@@ -144,7 +144,7 @@ function CountMinDemo() {
         help="How skewed the stream is. At 0 all keys are equally frequent; near 1 a few 'heavy hitters' dominate. Count-Min is most accurate exactly for the heavy hitters (their true count dwarfs the collision noise). Resets the sketch." />
       <Slider label="// QUERY ITEM #" min={0} max={M - 1} step={1} value={probe} onChange={setProbe}
         help="Which key to look up. Lower indices are more frequent (under skew). Compare its estimate to its true count, and notice the estimate is never below the truth." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => reset()}>RESET</DemoButton>
       </div>

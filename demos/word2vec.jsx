@@ -91,7 +91,7 @@ function Word2VecDemo() {
       <Slider label="// PAIRS FROM OTHER TOPICS" min={0} max={0.8} step={0.1} value={mix} onChange={setMix}
         help="Share of the training pairs that join words from different topics. Restarts the training." />
       <Slider label="// LEARNING RATE" min={0.02} max={0.4} step={0.02} value={lr} onChange={setLr} tone="violet" help="Step size of every update." />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <DemoButton onClick={() => setRunning(r => !r)} primary>{running ? "PAUSE" : "RESUME"}</DemoButton>
         <DemoButton onClick={() => setSeed(s => s + 1)}>RESTART</DemoButton>
       </div>

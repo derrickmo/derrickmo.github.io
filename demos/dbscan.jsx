@@ -19,10 +19,12 @@ const W = 620, H = 440, SC = 165;
 const cx = W / 2, cy = H / 2;
 const px = (x) => cx + x * SC, py = (y) => cy - y * SC;
 
-const rand = window.repeatableRandom();   // the same points for every setting
-function gauss() { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+let rand;   // made on first use, because the helper lives in another file: the same points for every setting
+function gauss() {
+  let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
 function genData(kind, n = 220) {
+  rand ||= window.repeatableRandom();
   const pts = [];
   if (kind === "blobs") {
     const centers = [[-0.7, 0.5], [0.6, 0.4], [0.0, -0.7]];
