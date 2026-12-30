@@ -1,0 +1,95 @@
+# Publishes the Weekly Insights digest with no PC involved (added 2026-12-30).
+#
+# A Claude cloud task writes the digest on Sunday and pushes it to a branch named
+# claude/weekly-insights-<date>. This workflow takes weekly-insights.js, and nothing
+# else, from that branch, checks it against main's own code, commits it to main and
+# starts the deploy. The digest used to go through Derrick's PC, so a week with the
+# PC off (2026-12-27) was silently skipped.
+#
+# The Monday job is the alarm: it fails when the newest digest is missing, and a failed
+# scheduled run is something GitHub reports. Before this, a missed week looked like success.
+name: Publish Weekly Insights
+
+on:
+  push:
+    branches: ['claude/weekly-insights-*']
+  schedule:
+    - cron: '0 20 * * 1' # Monday 20:00 UTC, after the cloud task's Monday retry
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-insights
+  cancel-in-progress: false
+
+jobs:
+  # Read-only. Everything that runs here is main's code; the branch supplies only data.
+  check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take only weekly-insights.js from the branch
+        env:
+          SHA: ${{ github.sha }}
+        run: bash scripts/take-insights.sh "$SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: node validate-insights.mjs
+      - run: npm ci
+      - run: npm run build
+      - run: npm run audit
+      - run: node scripts/verify-build-output.mjs
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Commit the digest to main
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          bash scripts/take-insights.sh "$SHA"
+          git log -1 --format=%B "$SHA" > "$RUNNER_TEMP/msg"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -F "$RUNNER_TEMP/msg" -- weekly-insights.js
+          git push origin HEAD:main
+      # A push made with the workflow token does not start other workflows, so the
+      # deploy has to be started explicitly.
+      - name: Start the deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
+
+  alarm:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fail if the newest digest is more than 7 days old
+        run: |
+          newest=$(grep -m1 -oE '^ +date: "[0-9]{4}-[0-9]{2}-[0-9]{2}"' weekly-insights.js | grep -oE '[0-9-]{10}')
+          days=$(( ($(date -u +%s) - $(date -u -d "$newest" +%s)) / 86400 ))
+          echo "newest digest: $newest ($days days old)"
+          if [ "$days" -gt 7 ]; then
+            echo "::error::No Weekly Insights digest for this week. Newest is $newest. Check the last run at https://claude.ai/code/routines"
+            exit 1
+          fi

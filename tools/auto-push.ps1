@@ -101,6 +101,30 @@ try {
   }
 } catch { Log "pending-digest commit failed (continuing): $_" }
 
+# -- 2b. bring in what was published from the cloud (added 2026-12-30) -----------
+# The digest is now written and published without this PC, so origin/main can be ahead of
+# this copy, and a push from a copy that is behind is rejected. A merge never rewrites
+# local commits. If it cannot be done cleanly it is undone and left for a human.
+try {
+  $fOut = (& git fetch origin main 2>&1 | Out-String).TrimEnd()
+  if ($LASTEXITCODE -ne 0) { Log "fetch failed (continuing): $fOut" }
+  else {
+    $behind = [int]((& git rev-list --count HEAD..origin/main | Out-String).Trim())
+    if ($behind -gt 0) {
+      Log "origin/main has $behind new commit(s) - merging"
+      if (-not $DryRun) {
+        $mOut = (& git merge --no-edit origin/main 2>&1 | Out-String).TrimEnd()
+        $mCode = $LASTEXITCODE
+        Log $mOut
+        if ($mCode -ne 0) {
+          if (Test-Path (Join-Path (Join-Path $repo '.git') 'MERGE_HEAD')) { & git merge --abort 2>&1 | Out-Null }
+          Log "MERGE FAILED - undone. Run: git pull"
+        }
+      }
+    } else { Log "up to date with origin/main" }
+  }
+} catch { Log "sync failed (continuing): $_" }
+
 # -- 3. say so when there is no new digest (added 2026-12-24) ------------------
 # On Dec 13 and Dec 20 the digest run stopped before writing anything. This script had nothing
 # to push, logged "Everything up-to-date, exit_code=0" both times, and the tab sat stale for
